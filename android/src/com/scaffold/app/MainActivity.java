@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
     }
 
     static volatile boolean resumed;
-    @Override protected void onResume() { super.onResume(); resumed = true; current = new WeakReference<>(this); notifyState(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; current = new WeakReference<>(this); Sync.pullSoon = true; notifyState(); }   // opening Scaffold reads Google right away
     @Override protected void onPause() { super.onPause(); resumed = false; }
 
     @Override public void onBackPressed() {

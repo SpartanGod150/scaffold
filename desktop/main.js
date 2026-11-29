@@ -210,6 +210,7 @@ function showMain() {
   loadUI(mainWin, 'main');
   mainWin.once('ready-to-show', () => { mainWin.maximize(); mainWin.show(); mainWin.focus(); try { app.focus({ steal: true }); } catch (e) {} });
   mainWin.on('closed', () => { mainWin = null; });
+  mainWin.on('focus', () => { if (Date.now() - lastRound > 10000) { lastPull = 0; runCal(); } });
 }
 
 function showPopup(taskId, mode) {
@@ -290,19 +291,22 @@ function tickVault(patch) {
 let calBusy = false, calT = null, calAgain = false;
 // An edit goes to Google ~3 s later (quick edits in a row go together); if a round is running, another follows it.
 function calSoon() { if (!relayCfg()) return; clearTimeout(calT); calT = setTimeout(runCal, 3000); }
-let lastPull = 0;
+let lastPull = 0, lastRound = 0;
+// Scaffold's window is in front: Google is read every 30 s (and right away when it comes to the front), so a change made
+// on Google shows soon. In the background, every 3 minutes.
+const watching = () => !!(mainWin && !mainWin.isDestroyed() && mainWin.isFocused());
 async function runCal() {
   if (calBusy) { calAgain = true; return; }
   const cfg = relayCfg(), g = Engine.google(state);
   if (!cfg) { if (gev && gev._meta) { gev = {}; writeJSON(GEV_F, gev); notifyUI(); } return; }   // disconnected: Google's events go too
   // One device sends Scaffold's edits to Google: with the sign-in, the one Engine.gPusher picks; with the script, its computer.
   const pusher = g ? Engine.gPusher(state, Date.now()) === local.deviceId : !!local.calUrl;
-  calBusy = true;
+  calBusy = true; lastRound = Date.now();
   try {
     if (pusher) {
       const r = await Calendar.syncOnce({ url: g ? 'google' : local.calUrl, secret: local.calSecret, state, gev, local, Engine, by: local.deviceId, apply: (p) => applyPatch(p, true) });
       gev = r.gev; local.cal = { status: r.status }; local.scriptV = r.v;
-    } else if (Date.now() - lastPull > 2.5 * 60000) {   // others only read Google (a cheap "anything new?" check, every 3 minutes)
+    } else if (Date.now() - lastPull > (watching() ? 20000 : 2.5 * 60000)) {   // others only read Google (a cheap "anything new?" check, every 3 minutes; every 30 s while Scaffold is in front)
       lastPull = Date.now();
       const res = await Calendar.pull(cfg.url, cfg.secret, gev);
       gev = Calendar.toGev(res, state.todos || {}, gev); local.cal = { status: 'read ' + new Date().toTimeString().slice(0, 5) + ' · ' + Calendar.evCount(gev) + ' Google events' };
@@ -616,5 +620,6 @@ app.whenReady().then(() => {
   setInterval(scanVault, 5 * 60000);
   setTimeout(runCal, 8000);
   setInterval(runCal, 3 * 60000);
+  setInterval(() => { if (watching() && Date.now() - lastRound > 25000) runCal(); }, 30000);
   powerMonitor.on('resume', () => { safe('evaluate', evaluate); if (sync) { sync.stop(); safe('sync', startSync); } });
 });

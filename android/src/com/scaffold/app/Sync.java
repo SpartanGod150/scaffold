@@ -191,7 +191,8 @@ public final class Sync {
                 wasActive = nowActive;
             }
             if (!google) gFlush(cfg);
-            if (pullSoon || now - lastPull > 5 * 60_000L) { pullSoon = false; lastPull = now; if (!pullCalendar(c, cfg)) lastPull = now - 4 * 60_000L; }   // failed: again in ~1 min   // a cheap "anything new?" check with bridge v2
+            if (pullSoon || now - lastPull > (MainActivity.resumed ? 30_000L : 5 * 60_000L)) {   // on screen: every 30 s (a change made on Google shows soon)
+                pullSoon = false; lastPull = now; if (!pullCalendar(c, cfg)) lastPull = now - 4 * 60_000L; }   // failed: again in ~1 min   // a cheap "anything new?" check with bridge v2
         }
     }
 
