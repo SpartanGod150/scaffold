@@ -2652,11 +2652,12 @@
   /* Phone as the device that sends Scaffold's calendar edits to Google ("Sign in with Google", no computer around: see
      Engine.gPusher). Runs the same sync round as the computers (shared/calsync.js + shared/gbridge.js) while the app is
      open, with the phone's network calls going through the bridge (B.gnet). Computers do this in their main process. */
-  var gNet = { n: 0, wait: {}, expire: false }, gRun = null, gBusy = false, gT = null;
+  var gNet = { n: 0, wait: {}, expire: false }, gRun = null, gBusy = false, gT = null, gAgain = false;
   window.__gdone = function (id, st, text) { var w = gNet.wait[id]; if (w) { delete gNet.wait[id]; w({ status: st, text: text }); } };
   function gnet(kind, method, url, body) { var id = 'g' + (++gNet.n); return new Promise(function (res) { gNet.wait[id] = res; B.gnet(id, kind, method || '', url || '', body || ''); }); }
   function gSync() {
-    if (PLATFORM !== 'android' || !B.gnet || !window.GBridge || !window.CalSync || S.mode !== 'main' || gBusy) return;
+    if (PLATFORM !== 'android' || !B.gnet || !window.GBridge || !window.CalSync || S.mode !== 'main') return;
+    if (gBusy) { gAgain = true; return; }
     if (!E.google(S.state) || E.gPusher(S.state, now()) !== myDev()) return;
     if (!gRun) {
       var gb = GBridge.create({
@@ -2672,9 +2673,9 @@
       apply: function (p) { B.apply(JSON.stringify(p)); try { E.merge(S.state, JSON.parse(JSON.stringify(p))); } catch (e) {} } })
       .then(function (r) { S.state.gev = r.gev; B.setGev(JSON.stringify(r.gev)); try { localStorage.setItem('scaffold-calmap', JSON.stringify(local)); } catch (e) {} if (!S.modalOpen && !S.dragging) render(); })
       .catch(function (e) { console.error('calendar', e); })
-      .then(function () { gBusy = false; });
+      .then(function () { gBusy = false; if (gAgain) { gAgain = false; gSoon(); } });
   }
-  function gSoon() { if (PLATFORM !== 'android') return; clearTimeout(gT); gT = setTimeout(gSync, 10000); }
+  function gSoon() { if (PLATFORM !== 'android') return; clearTimeout(gT); gT = setTimeout(gSync, 3000); }
   setTimeout(gSync, 8000); setInterval(gSync, 3 * 60000);
 
   window.onNative = function () { if (S.dragging || S.noteEdit) { load(); return; } if (!S.modalOpen) render(); else load(); paintUpd(); };

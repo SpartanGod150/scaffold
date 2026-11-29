@@ -287,11 +287,12 @@ function tickVault(patch) {
 }
 
 // ---------- Google Calendar ----------
-let calBusy = false, calT = null;
-function calSoon() { if (!relayCfg()) return; clearTimeout(calT); calT = setTimeout(runCal, 15000); }
+let calBusy = false, calT = null, calAgain = false;
+// An edit goes to Google ~3 s later (quick edits in a row go together); if a round is running, another follows it.
+function calSoon() { if (!relayCfg()) return; clearTimeout(calT); calT = setTimeout(runCal, 3000); }
 let lastPull = 0;
 async function runCal() {
-  if (calBusy) return;
+  if (calBusy) { calAgain = true; return; }
   const cfg = relayCfg(), g = Engine.google(state);
   if (!cfg) { if (gev && gev._meta) { gev = {}; writeJSON(GEV_F, gev); notifyUI(); } return; }   // disconnected: Google's events go too
   // One device sends Scaffold's edits to Google: with the sign-in, the one Engine.gPusher picks; with the script, its computer.
@@ -313,6 +314,7 @@ async function runCal() {
     if (!pusher) { lastPull = 0; clearTimeout(calT); calT = setTimeout(runCal, 30000 + Math.random() * 30000); }   // e.g. the script was busy: try again soon
   }
   calBusy = false; saveLocal(); notifyUI();
+  if (calAgain) { calAgain = false; calSoon(); }
 }
 
 // ---------- deadline lock and restriction modes ----------
