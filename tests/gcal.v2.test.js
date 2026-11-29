@@ -252,6 +252,14 @@ if (process.env.SERVE) {   // manual mode: serve the fake Google with a few even
     put({ title: 'Exam prep', cal: study, start: E.at(E.addDays(Date.now(), 2), '10:00'), end: E.at(E.addDays(Date.now(), 2), '11:00') });
     await run();
     assert.ok(evs().some((e) => e.title === 'Exam prep' && e.cal === study)); ok();
+    // A new calendar and an event in it, made together: the event waits for the calendar, then goes in it
+    const tripOp = 'calop:' + nid++;
+    E.merge(state, E.opPut('cfg', { id: tripOp, op: 'create', name: 'Trip', color: '#16a765', at: tick() }, 'phone', tick()));
+    put({ id: 'trip1', title: 'Flight', cal: 'new:' + tripOp, start: E.at(E.addDays(Date.now(), 3), '08:00'), end: E.at(E.addDays(Date.now(), 3), '10:00') });
+    r = await run();
+    const trip = state.gev._cals.list.find((c) => c.name === 'Trip');
+    assert.ok(trip, 'calendar made'); assert.strictEqual(state.events.trip1.cal, trip.id, 'event points at the real calendar');
+    assert.ok(Object.values(store[trip.id]).some((e) => e.summary === 'Flight'), 'event is in it on Google'); assert.ok(!r.fails.length, JSON.stringify(r.fails)); ok();
     op({ op: 'delete', cal: study }); op({ op: 'unsub', cal: 'friend@x' }); op({ op: 'delete', cal: 'me@x' });
     await run();
     assert.ok(!state.gev._cals.list.some((c) => c.id === study || c.id === 'friend@x'), 'deleted + unsubscribed'); assert.ok(!evs().some((e) => e.title === 'Exam prep')); ok();

@@ -83,9 +83,26 @@ async function syncOnce(ctx) {
   // Scaffold-side changes go up (events made or edited in Scaffold, on any device).
   let changed = false;
   const fails = [];   // one event Google refuses must not hold up the others (or get the ones before it sent again)
+  const cfg = state.cfg || {};
+  // An event put in a calendar made in Scaffold carries "new:calop:…" until Google has made that calendar.
+  const opRec = (k) => (patch.cfg && patch.cfg[k]) || cfg[k];
+  function realCal(c) {
+    c = c || '';
+    if (c.indexOf('new:') !== 0) return c;
+    const o = opRec(c.slice(4));
+    if (o && o.newId) return o.newId;
+    return o && !o.del && !o.err ? null : '';   // null = that calendar isn't on Google yet; a failed request falls back to the main one
+  }
+  let waiting = 0;
+  async function pushEvents() {
+  waiting = 0;
   for (const id of Object.keys(events)) {
-    const e = events[id];
+    if (patch.events[id]) continue;   // already handled this round
+    let e = events[id];
     if (e.ro || (e.synced && e.synced >= (e.ts || 0))) continue;   // already on Google
+    const cal = realCal(e.cal), oldCal = realCal(e.oldCal);
+    if ((cal === null || oldCal === null) && !(e.del && !e.gid)) { waiting++; continue; }   // after its calendar is made (later this round)
+    if (cal !== (e.cal || '') || oldCal !== (e.oldCal || '')) e = Object.assign({}, e, { cal: cal || '', oldCal: oldCal || '' });
     try {
     if (e.del) {
       if (e.gid) await call(url, { secret, op: 'delete', gid: e.gid, cal: e.cal || '', scope: e.scope || '', series: e.series || '', ostart: e.allDay && e.ostart ? keyOf(e.ostart) : (e.ostart || '') });
@@ -105,6 +122,8 @@ async function syncOnce(ctx) {
       fails.push(`“${e.title}”: ${err.message}`); console.error('calendar push', id, err.message);
     }
   }
+  }
+  await pushEvents();
   for (const id of Object.keys(todos)) {
     if (patch.todos[id]) continue; // just moved from Google this round
     const slot = todoSlot(Engine, todos[id]), m = local.calMap[id];
@@ -119,7 +138,7 @@ async function syncOnce(ctx) {
     pushed++;
   }
   // Calendar edits queued from any device (cfg records "calop:…"): rename, color, create, delete, subscribe, unsubscribe.
-  const cfg = state.cfg || {};
+  let created = false;
   for (const k of Object.keys(cfg)) {
     const o = cfg[k];
     if (k.indexOf('calop:') !== 0 || !o || o.del || o.done || o.err) continue;
@@ -130,12 +149,14 @@ async function syncOnce(ctx) {
       if (o.op === 'delete' || o.op === 'unsub') {   // its events are gone from Google: Scaffold's own copies must not be sent back
         for (const id of Object.keys(events)) { const e = events[id]; if (e && !e.del && e.cal === o.cal) patch.events[id] = Object.assign({}, e, { del: true, synced: Math.max(now, e.ts || 0) + 3, ts: Math.max(now, e.ts || 0) + 3, by }); }
       }
+      if (o.op === 'create' && r && r.id) created = true;
       changed = true; pushed++;
     } catch (err) {
       patch.cfg[k] = Object.assign({}, o, { err: /unknown op/i.test(err.message) ? 'old-script' : err.message, ts: Math.max(now, o.ts || 0) + 3, by });
       fails.push(`calendar change: ${err.message}`); console.error('calendar op', k, err.message);
     }
   }
+  if (waiting && created) await pushEvents();   // events in a calendar Google just made
   if (Object.keys(patch.events).length || Object.keys(patch.todos).length || patch.cfg) apply(patch);
   if (changed) res = await pull(url, secret, null);   // so this device shows Google's new version right away
   const gev = toGev(res, state.todos || {}, prevGev);
