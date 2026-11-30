@@ -78,24 +78,27 @@
     async function pull(req) {
       var cs = await cals(), sig = hash(JSON.stringify(cs));
       if (req.since && req.sig === sig) {
-        var changed = false;
-        for (var i = 0; i < cs.length && !changed; i++) {
-          var r = await api('GET', '/calendars/' + enc(cs[i].id) + '/events', { updatedMin: iso(req.since - 120000), showDeleted: true, maxResults: 1, fields: 'items(id)' });
-          changed = !!(r.items && r.items.length);
-        }
-        if (!changed) return { v: V, same: true, now: Date.now() };
+        // every calendar at once (one at a time was slow with several calendars)
+        var hits = await Promise.all(cs.map(function (c) {
+          return api('GET', '/calendars/' + enc(c.id) + '/events', { updatedMin: iso(req.since - 120000), showDeleted: true, maxResults: 1, fields: 'items(id)' });
+        }));
+        if (!hits.some(function (r) { return r && r.items && r.items.length; })) return { v: V, same: true, now: Date.now() };
       }
-      var pal = {}, ec = ((await api('GET', '/colors')) || {}).event || {};
+      // The colors and every calendar's two listings are read at once (one after another took several times longer).
+      var got = await Promise.all([api('GET', '/colors')].concat(cs.map(function (c) {
+        var path = '/calendars/' + enc(c.id) + '/events';
+        return Promise.all([
+          pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: true, maxResults: 2500,
+            fields: 'nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties)' }),
+          pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: false, maxResults: 2500, fields: 'nextPageToken,items(id,recurrence)' })]);
+      })));
+      var pal = {}, ec = (got[0] || {}).event || {};
       Object.keys(ec).forEach(function (k) { pal[k] = ec[k].background; });
       var events = [], rules = {};
-      for (var k = 0; k < cs.length; k++) {
-        var c = cs[k], path = '/calendars/' + enc(c.id) + '/events';
-        var evs = await pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: true, maxResults: 2500,
-          fields: 'nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties)' });
-        evs.forEach(function (ev) { if (ev.status !== 'cancelled') events.push(conv(ev, c)); });
-        var series = await pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: false, maxResults: 2500, fields: 'nextPageToken,items(id,recurrence)' });
-        series.forEach(function (ev) { if (ev.recurrence) rules[ev.id] = ev.recurrence.join('\n'); });
-      }
+      cs.forEach(function (c, k) {
+        got[k + 1][0].forEach(function (ev) { if (ev.status !== 'cancelled') events.push(conv(ev, c)); });
+        got[k + 1][1].forEach(function (ev) { if (ev.recurrence) rules[ev.id] = ev.recurrence.join('\n'); });
+      });
       return { v: V, events: events, cals: cs, colors: pal, rules: rules, sig: sig, now: Date.now() };
     }
 

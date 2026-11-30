@@ -60,6 +60,7 @@ async function syncOnce(ctx) {
   const { url, secret, state, local, Engine, by, apply } = ctx, prevGev = ctx.gev || state.gev;
   const now = Date.now(), from = now - 14 * DAY, to = now + 120 * DAY;
   let res = await pull(url, secret, prevGev), google = res.events || [];
+  if (!res.same && ctx.onPull) ctx.onPull(toGev(res, state.todos || {}, prevGev));   // show Google's events now, before sending edits
   const events = state.events || {}, todos = state.todos || {}, tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   local.calMap = local.calMap || {};
   const seen = {}, patch = { events: {}, todos: {} };

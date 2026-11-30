@@ -304,7 +304,8 @@ async function runCal() {
   calBusy = true; lastRound = Date.now();
   try {
     if (pusher) {
-      const r = await Calendar.syncOnce({ url: g ? 'google' : local.calUrl, secret: local.calSecret, state, gev, local, Engine, by: local.deviceId, apply: (p) => applyPatch(p, true) });
+      const r = await Calendar.syncOnce({ url: g ? 'google' : local.calUrl, secret: local.calSecret, state, gev, local, Engine, by: local.deviceId, apply: (p) => applyPatch(p, true),
+        onPull: (g) => { if (!(gev && gev._meta)) { gev = g; notifyUI(); } } });   // e.g. right after signing in: events show before edits go up
       gev = r.gev; local.cal = { status: r.status }; local.scriptV = r.v;
     } else if (Date.now() - lastPull > (watching() ? 20000 : 2.5 * 60000)) {   // others only read Google (a cheap "anything new?" check, every 3 minutes; every 30 s while Scaffold is in front)
       lastPull = Date.now();
