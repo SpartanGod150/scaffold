@@ -315,8 +315,8 @@ async function runCal() {
     writeJSON(GEV_F, gev);
     if (g) fillGoogleEmail();
   } catch (e) {
-    local.cal = { status: 'error: ' + e.message };
-    if (!pusher) { lastPull = 0; clearTimeout(calT); calT = setTimeout(runCal, 30000 + Math.random() * 30000); }   // e.g. the script was busy: try again soon
+    local.cal = { status: 'error: ' + (e.message || e.code || 'unknown') };
+    lastPull = 0; clearTimeout(calT); calT = setTimeout(runCal, 30000 + Math.random() * 30000);   // e.g. no connection or the script was busy: try again soon
   }
   calBusy = false; saveLocal(); notifyUI();
   if (calAgain) { calAgain = false; calSoon(); }

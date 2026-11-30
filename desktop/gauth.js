@@ -17,18 +17,30 @@ function client() {
   return null;
 }
 
-function httpReq(method, url, headers, body) {
+// A few kept-open connections to Google, reused (opening ~15 at once, when every calendar is read together, sometimes failed).
+const agent = new https.Agent({ keepAlive: true, maxSockets: 6, autoSelectFamilyAttemptTimeout: 1000 });
+// Node gives some connection failures no message at all (they showed as "Google: error:").
+const netText = (e) => e.message || e.code || (e.errors && e.errors[0] && (e.errors[0].message || e.errors[0].code)) || 'no connection';
+function once(method, url, headers, body) {
   return new Promise((resolve, reject) => {
     const u = new URL(url), h = Object.assign({ 'User-Agent': 'Scaffold' }, headers || {});
     if (body != null) h['Content-Length'] = Buffer.byteLength(body);
-    const r = https.request({ method, hostname: u.hostname, path: u.pathname + u.search, headers: h }, (res) => {
+    const r = https.request({ method, hostname: u.hostname, path: u.pathname + u.search, headers: h, agent }, (res) => {
       let buf = ''; res.setEncoding('utf8'); res.on('data', (c) => (buf += c));
       res.on('end', () => resolve({ status: res.statusCode, text: buf }));
+      res.on('error', reject);
     });
     r.setTimeout(60000, () => r.destroy(new Error('timeout')));
-    r.on('error', reject);
+    r.on('error', (e) => reject(new Error('network: ' + netText(e))));
     r.end(body == null ? undefined : body);
   });
+}
+// Reads (and access-key requests) are tried up to 3 times when the network fails; changes only once (no doubles).
+async function httpReq(method, url, headers, body) {
+  for (let i = 0; ; i++) {
+    try { return await once(method, url, headers, body); }
+    catch (e) { if (i >= 2 || !(method === 'GET' || url === TOKEN)) throw e; await new Promise((r) => setTimeout(r, 1000 * (i + 1))); }
+  }
 }
 const form = (o) => Object.keys(o).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
 async function postForm(url, o) {
