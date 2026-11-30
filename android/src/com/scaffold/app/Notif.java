@@ -16,7 +16,7 @@ import java.util.Date;
 import java.util.Locale;
 
 public final class Notif {
-    static final String CH_STATUS = "status", CH_REMIND = "remind", CH_URGENT = "urgent";
+    static final String CH_STATUS = "status", CH_REMIND = "remind", CH_URGENT = "popups";   // was "urgent" (alarm sound); Android can't change a channel's sound, so it has a new id
     static final int ID_STATUS = 1;
 
     static void channels(Context c) {
@@ -26,10 +26,11 @@ public final class Notif {
         NotificationChannel r = new NotificationChannel(CH_REMIND, "Reminders", NotificationManager.IMPORTANCE_HIGH);
         r.enableVibration(true);
         r.setVibrationPattern(new long[]{0, 300, 200, 300});
-        NotificationChannel u = new NotificationChannel(CH_URGENT, "Deadlines and pop-ups", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel u = new NotificationChannel(CH_URGENT, "Pop-ups and notes", NotificationManager.IMPORTANCE_HIGH);
         u.enableVibration(true);
         u.setVibrationPattern(new long[]{0, 600, 250, 600, 250, 600});
-        u.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+        u.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        nm.deleteNotificationChannel("urgent");   // the old one, with the alarm sound
         nm.createNotificationChannel(s);
         nm.createNotificationChannel(r);
         nm.createNotificationChannel(u);
