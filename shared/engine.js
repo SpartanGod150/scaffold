@@ -408,15 +408,18 @@
         else if (day === today && now < timing(task, 'habit', p, now).due) s = 'pending';
         else s = 'miss';
         cells.push({ day: day, s: s });
-        if (s !== 'pending' && i < 7) { tCount++; tSum += s === 'full' ? 1 : s === 'tiny' ? 0.5 : 0; }
       }
+      // The % comes from the habit's last 10 times (done or missed; still-open ones don't count), not from a window of days.
+      habitHistory(state, id, now).filter(function (h) { return h.s !== 'pending'; }).slice(0, 10).forEach(function (h) {
+        tCount++; tSum += h.s === 'full' ? 1 : h.s === 'tiny' ? 0.5 : 0;
+      });
       for (var j = cells.length - 1; j >= 0; j--) {
         var cs = cells[j].s;
         if (cs === 'none' || cs === 'pending') continue;
         if (cs === 'miss') break;
         streak++;
       }
-      sum += tSum; count += tCount;
+      if (task.active !== false && !task.test) { sum += tSum; count += tCount; }   // the big ring: active habits' last 10 times together
       tasks.push({ id: id, task: task, cells: cells, week: tCount ? tSum / tCount : null, streak: streak });
     });
     var stops = 0, weekAgo = now - 7 * DAY;

@@ -370,10 +370,21 @@
   });
 
   // ---------- render ----------
+  // Phones: a pop-up or note left alone for a minute closes (it kept the screen on, draining the battery while the user
+  // is asleep or away); its notification stays. Any touch or key press starts the minute again.
+  var POP_IDLE = 60000;
+  function popIdle(on) {
+    if (!on) { clearTimeout(S.popIdleT); S.popIdleT = 0; return; }
+    if (!S.popIdleT) S.popIdleT = setTimeout(function () { S.popIdleT = 0; if (B.popupTimeout) B.popupTimeout(); }, POP_IDLE);
+  }
+  ['pointerdown', 'keydown', 'input'].forEach(function (ev) {
+    document.addEventListener(ev, function () { if (S.popIdleT) { clearTimeout(S.popIdleT); S.popIdleT = 0; popIdle(true); } }, true);
+  });
   function render() {
     load();
     document.body.className = 'p-' + PLATFORM + ' m-' + S.mode;
     var notes = S.r.notes;
+    popIdle(PLATFORM === 'android' && !!(notes.length || ((S.mode === 'remind' || S.mode === 'evremind') && !(S.r.lock && !S.r.paused))));
     if (notes.length && (S.mode === 'note' || PLATFORM === 'android')) return paint(noteView(notes[0], notes.length));
     if (S.mode === 'note') return B.closeWindow();
     var timer = S.local.timer;
@@ -442,7 +453,7 @@
     var sessions = blocksNow().map(sessionCard).join('');
     var next = todayItems.filter(function (i) { return !i.done; })[0];
     var hero = '<section class="hero">' +
-      ring(pct == null ? 0 : pct / 100, 132, 12, pctColor(pct), '<b>' + (pct == null ? '–' : pct + '%') + '</b><small>habits · 7d</small>') +
+      ring(pct == null ? 0 : pct / 100, 132, 12, pctColor(pct), '<b>' + (pct == null ? '–' : pct + '%') + '</b><small>habits · last 10</small>') +
       '<div class="hero-txt"><div class="big">' + r.done + ' / ' + r.total + ' <span>done</span></div>' +
       '<div class="goal">Goal: <b>80%</b> of habits, every week</div>' +
       (next ? '<div class="next">Next: ' + esc(next.task.emoji) + ' <b>' + esc(next.task.title) + '</b> · ' + (next.status === 'late' ? '<span class="late-t">late</span>' : next.hasDue ? '<span data-left="' + next.due + '"></span> left' : 'today') + '</div>' : (r.total ? '<div class="next good">Everything done today 🎉</div>' : '')) +
@@ -647,9 +658,9 @@
     var e = (S.state.events || {})[id] || (S.state.gev || {})[id]; if (!e || !st) return '';
     var en = st + ((e.end || e.start) - e.start), day = E.dateKey(st) === E.dateKey(now()) ? '' : cap(niceDay(E.dateKey(st))) + ' · ';
     var sub = e.allDay ? day + 'All day' : (st > now() ? 'Starts in <span data-left="' + st + '"></span> · ' : en > now() ? 'Happening now · ' : '') + day + hm(st) + '–' + hm(en);
-    var desc = plainDesc(e.desc);
+    var desc = descMd(e.desc);
     return '<section class="remind" style="--c:' + evColor(e) + '"><div class="remind-emoji">📅</div><h2>' + esc(e.title) + '</h2>' +
-      (desc ? '<div class="task-desc ev-desc">' + esc(desc) + '</div>' : '') + '<div class="remind-sub">' + sub + '</div>' +
+      (desc ? '<div class="task-desc md ev-desc">' + mdHtml(desc) + '</div>' : '') + '<div class="remind-sub">' + sub + '</div>' +
       '<div class="remind-actions"><button class="btn primary big" data-a="evGot">Got it</button></div></section>';
   }
 
@@ -1368,7 +1379,7 @@
         (x ? '<div class="heat">' + x.cells.map(function (c) { return '<i class="h-' + c.s + '" title="' + c.day + '"></i>'; }).join('') + '</div>' : '') + '</div>';
     }).join('');
     return '<div class="sec-head"><h2>Habits</h2><button class="btn primary sm" data-a="editHabit">＋ Habit</button></div>' +
-      '<section class="hero">' + ring(pct == null ? 0 : pct / 100, 110, 11, pctColor(pct), '<b>' + (pct == null ? '–' : pct + '%') + '</b><small>7 days</small>') +
+      '<section class="hero">' + ring(pct == null ? 0 : pct / 100, 110, 11, pctColor(pct), '<b>' + (pct == null ? '–' : pct + '%') + '</b><small>last 10 times</small>') +
       '<div class="hero-txt"><div class="big">' + (pct == null ? 'No data yet' : pct >= 80 ? 'On target 🎯' : 'Goal: 80%') + '</div>' +
       (hadTiny ? '<div class="goal">Full = 1 · 🌱 old tiny win = ½</div>' : '') + '<div class="goal">⛔ Emergency stops this week: <b>' + st.stops + '</b></div></div></section>' +
       '<div class="legend"><span><i class="h-full"></i>done</span>' + (hadTiny ? '<span><i class="h-tiny"></i>tiny</span>' : '') + '<span><i class="h-miss"></i>missed</span><span><i class="h-none"></i>off day</span><span class="lg-note">last 4 weeks →</span></div>' +
@@ -1554,26 +1565,38 @@
   // ---------- Settings ----------
   // The dev's own devices (shared flag cfg.dev): dev-only tools show, every small update installs.
   function isDev() { return E.devMode(S.state); }
+  // Settings in groups (user, 2026-12-01): Setup, This device, Updates, and Developer on the dev's devices only.
+  // No Emergency stop panel: the top bar's "Stop all" / "Resume" button does it.
+  // "What's new" for the latest main version (user, 2026-12-01: Claude drafts each one, the user approves; small updates get none).
+  var WHATS_NEW = { v: '0.7', items: [
+    '<b>Sign in with Google:</b> your Google Calendar shows up in Scaffold with one tap, on any device, and events you make in Scaffold go to Google.',
+    '<b>Website blocking</b> now works in Chrome, Edge, Firefox, Brave, Vivaldi, Safari and Opera.',
+    '<b>Projects:</b> add tasks you already have, and set the progress bar by hand if you want.',
+    '<b>Pop-ups:</b> “Later” and “Got it” close them on every device. On phones, a pop-up left alone closes after a minute (its notification stays).',
+    '<b>Lock screen:</b> allowed apps open from a home-screen-style picker.',
+    '<b>Habits:</b> the % now comes from each habit’s last 10 times.',
+    '<b>Settings</b> are grouped: Setup, This device and Updates.'] };
+  function whatsNewPanel() {
+    return '<section class="panel"><h3>✨ What’s new in ' + WHATS_NEW.v + '</h3><ul class="whats-new">' + WHATS_NEW.items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></section>';
+  }
+  function setGroup(title, body) { return body ? '<h3 class="set-group">' + title + '</h3><div class="panels">' + body + '</div>' : ''; }
   function settingsView() {
-    var L = S.local, h = '<div class="sec-head"><h2>Settings</h2></div><div class="panels">';
-    h += '<section class="panel kill">' + (S.r.paused
-      ? '<h3>Scaffold is OFF everywhere</h3><p>No locks, pop-ups, notes or reminders on any device.</p><button class="btn primary wide" data-a="resume">▶ Resume on all devices</button>'
-      : '<h3>⛔ Emergency stop</h3><p>Turns Scaffold off on <b>every device</b> at once. Everything goes back to normal until you resume.</p><button class="btn danger wide" data-a="stopAll">Stop everything</button>') + '</section>';
-    h += '<section class="panel"><h3>🔗 Sync between devices</h3>';
+    var L = S.local, h = '<div class="sec-head"><h2>Settings</h2></div>';
+    // ---- Setup: this device's name, sync between devices, Google Calendar
+    var setup = '<section class="panel"><h3>🔗 Sync between devices</h3>';
     if (L.syncCode) {
-      h += '<p>Type this code on your other devices:</p><div class="code" data-a="copyCode">' + esc(L.syncCode) + '</div>' +
+      setup += '<p>Type this code on your other devices:</p><div class="code" data-a="copyCode">' + esc(L.syncCode) + '</div>' +
         '<p class="muted">Status: <span class="dot ' + (/connected/.test(L.sync && L.sync.status) ? 'ok' : '') + '"></span>' + esc(L.sync && L.sync.status || '…') + '</p>' +
-        '<button class="btn ghost sm" data-a="leaveSync">Disconnect</button>' +
-        (!isDev() ? '' : function () {   // dev only: everyone else uses the built-in sync
-          var fb = S.state.cfg && S.state.cfg.fb, url = fb && !fb.del ? fb.url || '' : '';
-          return '<label class="field" style="margin-top:12px">⚡ Instant sync (Firebase database URL) <small>' + (url ? 'set once, shared with every device' : 'not set: devices use the slower backup routes') + '</small>' +
-            '<div class="join"><input id="fb-url" value="' + esc(url) + '" placeholder="https://name-default-rtdb.firebaseio.com" autocapitalize="off" autocomplete="off"><button class="btn" data-a="saveFb">Save</button></div></label>';
-        }());
+        '<button class="btn ghost sm" data-a="leaveSync">Disconnect</button>';
     } else {
-      h += '<p>Create a code on your first device, then join with it everywhere else.</p><button class="btn primary" data-a="newCode">Create sync code</button>' +
+      setup += '<p>Create a code on your first device, then join with it everywhere else.</p><button class="btn primary" data-a="newCode">Create sync code</button>' +
         '<div class="join"><input id="join-code" placeholder="maple-otter-quartz-river-1234" autocapitalize="off" autocomplete="off"><button class="btn" data-a="joinCode">Join</button></div>';
     }
-    h += '<label class="field">This device<input id="dev-name" value="' + esc(L.deviceName) + '"></label><button class="btn ghost sm" data-a="saveName">Save name</button></section>';
+    setup += '<label class="field">This device<input id="dev-name" value="' + esc(L.deviceName) + '"></label><button class="btn ghost sm" data-a="saveName">Save name</button></section>';
+    setup += googlePanel();
+    h += setGroup('Setup', setup);
+    // ---- This device: start with the computer, permissions
+    var dev = '';
     if (L.perms) {
       var P = [['usage', 'App blocker: usage access', 'Lets Scaffold see which app is open, so it can lock apps. Bank apps don’t mind this one.'],
         ['overlay', 'App blocker: display over other apps', 'Lets the lock screen, notes and pop-ups come to the front.'],
@@ -1582,7 +1605,7 @@
         ['exactAlarm', 'Exact alarms', 'Reminders on time, to the minute.'],
         ['battery', 'No battery limits', 'Keeps Scaffold running in the background all the time.'],
         ['installs', 'Install updates', 'Lets Scaffold update itself when a new version comes out.']];
-      h += '<section class="panel"><h3>📱 Permissions</h3>' + P.map(function (p) {
+      dev += '<section class="panel"><h3>📱 Permissions</h3>' + P.map(function (p) {
         var ok = L.perms[p[0]];
         return '<div class="perm"><span class="perm-ic">' + (ok ? '✅' : '⚠️') + '</span><span class="perm-txt"><b>' + p[1] + '</b><small>' + p[2] + '</small></span>' + (ok ? '' : '<button class="btn sm" data-a="perm" data-id="' + p[0] + '">Fix</button>') + '</div>';
       }).join('') + (!isDev() ? '' : '<div class="perm"><span class="perm-ic">' + (L.perms.grayscale ? '✅' : '➖') + '</span><span class="perm-txt"><b>Grey screen while locked (optional)</b><small>' + (L.perms.grayscale ? 'On: the screen turns grey during locks.' : 'Needs a one-time computer command; see the setup guide.') + '</small></span></div>') +
@@ -1590,13 +1613,30 @@
     }
     if (PLATFORM === 'desktop') {
       var V = L.vault || {}, C = L.cal || {};
-      h += '<section class="panel"><h3>💻 This computer</h3><label class="check"><input type="checkbox" data-change="autostart"' + (L.autostart ? ' checked' : '') + '> Start Scaffold when the computer starts</label>' +
+      dev += '<section class="panel"><h3>💻 This computer</h3><label class="check"><input type="checkbox" data-change="autostart"' + (L.autostart ? ' checked' : '') + '> Start Scaffold when the computer starts</label>' +
         '<p class="muted">What gets blocked is set in 🛡️ Modes. Emergency stop shortcut: <b>Ctrl+Alt+Shift+K</b> (⌘ on Mac).</p></section>';
-      if (isDev()) h += '<section class="panel"><h3>🗂️ Obsidian vault</h3><p>Scaffold lists your <b>active</b> vault projects in Tasks, and ticks their Development items when you finish the matching task.</p>' +
+    }
+    h += setGroup('This device', dev);
+    // ---- Updates: the update button + what the latest main version brought
+    var U = L.update || {};
+    var up = '<section class="panel"><h3>⬆️ Updates</h3><p>Version <b>' + esc(L.version || '?') + '</b>. ' + (PLATFORM === 'android' ? 'New versions download by themselves; Android may ask you to tap Install.' : 'New versions install by themselves, never during a lock.') + '</p>' +
+      (U.status ? '<p class="muted">Last check: ' + esc(U.status) + (U.checked ? ' (' + new Date(U.checked).toLocaleString() + ')' : '') + '</p>' : '') +
+      '<div class="row-btns" id="updBox">' + updBtn() + '</div></section>';
+    up += whatsNewPanel();
+    h += setGroup('Updates', up);
+    // ---- Developer (the dev's devices only): Firebase address, Obsidian, Apps Script
+    if (isDev()) {
+      var dv = '';
+      if (L.syncCode) dv += '<section class="panel"><h3>⚡ Instant sync</h3>' + (function () {   // dev only: everyone else uses the built-in sync
+          var fb = S.state.cfg && S.state.cfg.fb, url = fb && !fb.del ? fb.url || '' : '';
+          return '<label class="field" style="margin-top:12px">⚡ Instant sync (Firebase database URL) <small>' + (url ? 'set once, shared with every device' : 'not set: devices use the slower backup routes') + '</small>' +
+            '<div class="join"><input id="fb-url" value="' + esc(url) + '" placeholder="https://name-default-rtdb.firebaseio.com" autocapitalize="off" autocomplete="off"><button class="btn" data-a="saveFb">Save</button></div></label>';
+        }()) + '</section>';
+      if (PLATFORM === 'desktop') {
+        dv += '<section class="panel"><h3>🗂️ Obsidian vault</h3><p>Scaffold lists your <b>active</b> vault projects in Tasks, and ticks their Development items when you finish the matching task.</p>' +
         '<label class="field">Vault folder<input id="vault-path" value="' + esc(L.vaultPath || V.path || '') + '" placeholder="/path/to/Second Brain"></label><button class="btn ghost sm" data-a="saveVault">Save and scan</button>' +
         '<p class="muted">Status: ' + esc(V.status || 'not scanned yet') + '</p></section>';
-      h += googlePanel();
-      if (isDev() && !E.google(S.state)) h += '<section class="panel"><h3>📜 Apps Script bridge (dev)</h3>' + (L.calUrl
+        if (!E.google(S.state)) dv += '<section class="panel"><h3>📜 Apps Script bridge (dev)</h3>' + (L.calUrl
         ? (L.scriptOld || (L.scriptV && L.scriptV < 3) || calOpErr() || /Calendar API/.test(C.status || '') ? '<div class="callout"><p>⚠️ <b>Your Google script needs an update</b> (editing calendars: rename, colors, new, delete, subscribe). About 2 minutes:</p><ol class="steps">' +
             '<li><button class="btn sm" data-a="copyScript">Copy new script</button></li>' +
             '<li>Open <b>script.google.com</b> → your Scaffold project. Select all the code, delete it, paste.</li>' +
@@ -1611,17 +1651,13 @@
           '<li>Copy the <b>Web app URL</b> and paste it here:</li></ol>' +
           '<div class="join"><input id="cal-url" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn" data-a="saveCal">Connect</button></div>' +
           '<p class="muted">Do this on one computer only. The script only works with the secret key built into it.</p>') + '</section>';
-    } else h += googlePanel();
-    if (isDev()) h += '<section class="panel"><h3>🧪 Try it</h3><p>Check that everything works before you rely on it.</p><div class="row-btns"><button class="btn" data-a="test" data-id="remind">Test reminder (all devices)</button><button class="btn" data-a="test" data-id="lock">Test lock (all devices)</button></div></section>';
-    h += '<section class="panel"><h3>🧯 Removing Scaffold</h3><p class="muted">Emergency stop frees every device instantly. To remove it completely:<br>' +
-      '<b>Android:</b> Settings → Apps → Scaffold → Uninstall.<br><b>Mac:</b> menu bar icon → Quit, then delete the app.<br><b>Windows:</b> tray icon → Quit, then delete the folder.<br>If anything ever gets stuck: <b>Android</b> Settings → Apps → Scaffold → Force stop; <b>computers</b> tray / menu bar icon → Quit Scaffold (during a lock or mode, Force Quit and Task Manager reopen it within seconds).</p></section>';
-    var U = L.update || {};
-    h += '<section class="panel"><h3>⬆️ Updates</h3><p>Version <b>' + esc(L.version || '?') + '</b>. ' + (PLATFORM === 'android' ? 'New versions download by themselves; Android may ask you to tap Install.' : 'New versions install by themselves, never during a lock.') + '</p>' +
-      (U.status ? '<p class="muted">Last check: ' + esc(U.status) + (U.checked ? ' (' + new Date(U.checked).toLocaleString() + ')' : '') + '</p>' : '') +
-      '<div class="row-btns" id="updBox">' + updBtn() + '</div></section>';
-    h += '</div><p class="muted center">Scaffold ' + esc(L.version || '') + ' · ' + esc(PLATFORM) + ' · ' + esc(L.deviceId) + '</p>';
+      }
+      h += setGroup('Developer', dv);
+    }
+    h += '<p class="muted center">Scaffold ' + esc(L.version || '') + ' · ' + esc(PLATFORM) + ' · ' + esc(L.deviceId) + '</p>';
     return h;
   }
+
 
   /* "Sign in with Google": one sign-in covers every device (shared through the encrypted sync). */
   function googlePanel() {
@@ -2322,7 +2358,7 @@
     });
     document.addEventListener('selectionchange', paintBar);
     blank();
-    return { value: function () { return mdFromEditor(ed); } };
+    return { value: function () { return mdFromEditor(ed); }, set: function (md) { ed.innerHTML = md ? mdHtml(md) : '<div data-t="p"><br></div>'; } };
   }
 
   function openNoteEditor(n) {
@@ -2433,6 +2469,31 @@
     var dx = x.freq === 'weekly' && !x.days.length ? wd : x.days, dy = y.freq === 'weekly' && !y.days.length ? wd : y.days;
     return x.freq === y.freq && dx.slice().sort().join() === dy.slice().sort().join() && x.count === y.count && x.until === y.until;
   }
+  // Event descriptions are kept the way Google keeps them (simple HTML); the editor uses the notes' Markdown.
+  // Google has no checklists or headings: checklist lines go as ☐ / ☑ (and come back as checklists), headings as bold.
+  function descMd(html) {
+    html = String(html || ''); if (!html.trim()) return '';
+    var md = /<[a-z][\s\S]*?>/i.test(html) ? htmlToMd(html) : html.replace(/\r/g, '').split('\n').map(mdEsc).join('\n');
+    return md.split('\n').map(function (l) { var m = /^(\t*)([☐☑])\s?(.*)$/.exec(l); return m ? m[1] + '- [' + (m[2] === '☐' ? ' ' : 'x') + '] ' + m[3] : l; }).join('\n').replace(/\s+$/, '');
+  }
+  function descHtml(md) {
+    var out = '', stack = [];
+    function closeTo(i, tag) { while (stack.length && (stack[stack.length - 1].i > i || (stack[stack.length - 1].i === i && stack[stack.length - 1].tag !== tag))) out += '</li></' + stack.pop().tag + '>'; }
+    String(md || '').split('\n').forEach(function (l) {
+      var b = mdLine(l), inner = mdInline(b.s);
+      if (b.t === 'ul' || b.t === 'ol') {
+        closeTo(b.i, b.t);
+        var top = stack[stack.length - 1];
+        if (top && top.i === b.i && top.tag === b.t) out += '</li><li>' + inner;
+        else { if (!stack.length) out = out.replace(/<br>$/, ''); stack.push({ tag: b.t, i: b.i }); out += '<' + b.t + '><li>' + inner; }   // a list starts its own line
+        return;
+      }
+      closeTo(-1);
+      out += (b.t === 'cl' ? (b.c ? '☑ ' : '☐ ') + inner : b.t === 'h1' || b.t === 'h2' ? '<b>' + inner + '</b>' : inner) + '<br>';
+    });
+    closeTo(-1);
+    return out.replace(/(<br>)+$/, '');
+  }
   function plainDesc(html) { return String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim(); }
 
   // Event reminders: [{ m: minutes before the start, push: 'nudge' | 'nag' }], sorted, no repeats.
@@ -2455,9 +2516,9 @@
     var t = Object.assign({ title: '', allDay: false, start: E.at(E.fromKey(day), '10:00'), end: E.at(E.fromKey(day), '11:00') }, ev || {});
     var ro = !!t.ro, dis = ro ? ' disabled' : '', was = isNew ? false : monthlyOn(t);
     var cals = gcals().filter(function (c) { return !c.ro; }), v2 = cals.length > 0, myCal = t.cal || (gcal('') || {}).id || '';
-    var rule = E.parseRule(t.rrule), canRule = !rule || rule.simple, desc0 = plainDesc(t.desc);
+    var rule = E.parseRule(t.rrule), canRule = !rule || rule.simple, desc0 = descMd(t.desc);
     // A new event made for a task or habit starts with its description (a copy: the two boxes aren't linked).
-    var linkDesc = function (v) { var i = (v || '').indexOf(':'), r = i > 0 && /^(todo|habit)$/.test(v.slice(0, i)) ? linkRec({ k: v.slice(0, i), id: v.slice(i + 1) }) : null; return r && r.desc ? E.plainNote(r.desc).trim() : ''; };
+    var linkDesc = function (v) { var i = (v || '').indexOf(':'), r = i > 0 && /^(todo|habit)$/.test(v.slice(0, i)) ? linkRec({ k: v.slice(0, i), id: v.slice(i + 1) }) : null; return r && r.desc ? String(r.desc).replace(/\s+$/, '') : ''; };
     var autoDesc = isNew && !desc0 && t.link && t.link.k ? linkDesc(t.link.k + ':' + t.link.id) : '';
     var rf = rule && rule.simple ? rule.freq : rule ? 'custom' : 'none', rdays = rule && rule.days.length ? rule.days : [new Date(t.start).getDay()];
     var rend = rule && rule.count ? 'count' : rule && rule.until ? 'until' : 'never';
@@ -2494,7 +2555,7 @@
       (ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + rem0.map(remRow).join('') + '</div>' +
         '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>') +
       (ro ? '' : '<div class="field">Color<div class="color-row">' + colorBtns + '</div></div>') +
-      '<label class="field">Description<textarea name="desc" rows="3"' + dis + '>' + esc(desc0 || autoDesc) + '</textarea></label>' +
+      (ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…')) +
       '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>' +
       (ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>')), !isNew && !ro);
     var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
@@ -2521,9 +2582,10 @@
     };
     paintSt(); if (f.link) f.link.addEventListener('change', paintSt);
     // Linking a task or habit fills an empty description, or replaces the one it filled itself (until you edit it).
-    if (f.link && f.desc) f.link.addEventListener('change', function () {
-      var cur = f.desc.value.trim(); if (cur && cur !== autoDesc) return;
-      autoDesc = linkDesc(f.link.value); f.desc.value = autoDesc;
+    var drte = ro ? null : wireDesc();
+    if (f.link && drte) f.link.addEventListener('change', function () {
+      var cur = drte.value().trim(); if (cur && cur !== autoDesc.trim()) return;
+      autoDesc = linkDesc(f.link.value); drte.set(autoDesc);
     });
     f.addEventListener('change', function (e) { if (e.target.classList.contains('erem-w')) e.target.closest('.erem').querySelector('.erem-c').style.display = e.target.value === 'custom' ? '' : 'none'; });
     var readRem = function () {
@@ -2551,7 +2613,7 @@
         if (c.end <= c.start) return toast('The end is before the start');
         if (v2) { var nc = fd.get('cal') || myCal; if (nc !== myCal) c.oldCal = myCal; c.cal = nc; }
         c.color = color;
-        var dsc = (fd.get('desc') || '').trim(); if (dsc !== desc0) c.desc = dsc;
+        if (drte) { var dsc = drte.value().replace(/\s+$/, ''); if (!E.plainNote(dsc).trim()) dsc = ''; if (dsc !== desc0) c.desc = dsc ? descHtml(dsc) : ''; }
         var nf = fd.get('rf') || rf;
         if (nf !== 'custom') c.rrule = nf === 'none' ? '' : E.buildRule({ freq: nf, days: nf === 'weekly' ? rd : [], count: fd.get('rend') === 'count' ? Math.max(1, +fd.get('rcount') || 1) : 0, until: fd.get('rend') === 'until' ? fd.get('runtil') : '' }, c.allDay);
         var ruleChanged = !sameRule(c.rrule, t.rrule, t.start);

@@ -141,6 +141,18 @@ public class Bridge {
         a.runOnUiThread(() -> { if ("remind".equals(a.mode) || "evremind".equals(a.mode) || "block".equals(a.mode) || "note".equals(a.mode)) a.finish(); else a.moveTaskToBack(true); });
     }
 
+    /** A pop-up or note was left alone for a minute: it closes (the screen can turn off) and its notification stays.
+     *  Waiting notes aren't brought back over other apps until their next round. */
+    @JavascriptInterface public void popupTimeout() {
+        a.runOnUiThread(() -> {
+            StringBuilder sb = new StringBuilder(",");
+            for (Engine.Note n : Store.now(a).notes) sb.append(n.id).append('@').append(n.since).append(',');
+            Store.put(a, "noteHidden", sb.toString());
+            Blocker.recheck(a);
+            if ("main".equals(a.mode)) a.moveTaskToBack(true); else a.finish();
+        });
+    }
+
     @JavascriptInterface public void openPermission(String name) {
         Uri pkg = Uri.parse("package:" + a.getPackageName());
         Intent i;

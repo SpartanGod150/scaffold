@@ -64,7 +64,9 @@ final class Blocker {
     }
 
     private static void refresh(Context c) {
-        note = !Store.now(c).notes.isEmpty();
+        note = false;   // a note whose pop-up timed out (popupTimeout) isn't brought back until its next round
+        String hidden = Store.get(c, "noteHidden", "");
+        for (Engine.Note n : Store.now(c).notes) if (!hidden.contains("," + n.id + "@" + n.since + ",")) note = true;
         act = Store.mode(c);
     }
 
