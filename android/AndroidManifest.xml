@@ -37,6 +37,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- "Open in Scaffold" on the join page (spartangod150.github.io/scaffold/join.html): scaffold://join?c=CODE -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="scaffold" android:host="join" />
+            </intent-filter>
         </activity>
 
         <service android:name=".CoreService" android:exported="false" android:foregroundServiceType="specialUse">

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join · Scaffold</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header><img src="icon.png" alt=""><h1>Join your devices</h1></header>
+  <!-- The code after # never leaves this phone: browsers don't send it to the website. -->
+  <div id="android" hidden>
+    <p class="lead">Tap below to connect this phone to your other Scaffold devices.</p>
+    <div class="btns"><a class="btn" id="open" href="#">Open in Scaffold</a></div>
+    <p class="alt">Nothing happens? Install Scaffold first, then scan the QR code again.<br><a href="./">Download Scaffold</a></p>
+  </div>
+  <div id="other" hidden>
+    <p class="lead">Open Scaffold on this device, go to <b>Settings → Setup</b>, and type this code:</p>
+    <p class="code" id="code"></p>
+    <p class="alt">No Scaffold here yet? <a href="./">Download it</a>, then type the code (it works for 10 minutes).</p>
+  </div>
+  <div id="bad" hidden>
+    <p class="lead">This link has no code. On your other device, open Scaffold → Settings → Setup → <b>＋ Add a device</b>, and scan the new QR code.</p>
+  </div>
+</main>
+<script>
+(function () {
+  var c = (location.hash || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (c.length !== 6) { document.getElementById('bad').hidden = false; return; }
+  if (/Android/i.test(navigator.userAgent)) {
+    document.getElementById('android').hidden = false;
+    var fallback = encodeURIComponent(location.href.split('#')[0].replace(/join\.html$/, ''));
+    document.getElementById('open').href = 'intent://join?c=' + c + '#Intent;scheme=scaffold;package=com.scaffold.app;S.browser_fallback_url=' + fallback + ';end';
+  } else {
+    document.getElementById('other').hidden = false;
+    document.getElementById('code').textContent = c.slice(0, 3) + '-' + c.slice(3);
+  }
+})();
+</script>
+</body>
+</html>

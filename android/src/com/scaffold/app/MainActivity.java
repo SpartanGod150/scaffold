@@ -54,6 +54,12 @@ public class MainActivity extends Activity {
         mode = m == null ? "main" : m;
         String t = i.getStringExtra("task");
         task = t == null ? "" : t;
+        android.net.Uri d = i.getData();   // a join link: scaffold://join?c=K7MQ2P (letters and numbers only)
+        if (d != null && "scaffold".equals(d.getScheme()) && "join".equals(d.getHost())) {
+            String c = d.getQueryParameter("c");
+            mode = "join"; task = c == null ? "" : c.replaceAll("[^0-9A-Za-z]", "");
+            setIntent(new Intent(this, MainActivity.class));   // not again on a restart
+        }
         boolean overLock = "block".equals(mode) || "remind".equals(mode) || "evremind".equals(mode) || "note".equals(mode);
         if (overLock) { setShowWhenLocked(true); setTurnScreenOn(true); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }
     }

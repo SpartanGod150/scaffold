@@ -9,6 +9,7 @@
 
   var S = { state: null, local: null, r: null, view: 'today', mode: 'main', modeTask: '', modalOpen: false, project: '', calMonth: null, calDay: null, noteSeen: {} };
   try { var launch = JSON.parse(B.getLaunch()); S.mode = launch.mode || 'main'; S.modeTask = launch.task || ''; } catch (e) {}
+  if (S.mode === 'join') { S.joinAtStart = S.modeTask; S.mode = 'main'; S.modeTask = ''; }   // opened from a join link (phone)
   try { var saved = localStorage.getItem('scaffold-view'); if (saved) S.view = saved; } catch (e) {}
   if (['today', 'calendar', 'tasks', 'habits', 'notes', 'settings'].indexOf(S.view) < 0) S.view = 'today';
 
@@ -323,10 +324,14 @@
       B.setLocal('syncCode', JSON.stringify(code));
     },
     joinCode: function () {
-      var v = (document.getElementById('join-code').value || '').trim().toLowerCase().replace(/\s+/g, '-');
-      if (!/^[a-z]+(-[a-z]+){3}-\d{4}$/.test(v)) return toast('Codes look like: maple-otter-quartz-river-1234');
+      var raw = (document.getElementById('join-code').value || '').trim();
+      if (Pair.valid(raw)) return joinWith(raw);   // the 6-character code from "Add a device"
+      var v = raw.toLowerCase().replace(/\s+/g, '-');
+      if (!/^[a-z]+(-[a-z]+){3}-\d{4}$/.test(v)) return toast('Type the 6-character code from your other device, like K7M-Q2P');
       B.setLocal('syncCode', JSON.stringify(v)); toast('🔗 Joined');
     },
+    addDevice: function () { addDeviceBox(); },
+    fullCode: function () { S.showFull = !S.showFull; render(); },
     leaveSync: function () { confirmBox('Disconnect sync?', 'This device keeps its data but stops syncing.', 'Disconnect', function () { B.setLocal('syncCode', '""'); }); },
     saveName: function () { B.setLocal('deviceName', JSON.stringify(document.getElementById('dev-name').value.trim() || 'Device')); toast('Saved'); },
     saveBlocklist: function () {
@@ -1569,6 +1574,7 @@
   // No Emergency stop panel: the top bar's "Stop all" / "Resume" button does it.
   // "What's new" for the latest main version (user, 2026-12-01: Claude drafts each one, the user approves; small updates get none).
   var WHATS_NEW = { v: '0.7', items: [
+    '<b>Connecting devices:</b> Settings → Setup → ＋ Add a device shows a QR code for phones and a 6-character code for computers.',
     '<b>Sign in with Google:</b> your Google Calendar shows up in Scaffold with one tap, on any device, and events you make in Scaffold go to Google.',
     '<b>Website blocking</b> now works in Chrome, Edge, Firefox, Brave, Vivaldi, Safari and Opera.',
     '<b>Projects:</b> add tasks you already have, and set the progress bar by hand if you want.',
@@ -1585,12 +1591,14 @@
     // ---- Setup: this device's name, sync between devices, Google Calendar
     var setup = '<section class="panel"><h3>🔗 Sync between devices</h3>';
     if (L.syncCode) {
-      setup += '<p>Type this code on your other devices:</p><div class="code" data-a="copyCode">' + esc(L.syncCode) + '</div>' +
-        '<p class="muted">Status: <span class="dot ' + (/connected/.test(L.sync && L.sync.status) ? 'ok' : '') + '"></span>' + esc(L.sync && L.sync.status || '…') + '</p>' +
-        '<button class="btn ghost sm" data-a="leaveSync">Disconnect</button>';
+      setup += '<p class="muted">Status: <span class="dot ' + (/connected/.test(L.sync && L.sync.status) ? 'ok' : '') + '"></span>' + esc(L.sync && L.sync.status || '…') + '</p>' +
+        '<div class="row-btns"><button class="btn primary" data-a="addDevice">＋ Add a device</button><button class="btn ghost sm" data-a="leaveSync">Disconnect</button></div>' +
+        '<p class="muted"><a href="#" data-a="fullCode">' + (S.showFull ? 'Hide full code' : 'Show full code') + '</a></p>' +
+        (S.showFull ? '<div class="code" data-a="copyCode">' + esc(L.syncCode) + '</div>' : '');
     } else {
-      setup += '<p>Create a code on your first device, then join with it everywhere else.</p><button class="btn primary" data-a="newCode">Create sync code</button>' +
-        '<div class="join"><input id="join-code" placeholder="maple-otter-quartz-river-1234" autocapitalize="off" autocomplete="off"><button class="btn" data-a="joinCode">Join</button></div>';
+      setup += '<p><b>Already use Scaffold on another device?</b> There, open Settings → Setup → <b>＋ Add a device</b>. Then scan its QR code with this phone’s camera, or type its code here:</p>' +
+        '<div class="join"><input id="join-code" placeholder="K7M-Q2P" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn primary" data-a="joinCode">Join</button></div>' +
+        '<p><b>First device?</b></p><button class="btn" data-a="newCode">Start syncing</button>';
     }
     setup += '<label class="field">This device<input id="dev-name" value="' + esc(L.deviceName) + '"></label><button class="btn ghost sm" data-a="saveName">Save name</button></section>';
     setup += googlePanel();
@@ -2658,6 +2666,44 @@
 
   function closeModal() { $modal.innerHTML = ''; S.modalOpen = false; render(); }
 
+  // ---------- connecting devices: "Add a device" (QR + 6-character code) and joining with it ----------
+  function joinWith(raw) {
+    var c = Pair.norm(raw);
+    if (!Pair.valid(c)) return toast('Codes have 6 letters and numbers, like K7M-Q2P');
+    toast('🔗 Checking the code…');
+    Pair.take(c).then(function (p) {
+      if (!p || !p.code) throw new Error('That code didn’t work. Make a new one.');
+      if (p.code === S.local.syncCode) return toast('✅ This device is already connected');
+      confirmBox('Join your devices?', 'This device will sync with ' + (p.from ? '“' + p.from + '”' : 'your other device') + ' and every device connected to it.' +
+        (S.local.syncCode ? ' It stops syncing with the devices it has now.' : ''), 'Join', function () { B.setLocal('syncCode', JSON.stringify(p.code)); toast('🔗 Joined'); });
+    }).catch(function (e) { toast('⚠️ ' + (e && e.message || 'No connection')); });
+  }
+  function addDeviceBox() {
+    if (!S.local.syncCode) return toast('Create a sync code first');
+    var short = Pair.newShort(), until = Date.now() + Pair.TTL, el = document.createElement('div'), timer = null, done = false;
+    el.className = 'modal-bg top-layer';
+    el.innerHTML = '<div class="modal small add-dev"><div class="sec-head"><h2>Add a device</h2><button type="button" class="x" data-no>✕</button></div>' +
+      '<div class="pair-body"><p class="muted">Getting a code…</p></div></div>';
+    document.body.appendChild(el);
+    var body = el.querySelector('.pair-body');
+    function close() { if (done) return; done = true; clearInterval(timer); el.remove(); Pair.cancel(short); }
+    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-no]')) close(); if (e.target.closest('[data-new]')) { close(); addDeviceBox(); } });
+    Pair.offer(short, { code: S.local.syncCode, from: S.local.deviceName || '' }).then(function () {
+      if (done) return Pair.cancel(short);
+      body.innerHTML = '<div class="pair-qr">' + Pair.qrSvg(Pair.joinUrl(short), 220) + '</div>' +
+        '<p><b>📱 Phone:</b> scan this with the camera, then tap <b>Open in Scaffold</b>.</p>' +
+        '<p><b>💻 Computer:</b> in Scaffold, open Settings → Setup and type:</p><div class="code pair-code">' + Pair.show(short) + '</div>' +
+        '<p class="muted pair-left"></p>';
+      var left = body.querySelector('.pair-left');
+      function tick() {
+        var s = Math.max(0, Math.round((until - Date.now()) / 1000));
+        if (s > 0) { left.textContent = 'Works for ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + ', once.'; return; }
+        clearInterval(timer); Pair.cancel(short);
+        body.innerHTML = '<p>This code has expired.</p><button class="btn primary" data-new>Make a new code</button>';
+      }
+      tick(); timer = setInterval(tick, 1000);
+    }, function (e) { body.innerHTML = '<p>⚠️ Couldn’t reach the sync server: ' + esc(e.message || 'no connection') + '</p><button class="btn" data-new>Try again</button>'; });
+  }
   function confirmBox(title, text, ok, fn, danger) {
     var el = document.createElement('div');
     el.className = 'modal-bg top-layer';
@@ -2771,6 +2817,10 @@
   }
   function paintUpd() { var el = document.getElementById('updBox'); if (el) el.innerHTML = updBtn(); }
   setInterval(function () { if (S.updClick || S.updShow) { if (S.updShow && now() >= S.updShow) { S.updShow = 0; S.updStale = 0; } paintUpd(); } }, 1000);
-  window.setMode = function (mode, task) { S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; if (!S.modalOpen) render(); };
+  window.setMode = function (mode, task) {
+    if (mode === 'join') { S.mode = 'main'; S.modeTask = ''; render(); return joinWith(task); }
+    S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; if (!S.modalOpen) render();
+  };
   render();
+  if (S.joinAtStart) setTimeout(function () { joinWith(S.joinAtStart); S.joinAtStart = ''; }, 600);
 })();
