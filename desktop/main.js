@@ -211,6 +211,32 @@ function showMain() {
   mainWin.once('ready-to-show', () => { mainWin.maximize(); mainWin.show(); mainWin.focus(); try { app.focus({ steal: true }); } catch (e) {} });
   mainWin.on('closed', () => { mainWin = null; });
   mainWin.on('focus', () => { if (Date.now() - lastRound > 10000) { lastPull = 0; runCal(); } });
+  watchLoad(mainWin, 'main');
+}
+// A window that stays blank (user, 2026-12-02: reopened after quitting, the window opened and never loaded) fixes itself:
+// it reloads when its page fails to load, doesn't finish loading within 10 s, finishes without drawing anything, or hangs.
+function watchLoad(win, mode) {
+  let tries = 0, done = false;
+  const alive = () => win && !win.isDestroyed();
+  const again = (why) => {
+    if (!alive() || tries >= 3) return;
+    tries++; done = false; console.error('window ' + mode + ': ' + why + ', reloading (' + tries + ')');
+    loadUI(win, mode); arm();
+  };
+  let t = null;
+  const arm = () => { clearTimeout(t); t = setTimeout(() => { if (!done) again('not loaded after 10 s'); }, 10000); };
+  win.webContents.on('did-finish-load', () => {
+    done = true; clearTimeout(t);
+    setTimeout(() => {   // loaded but empty: the page's script stopped before drawing
+      if (!alive()) return;
+      win.webContents.executeJavaScript("!!document.querySelector('#app *')").then((ok) => { if (!ok) again('page drew nothing'); else tries = 0; }, () => {});
+    }, 4000);
+  });
+  win.webContents.on('did-fail-load', (e, code, desc, url, isMain) => { if (isMain && code !== -3) setTimeout(() => again('load failed: ' + desc), 1000); });   // -3 = replaced by another load
+  let hung = false;
+  win.on('unresponsive', () => { hung = true; setTimeout(() => { if (hung) { hung = false; again('page not responding'); } }, 5000); });
+  win.on('responsive', () => { hung = false; });
+  arm();
 }
 
 function showPopup(taskId, mode) {
