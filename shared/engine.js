@@ -28,6 +28,9 @@
   // The dev's own devices (cfg.dev, set only in the dev's sync data) get every small update and the dev-only tools.
   // Everyone else (testers) only gets the versions promoted in the repo's stable.txt, and never sees the dev tools.
   function devMode(state) { var d = state && state.cfg && state.cfg.dev; return !!(d && !d.del && d.on); }
+  // Strict features (0.7, user's picks): one switch for every device. Off: no deadline locks and no restriction modes (the
+  // settings stay, they just do nothing). Starts on for the dev's devices, off for everyone else until they turn it on.
+  function strictOn(state) { var r = state && state.cfg && state.cfg.strict; return r && !r.del ? !!r.on : devMode(state); }
   // "Sign in with Google": cfg.google = { rt (refresh key), email, by (the device that signed in) }, shared by all devices.
   function google(state) { var g = state && state.cfg && state.cfg.google; return g && !g.del && g.rt ? g : null; }
   /* The one device that sends Scaffold's calendar edits to Google (every device reads Google itself). A computer that
@@ -226,7 +229,8 @@
     });
     items.sort(function (a, b) { return (a.due - b.due) || (a.start - b.start) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
     var lock = null, done = 0;
-    items.forEach(function (it) { if (it.locked && !lock) lock = it; if (it.done) done++; });
+    var strict = strictOn(state);
+    items.forEach(function (it) { if (strict && it.locked && !lock) lock = it; if (it.done) done++; });
     var notes = pendingNotes(state, now);
     return { day: day, paused: paused, items: items, lock: lock, done: done, total: items.length, notes: notes, next: nextEvent(state, items, now, paused) };
   }
@@ -662,7 +666,7 @@
 
   // The mode running now: { mode, src: 'lock' | 'event' | 'manual', start, until (0 = no set end), item / event, title } or null.
   function activeMode(state, now, r) {
-    if (state.pause && state.pause.on) return null;
+    if ((state.pause && state.pause.on) || !strictOn(state)) return null;
     r = r || compute(state, now);
     if (r.lock) return { mode: modeById(state, r.lock.task.lockMode || 'full') || FULL_LOCK, src: 'lock', start: r.lock.due, until: 0, item: r.lock.id, title: r.lock.task.title || '' };
     var best = null;
@@ -834,7 +838,7 @@
 
   return {
     MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
-    fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
+    fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
     newer: newer, merge: merge, eventsFor: eventsFor, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, dueReminders: dueReminders, eventReminders: eventReminders, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,

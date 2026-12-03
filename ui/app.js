@@ -24,8 +24,9 @@
     nudge: { icon: '🔔', name: 'Nudge', desc: 'Notifications.' },
     nag: { icon: '📣', name: 'Nag', desc: 'Pop-ups that take over the screen.' }
   };
-  function pushIcons(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + (E.lockOf(t) && E.hasDue(t, kind) ? '🔒' : ''); }
-  function pushLabel(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + ' ' + p.name + (E.lockOf(t) && E.hasDue(t, kind) ? ' · 🔒 lock at deadline' : ''); }
+  function strict() { return !!(S.state && E.strictOn(S.state)); }   // Strict features switch (Settings → Setup)
+  function pushIcons(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? '🔒' : ''); }
+  function pushLabel(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + ' ' + p.name + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? ' · 🔒 lock at deadline' : ''); }
   var TEMPLATES = [
     { emoji: '🪥', title: 'Brush teeth', dueOn: true, due: '08:00', rfrom: '07:00', rto: '08:00', push: 'nag', lock: true, kind: 'check', remind: 15, color: '#5cc8ff' },
     { emoji: '🛏️', title: 'Make the bed', dueOn: true, due: '09:00', rfrom: '07:00', rto: '09:00', push: 'nag', lock: false, kind: 'check', remind: 30, color: '#c58cff' },
@@ -331,6 +332,11 @@
       B.setLocal('syncCode', JSON.stringify(v)); toast('🔗 Joined');
     },
     addDevice: function () { addDeviceBox(); },
+    toggleStrict: function () {
+      if (!strict()) return confirmBox('Turn on strict features?', 'Scaffold will be able to lock your devices and block apps. You can always use ⛔ Stop all.', 'Turn on', function () { apply(E.opPut('cfg', { id: 'strict', on: true }, by(), now())); toast('🔒 Strict features on'); });
+      if ((S.r.lock && !S.r.paused) || E.activeMode(S.state, now(), S.r)) return toast('Can’t turn off while a lock or mode is running');
+      apply(E.opPut('cfg', { id: 'strict', on: false }, by(), now())); toast('Strict features off');
+    },
     fullCode: function () { S.showFull = !S.showFull; render(); },
     leaveSync: function () { confirmBox('Disconnect sync?', 'This device keeps its data but stops syncing.', 'Disconnect', function () { B.setLocal('syncCode', '""'); }); },
     saveName: function () { B.setLocal('deviceName', JSON.stringify(document.getElementById('dev-name').value.trim() || 'Device')); toast('Saved'); },
@@ -651,7 +657,7 @@
   function remindView(it) {
     var t = it.task;
     var when = it.status === 'late' ? 'Late · deadline was ' + (it.dueToday ? '' : niceDay(it.deadlineDay) + ' ') + hm(it.due) : !it.hasDue ? 'No deadline' : it.future ? 'Due ' + niceDay(it.deadlineDay) + ' ' + hm(it.due) : 'Due ' + hm(it.due) + ' · <span data-left="' + it.due + '"></span> left';
-    var lockWarn = (E.lockOf(t) && it.hasDue && it.status !== 'late') ? '<div class="warn">🔒 Devices lock at ' + hm(it.due) + (it.future ? ' on ' + niceDay(it.deadlineDay) : '') + ' if this is not done.</div>' : '';
+    var lockWarn = (strict() && E.lockOf(t) && it.hasDue && it.status !== 'late') ? '<div class="warn">🔒 Devices lock at ' + hm(it.due) + (it.future ? ' on ' + niceDay(it.deadlineDay) : '') + ' if this is not done.</div>' : '';
     return '<section class="remind" data-sk="r:' + esc(t.id || '') + '" style="--c:' + taskColor(t) + '"><div class="remind-emoji">' + esc(t.emoji) + '</div>' +
       '<h2>' + esc(t.title) + '</h2>' + descBox(t) + '<div class="remind-sub">' + when + '</div>' + lockWarn +
       '<div class="remind-actions">' + actions(it) + '<button class="btn ghost sm" data-a="close">Later</button></div></section>';
@@ -1458,13 +1464,14 @@
   function modesView() {
     var a = S.act, eventOn = a && (a.src === 'event' || a.src === 'lock');
     var head = '<div class="sec-head"><h2>Restriction modes</h2><button class="btn primary sm" data-a="editMode">＋ Mode</button></div>' +
+      (strict() ? '' : '<div class="callout"><p>🔒 Strict features are off, so modes don’t block anything. You can still make and edit them. To use them, turn on <b>Strict features</b> in Settings → Setup.</p></div>') +
       (a ? '<section class="hero mode-hero" style="--c:' + esc(a.mode.color || '#7c9cff') + '"><span class="proj-e big">' + esc(a.mode.emoji || '🛡️') + '</span><div class="hero-txt"><div class="big">' + esc(a.mode.name) + ' Mode is on</div>' +
         '<div class="goal">' + (a.src === 'event' ? 'From the event “' + esc(a.title) + '” · ends ' + hm(a.until) : a.src === 'lock' ? 'Deadline lock: ' + esc(a.title) + ' · until it is done' : 'Turned on by hand · ' + (a.until ? 'until ' + hm(a.until) : 'until you turn it off')) + '</div>' +
         (a.src === 'manual' ? '<button class="btn sm" data-a="modeOff">Turn off</button>' : '<div class="goal muted">Only ⛔ Emergency stop ends it early.</div>') + '</div></section>' : '<p class="muted">No mode is on. Turn one on below, or give an event a mode in the calendar.</p>');
     var rows = allModes().map(function (m) {
       var on = a && a.mode.id === m.id;
       return '<div class="row-wrap"><button class="row' + (on ? ' on' : '') + '" ' + (m.builtin ? '' : 'data-a="editMode" data-id="' + esc(m.id) + '"') + ' style="--c:' + esc(m.color || '#7c9cff') + '"><span class="emoji sm">' + esc(m.emoji || '🛡️') + '</span><span class="row-main"><b>' + esc(m.name) + (on ? ' · on' : '') + '</b><small>' + esc(modeSummary(m)) + '</small></span></button>' +
-        (on ? '' : '<button class="btn sm" data-a="modeOn" data-id="' + esc(m.id) + '"' + (eventOn ? ' disabled title="A mode from an event or a deadline lock is on"' : '') + '>Turn on</button>') + '</div>';
+        (on || !strict() ? '' : '<button class="btn sm" data-a="modeOn" data-id="' + esc(m.id) + '"' + (eventOn ? ' disabled title="A mode from an event or a deadline lock is on"' : '') + '>Turn on</button>') + '</div>';
     }).join('');
     var ub = devices().map(function (d) {
       var u = E.unblockOf(S.state, d.id), set = u || presetFor(d), names = {}; (d.apps || []).forEach(function (x) { names[x.id] = x.label; });
@@ -1575,6 +1582,7 @@
   // "What's new" for the latest main version (user, 2026-12-01: Claude drafts each one, the user approves; small updates get none).
   var WHATS_NEW = { v: '0.7', items: [
     '<b>Connecting devices:</b> Settings → Setup → ＋ Add a device shows a QR code for phones and a 6-character code for computers.',
+    '<b>Strict features</b> (locks and blocking) start off. Turn them on in Settings → Setup.',
     '<b>Sign in with Google:</b> your Google Calendar shows up in Scaffold with one tap, on any device, and events you make in Scaffold go to Google.',
     '<b>Website blocking</b> now works in Chrome, Edge, Firefox, Brave, Vivaldi, Safari and Opera.',
     '<b>Projects:</b> add tasks you already have, and set the progress bar by hand if you want.',
@@ -1602,6 +1610,10 @@
     }
     setup += '<label class="field">This device<input id="dev-name" value="' + esc(L.deviceName) + '"></label><button class="btn ghost sm" data-a="saveName">Save name</button></section>';
     setup += googlePanel();
+    var stOn = strict(), running = !!((S.r.lock && !S.r.paused) || E.activeMode(S.state, now(), S.r));
+    setup += '<section class="panel"><h3>🔒 Strict features</h3><p>Let Scaffold lock your devices until a task is done, and block apps and websites during events. When off, Scaffold only reminds you.</p>' +
+      '<label class="check"><button type="button" class="switch' + (stOn ? ' on' : '') + '" data-a="toggleStrict"' + (stOn && running ? ' disabled' : '') + '><i></i></button> ' + (stOn ? 'On' : 'Off') + '</label>' +
+      (stOn && running ? '<p class="muted">Can’t be turned off while a lock or mode is running. ⛔ Stop all still works.</p>' : '') + '</section>';
     h += setGroup('Setup', setup);
     // ---- This device: start with the computer, permissions
     var dev = '';
@@ -1699,7 +1711,7 @@
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select></label>' +
       '<div class="field f-remind">Every<div class="pair">' + unitPick('remindN', 'remindU', every) + '</div></div></div>' +
       '<div class="field">Reminder window' + (kind === 'todo' ? ' <small>(every day until it is done)</small>' : '') + '<div class="pair"><input type="time" name="rfrom" value="' + esc(rw.from) + '"><span>to</span><input type="time" name="rto" value="' + esc(rw.to) + '"></div></div></div>' +
-      '<div class="field dl-row"><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
+      '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
       '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>';
   }
   // Number + minutes / hours / days (stored in minutes). Unnamed fields when nm is '' (read through the DOM).
@@ -2551,7 +2563,7 @@
     $modal.innerHTML = modalShell(isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event',
       (ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' : '') +
       sessBox + '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>' +
-      (ro ? '' : linkSel() + '<label class="field">🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>') +
+      (ro ? '' : linkSel() + '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>') +
       (v2 && !ro ? '<label class="field">Calendar<select name="cal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === myCal ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '') +
       '<label class="check"><input type="checkbox" name="allDay"' + (t.allDay ? ' checked' : '') + dis + '> All day</label>' +
       '<div class="ev-when"><div class="field">Starts<div class="pair"><input type="date" name="sdate" value="' + E.dateKey(t.start) + '" required' + dis + '><input type="time" name="start" class="f-t" value="' + hm(t.start) + '"' + dis + '></div></div>' +

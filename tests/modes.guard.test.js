@@ -1,6 +1,8 @@
 // The computer's mode guard with fake programs (nothing real is closed). Run: node tests/modes.guard.test.js
 const assert = require('assert');
 const E = require('../shared/engine.js');
+// These tests use locks and modes: Strict features on (it starts off for non-dev users).
+const emptyOff = E.emptyState; E.emptyState = () => { const s = emptyOff(); s.cfg.strict = { id: 'strict', on: true, ts: 1, by: 'T' }; return s; };
 const { Guard, PRESET } = require('../desktop/modes.js');
 
 const MAC = process.platform === 'darwin';

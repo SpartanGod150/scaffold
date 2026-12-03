@@ -71,7 +71,7 @@ public final class Notif {
     static void reminder(Context c, Engine.Item it, boolean popup) {
         String when = !it.hasDue ? "Reminder" : "late".equals(it.status) ? "Late · deadline was " + (it.dueToday ? "" : it.deadlineDay + " ") + hm(it.due)
                 : it.future ? "Due " + it.deadlineDay + " " + hm(it.due) : "Due " + hm(it.due);
-        if (Engine.lockOf(it.task) && it.dueToday && !"late".equals(it.status)) when += " · devices lock at " + hm(it.due);
+        if (Engine.strictOn(Store.state(c)) && Engine.lockOf(it.task) && it.dueToday && !"late".equals(it.status)) when += " · devices lock at " + hm(it.due);
         int id = 1000 + Math.abs(it.id.hashCode() % 100000);
         Notification.Builder b = new Notification.Builder(c, popup ? CH_URGENT : CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat)

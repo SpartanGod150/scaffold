@@ -1,5 +1,7 @@
 // Run: node tests/engine.test.js   (also writes tests/fixture-out.json, which the Android self-test compares against)
 const E = require('../shared/engine.js');
+// These tests use locks and modes: Strict features on (it starts off for non-dev users).
+const emptyOff = E.emptyState; E.emptyState = () => { const s = emptyOff(); s.cfg.strict = { id: 'strict', on: true, ts: 1, by: 'T' }; return s; };
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -9,6 +11,24 @@ function t(name, fn) { try { fn(); pass++; } catch (e) { console.error('FAIL', n
 
 const day = new Date(2026, 10, 9); // Mon 9 Nov 2026
 const at = (hhmm) => E.at(day.getTime(), hhmm);
+
+t('strict features switch: off = no lock and no mode, settings kept; default on only for the dev', () => {
+  const s = emptyOff();
+  Object.assign(s.tasks, E.opPut('tasks', { id: 'h1', title: 'Study', repeat: 'weekdays', due: '10:00', dueOn: true, lock: true, push: 'nag' }, 'A', at('06:00')).tasks);
+  s.cfg.modeOn = { id: 'modeOn', mode: 'full', at: at('09:00'), until: 0, ts: at('09:00'), by: 'A' };
+  const late = at('11:00');
+  assert.strictEqual(E.strictOn(s), false);
+  assert.strictEqual(E.compute(s, late).lock, null, 'no lock while off');
+  assert.strictEqual(E.activeMode(s, late), null, 'no mode while off');
+  assert.strictEqual(s.tasks.h1.lock, true, 'the lock setting is kept');
+  s.cfg.dev = { id: 'dev', on: true, ts: 1, by: 'A' };
+  assert.strictEqual(E.strictOn(s), true, 'dev devices start on');
+  s.cfg.strict = { id: 'strict', on: false, ts: 2, by: 'A' };
+  assert.strictEqual(E.strictOn(s), false, 'the switch wins over the default');
+  s.cfg.strict = { id: 'strict', on: true, ts: 3, by: 'A' };
+  assert.ok(E.compute(s, late).lock, 'lock comes back when turned on');
+  assert.ok(E.activeMode(s, late), 'mode comes back when turned on');
+});
 const base = () => {
   const s = E.emptyState();
   Object.assign(s.tasks, E.opTask({ id: 'read', title: 'Read', emoji: '📖', dueOn: true, due: '21:00', rfrom: '20:00', rto: '21:00', push: 'nag', lock: true, kind: 'timer', minutes: 20, remind: 30 }, 'A', at('08:00')).tasks);

@@ -342,6 +342,12 @@
   },
   "log": {},
   "cfg": {
+   "strict": {
+    "id": "strict",
+    "on": true,
+    "ts": 1,
+    "by": "T"
+   },
    "modeOn": {
     "id": "modeOn",
     "mode": "draw",
@@ -540,6 +546,12 @@
   },
   "log": {},
   "cfg": {
+   "strict": {
+    "id": "strict",
+    "on": true,
+    "ts": 1,
+    "by": "T"
+   },
    "modeOn": {
     "id": "modeOn",
     "mode": "draw",

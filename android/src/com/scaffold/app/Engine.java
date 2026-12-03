@@ -147,6 +147,11 @@ public final class Engine {
         JSONObject cfg = state == null ? null : state.optJSONObject("cfg"), d = cfg == null ? null : cfg.optJSONObject("dev");
         return d != null && !d.optBoolean("del") && d.optBoolean("on");
     }
+    /** Strict features switch (same as shared/engine.js strictOn): off = no deadline locks, no restriction modes. */
+    static boolean strictOn(JSONObject state) {
+        JSONObject cfg = state == null ? null : state.optJSONObject("cfg"), r = cfg == null ? null : cfg.optJSONObject("strict");
+        return r != null && !r.optBoolean("del") ? r.optBoolean("on") : devMode(state);
+    }
 
     static boolean weekdayOk(JSONObject task, long t) {
         JSONArray days = task.optJSONArray("days");
@@ -314,7 +319,8 @@ public final class Engine {
             if (a.start != b.start) return a.start < b.start ? -1 : 1;
             return a.id.compareTo(b.id);
         });
-        for (Item it : r.items) { if (it.locked && r.lock == null) r.lock = it; if (it.done) r.done++; }
+        boolean strict = strictOn(state);
+        for (Item it : r.items) { if (strict && it.locked && r.lock == null) r.lock = it; if (it.done) r.done++; }
         r.total = r.items.size();
         r.notes = pendingNotes(state, now);
         r.next = nextEvent(state, r.items, now, r.paused);
@@ -676,6 +682,7 @@ public final class Engine {
     static Active activeMode(JSONObject state, JSONObject gev, long now, Result r) {
         JSONObject pause = state.optJSONObject("pause");
         if (pause != null && pause.optBoolean("on", false)) return null;
+        if (!strictOn(state)) return null;
         if (r == null) r = compute(state, now);
         if (r.lock != null) {
             Active a = new Active(); String lm = r.lock.task.optString("lockMode", "full");
