@@ -50,7 +50,7 @@
   function clock(ms) { ms = Math.max(0, ms); var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + E.pad(s % 60); }
   function now() { return Date.now(); }
   function by() { return S.local.deviceId; }
-  function apply(patch) { if (!patch) return; if (!S.undoing) recordUndo(patch); B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); }
+  function apply(patch) { if (!patch) return; if (!S.undoing) { recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); }
 
   // ---- Undo / redo (Ctrl/⌘+Z, Ctrl+Y / ⌘⇧Z) for everything you change: events (made, edited, moved, deleted), tasks, habits,
   // notes, modes, completions… Each step remembers how the changed records were before; undoing writes them back as a
@@ -1599,15 +1599,16 @@
   function whatsNewPanel() {
     return '<section class="panel"><h3>✨ What’s new in ' + WHATS_NEW.v + '</h3><ul class="whats-new">' + WHATS_NEW.items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></section>';
   }
-  // The phone's permissions (Settings → This device, and the last setup step).
-  function permsPanel(L) {
-    var P = [['usage', 'App blocker: usage access', 'Lets Scaffold see which app is open, so it can lock apps. Bank apps don’t mind this one.'],
+  var PERMS = [['usage', 'App blocker: usage access', 'Lets Scaffold see which app is open, so it can lock apps. Bank apps don’t mind this one.'],
       ['overlay', 'App blocker: display over other apps', 'Lets the lock screen, notes and pop-ups come to the front.'],
       ['notifications', 'Notifications', 'Reminders and the status bar.'],
       ['fullScreen', 'Full-screen pop-ups', 'Lets reminders and notes take over the screen.'],
       ['exactAlarm', 'Exact alarms', 'Reminders on time, to the minute.'],
       ['battery', 'No battery limits', 'Keeps Scaffold running in the background all the time.'],
       ['installs', 'Install updates', 'Lets Scaffold update itself when a new version comes out.']];
+  // The phone's permissions (Settings → This device, and the last setup step).
+  function permsPanel(L) {
+    var P = PERMS;
     return '<section class="panel"><h3>📱 Permissions</h3>' + P.map(function (p) {
       var ok = L.perms[p[0]];
       return '<div class="perm"><span class="perm-ic">' + (ok ? '✅' : '⚠️') + '</span><span class="perm-txt"><b>' + p[1] + '</b><small>' + p[2] + '</small></span>' + (ok ? '' : '<button class="btn sm" data-a="perm" data-id="' + p[0] + '">Turn on</button>') + '</div>';
@@ -2685,6 +2686,34 @@
   }
 
   function closeModal() { $modal.innerHTML = ''; S.modalOpen = false; render(); }
+
+  // ---------- permissions asked at first use (phones, 0.7) ----------
+  // The first time a feature is used without a permission it needs, a box lists the missing ones with their Turn on
+  // buttons. Once per feature (kept on the device); every permission also stays in Settings → This device.
+  function askPerms(key, list, why) {
+    var L = S.local; if (PLATFORM !== 'android' || !L.perms) return;
+    try { if (localStorage.getItem('scaffold-asked-' + key)) return; } catch (e) { return; }
+    var miss = PERMS.filter(function (p) { return list.indexOf(p[0]) >= 0 && !L.perms[p[0]]; });
+    if (!miss.length) return;
+    try { localStorage.setItem('scaffold-asked-' + key, '1'); } catch (e) {}
+    var el = document.createElement('div');
+    el.className = 'modal-bg top-layer';
+    el.innerHTML = '<div class="modal small"><h2>One more step</h2><p>' + esc(why) + '</p>' + miss.map(function (p) {
+      return '<div class="perm"><span class="perm-ic">⚠️</span><span class="perm-txt"><b>' + p[1] + '</b><small>' + p[2] + '</small></span><button class="btn sm" data-a="perm" data-id="' + p[0] + '">Turn on</button></div>';
+    }).join('') + '<p class="muted">You can also do this later in Settings → This device.</p><div class="modal-actions"><span class="sp"></span><button class="btn primary" data-no>Done</button></div></div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-no]')) el.remove(); });
+  }
+  function permHints(patch) {
+    if (PLATFORM !== 'android' || !patch) return;
+    var c = patch.cfg || {}, nag = false, nudge = false;
+    if (c.strict && c.strict.on) askPerms('presence', ['usage', 'overlay'], 'To lock your devices and block apps, Scaffold needs:');
+    ['tasks', 'todos'].forEach(function (m) { Object.keys(patch[m] || {}).forEach(function (id) { var t = patch[m][id]; if (!t || t.del) return; var pu = E.pushOf(t, m === 'tasks' ? 'habit' : 'todo'); if (pu === 'nag') nag = true; else if (pu === 'nudge') nudge = true; }); });
+    Object.keys(patch.events || {}).forEach(function (id) { var e = patch.events[id]; if (!e || e.del || !e.rem) return; e.rem.forEach(function (r) { if (r.push === 'nag') nag = true; else nudge = true; }); });
+    if (Object.keys(patch.notes || {}).some(function (id) { var n = patch.notes[id]; return n && !n.del; })) askPerms('notes', ['overlay', 'fullScreen', 'notifications'], 'For notes that pop up over other apps, Scaffold needs:');
+    if (nag) askPerms('nag', ['fullScreen', 'overlay', 'notifications', 'exactAlarm'], 'For pop-ups that take over the screen, Scaffold needs:');
+    else if (nudge) askPerms('remind', ['notifications', 'exactAlarm'], 'For reminders on time, Scaffold needs:');
+  }
 
   // ---------- first-run setup (0.7): name → other devices → Google Calendar → permissions (phones) ----------
   // Shown once per device. Devices that already sync skip it. Progress is kept in this device's own storage.
