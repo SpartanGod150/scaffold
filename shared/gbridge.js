@@ -171,7 +171,16 @@
           var m = await api('GET', evPath(cal, gidOf(req.series))), mStart = m.start.date ? m.start.date : Date.parse(m.start.dateTime);
           if (String(mStart) === String(req.ostart) || Math.abs(+mStart - +req.ostart) < 60000) await api('DELETE', evPath(cal, gidOf(req.series)));
           else await api('PATCH', evPath(cal, gidOf(req.series)), null, { recurrence: others(m.recurrence).concat([untilBefore(ruleLine(m.recurrence), req.ostart, !!m.start.date)]) });
-        } else await api('DELETE', evPath(cal, gidOf(req.gid)));
+        } else {
+          try { await api('DELETE', evPath(cal, gidOf(req.gid))); }
+          catch (x) {
+            // One day of a repeating event that is no longer in its series (user, 2026-12-04: the series was split by a
+            // "this and following" edit before the deletion reached Google): Google answers 400, and the day is already gone.
+            if (!req.series || !/ 400 /.test(String(x))) throw x;
+            var g = null; try { g = await api('GET', evPath(cal, gidOf(req.gid))); } catch (y) {}
+            if (g && g.status !== 'cancelled') throw x;
+          }
+        }
       } catch (x) { if (!/410|404|deleted|Not Found/i.test(String(x))) throw x; }
       return { ok: true };
     }
