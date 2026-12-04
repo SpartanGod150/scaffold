@@ -24,7 +24,7 @@
     nudge: { icon: '🔔', name: 'Nudge', desc: 'Notifications.' },
     nag: { icon: '📣', name: 'Nag', desc: 'Pop-ups that take over the screen.' }
   };
-  function strict() { return !!(S.state && E.strictOn(S.state)); }   // Strict features switch (Settings → Setup)
+  function strict() { return !!(S.state && E.strictOn(S.state)); }   // Presence features switch (Settings → Setup; called "strict" in the code)
   function pushIcons(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? '🔒' : ''); }
   function pushLabel(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + ' ' + p.name + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? ' · 🔒 lock at deadline' : ''); }
   var TEMPLATES = [
@@ -332,10 +332,15 @@
       B.setLocal('syncCode', JSON.stringify(v)); toast('🔗 Joined');
     },
     addDevice: function () { addDeviceBox(); },
+    setupName: function () { B.setLocal('deviceName', JSON.stringify((document.getElementById('setup-name').value || '').trim() || 'Device')); setupNext(1); },
+    setupJoin: function (v) { S.setupJoin = v === '1'; render(); },
+    setupFirst: function () { A.newCode(); setupNext(2); },
+    setupGo: function (v) { if (+v === 2 && !S.local.syncCode) return; setupNext(+v); },
+    setupStrict: function () { apply(E.opPut('cfg', { id: 'strict', on: true }, by(), now())); toast('🔒 Presence features on'); setupNext(5); },
     toggleStrict: function () {
-      if (!strict()) return confirmBox('Turn on strict features?', 'Scaffold will be able to lock your devices and block apps. You can always use ⛔ Stop all.', 'Turn on', function () { apply(E.opPut('cfg', { id: 'strict', on: true }, by(), now())); toast('🔒 Strict features on'); });
+      if (!strict()) return confirmBox('Turn on presence features?', 'Scaffold will be able to lock your devices and block apps. You can always use ⛔ Stop all.', 'Turn on', function () { apply(E.opPut('cfg', { id: 'strict', on: true }, by(), now())); toast('🔒 Presence features on'); });
       if ((S.r.lock && !S.r.paused) || E.activeMode(S.state, now(), S.r)) return toast('Can’t turn off while a lock or mode is running');
-      apply(E.opPut('cfg', { id: 'strict', on: false }, by(), now())); toast('Strict features off');
+      apply(E.opPut('cfg', { id: 'strict', on: false }, by(), now())); toast('Presence features off');
     },
     fullCode: function () { S.showFull = !S.showFull; render(); },
     leaveSync: function () { confirmBox('Disconnect sync?', 'This device keeps its data but stops syncing.', 'Disconnect', function () { B.setLocal('syncCode', '""'); }); },
@@ -412,6 +417,7 @@
       if (it && !it.done && !S.r.paused) return paint(remindView(it));
       return B.closeWindow();
     }
+    if (S.mode === 'main' && setupStep()) return paint(setupView());
     paint(shell());
   }
   var appsSent = false;
@@ -1464,7 +1470,7 @@
   function modesView() {
     var a = S.act, eventOn = a && (a.src === 'event' || a.src === 'lock');
     var head = '<div class="sec-head"><h2>Restriction modes</h2><button class="btn primary sm" data-a="editMode">＋ Mode</button></div>' +
-      (strict() ? '' : '<div class="callout"><p>🔒 Strict features are off, so modes don’t block anything. You can still make and edit them. To use them, turn on <b>Strict features</b> in Settings → Setup.</p></div>') +
+      (strict() ? '' : '<div class="callout"><p>🔒 Presence features are off, so modes don’t block anything. You can still make and edit them. To use them, turn on <b>Presence features</b> in Settings → Setup.</p></div>') +
       (a ? '<section class="hero mode-hero" style="--c:' + esc(a.mode.color || '#7c9cff') + '"><span class="proj-e big">' + esc(a.mode.emoji || '🛡️') + '</span><div class="hero-txt"><div class="big">' + esc(a.mode.name) + ' Mode is on</div>' +
         '<div class="goal">' + (a.src === 'event' ? 'From the event “' + esc(a.title) + '” · ends ' + hm(a.until) : a.src === 'lock' ? 'Deadline lock: ' + esc(a.title) + ' · until it is done' : 'Turned on by hand · ' + (a.until ? 'until ' + hm(a.until) : 'until you turn it off')) + '</div>' +
         (a.src === 'manual' ? '<button class="btn sm" data-a="modeOff">Turn off</button>' : '<div class="goal muted">Only ⛔ Emergency stop ends it early.</div>') + '</div></section>' : '<p class="muted">No mode is on. Turn one on below, or give an event a mode in the calendar.</p>');
@@ -1582,7 +1588,7 @@
   // "What's new" for the latest main version (user, 2026-12-01: Claude drafts each one, the user approves; small updates get none).
   var WHATS_NEW = { v: '0.7', items: [
     '<b>Connecting devices:</b> Settings → Setup → ＋ Add a device shows a QR code for phones and a 6-character code for computers.',
-    '<b>Strict features</b> (locks and blocking) start off. Turn them on in Settings → Setup.',
+    '<b>Presence features</b> (locks and blocking) start off. Turn them on in Settings → Setup.',
     '<b>Sign in with Google:</b> your Google Calendar shows up in Scaffold with one tap, on any device, and events you make in Scaffold go to Google.',
     '<b>Website blocking</b> now works in Chrome, Edge, Firefox, Brave, Vivaldi, Safari and Opera.',
     '<b>Projects:</b> add tasks you already have, and set the progress bar by hand if you want.',
@@ -1592,6 +1598,21 @@
     '<b>Settings</b> are grouped: Setup, This device and Updates.'] };
   function whatsNewPanel() {
     return '<section class="panel"><h3>✨ What’s new in ' + WHATS_NEW.v + '</h3><ul class="whats-new">' + WHATS_NEW.items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></section>';
+  }
+  // The phone's permissions (Settings → This device, and the last setup step).
+  function permsPanel(L) {
+    var P = [['usage', 'App blocker: usage access', 'Lets Scaffold see which app is open, so it can lock apps. Bank apps don’t mind this one.'],
+      ['overlay', 'App blocker: display over other apps', 'Lets the lock screen, notes and pop-ups come to the front.'],
+      ['notifications', 'Notifications', 'Reminders and the status bar.'],
+      ['fullScreen', 'Full-screen pop-ups', 'Lets reminders and notes take over the screen.'],
+      ['exactAlarm', 'Exact alarms', 'Reminders on time, to the minute.'],
+      ['battery', 'No battery limits', 'Keeps Scaffold running in the background all the time.'],
+      ['installs', 'Install updates', 'Lets Scaffold update itself when a new version comes out.']];
+    return '<section class="panel"><h3>📱 Permissions</h3>' + P.map(function (p) {
+      var ok = L.perms[p[0]];
+      return '<div class="perm"><span class="perm-ic">' + (ok ? '✅' : '⚠️') + '</span><span class="perm-txt"><b>' + p[1] + '</b><small>' + p[2] + '</small></span>' + (ok ? '' : '<button class="btn sm" data-a="perm" data-id="' + p[0] + '">Turn on</button>') + '</div>';
+    }).join('') + (!isDev() ? '' : '<div class="perm"><span class="perm-ic">' + (L.perms.grayscale ? '✅' : '➖') + '</span><span class="perm-txt"><b>Grey screen while locked (optional)</b><small>' + (L.perms.grayscale ? 'On: the screen turns grey during locks.' : 'Needs a one-time computer command; see the setup guide.') + '</small></span></div>') +
+      '<button class="btn ghost sm" data-a="perm" data-id="appInfo">Open app info</button></section>';
   }
   function setGroup(title, body) { return body ? '<h3 class="set-group">' + title + '</h3><div class="panels">' + body + '</div>' : ''; }
   function settingsView() {
@@ -1611,26 +1632,13 @@
     setup += '<label class="field">This device<input id="dev-name" value="' + esc(L.deviceName) + '"></label><button class="btn ghost sm" data-a="saveName">Save name</button></section>';
     setup += googlePanel();
     var stOn = strict(), running = !!((S.r.lock && !S.r.paused) || E.activeMode(S.state, now(), S.r));
-    setup += '<section class="panel"><h3>🔒 Strict features</h3><p>Let Scaffold lock your devices until a task is done, and block apps and websites during events. When off, Scaffold only reminds you.</p>' +
+    setup += '<section class="panel"><h3>🔒 Presence features</h3><p>Let Scaffold lock your devices until a task is done, and block apps and websites during events. When off, Scaffold only reminds you.</p>' +
       '<label class="check"><button type="button" class="switch' + (stOn ? ' on' : '') + '" data-a="toggleStrict"' + (stOn && running ? ' disabled' : '') + '><i></i></button> ' + (stOn ? 'On' : 'Off') + '</label>' +
       (stOn && running ? '<p class="muted">Can’t be turned off while a lock or mode is running. ⛔ Stop all still works.</p>' : '') + '</section>';
     h += setGroup('Setup', setup);
     // ---- This device: start with the computer, permissions
     var dev = '';
-    if (L.perms) {
-      var P = [['usage', 'App blocker: usage access', 'Lets Scaffold see which app is open, so it can lock apps. Bank apps don’t mind this one.'],
-        ['overlay', 'App blocker: display over other apps', 'Lets the lock screen, notes and pop-ups come to the front.'],
-        ['notifications', 'Notifications', 'Reminders and the status bar.'],
-        ['fullScreen', 'Full-screen pop-ups', 'Lets reminders and notes take over the screen.'],
-        ['exactAlarm', 'Exact alarms', 'Reminders on time, to the minute.'],
-        ['battery', 'No battery limits', 'Keeps Scaffold running in the background all the time.'],
-        ['installs', 'Install updates', 'Lets Scaffold update itself when a new version comes out.']];
-      dev += '<section class="panel"><h3>📱 Permissions</h3>' + P.map(function (p) {
-        var ok = L.perms[p[0]];
-        return '<div class="perm"><span class="perm-ic">' + (ok ? '✅' : '⚠️') + '</span><span class="perm-txt"><b>' + p[1] + '</b><small>' + p[2] + '</small></span>' + (ok ? '' : '<button class="btn sm" data-a="perm" data-id="' + p[0] + '">Fix</button>') + '</div>';
-      }).join('') + (!isDev() ? '' : '<div class="perm"><span class="perm-ic">' + (L.perms.grayscale ? '✅' : '➖') + '</span><span class="perm-txt"><b>Grey screen while locked (optional)</b><small>' + (L.perms.grayscale ? 'On: the screen turns grey during locks.' : 'Needs a one-time computer command; see the setup guide.') + '</small></span></div>') +
-        '<button class="btn ghost sm" data-a="perm" data-id="appInfo">Open app info</button></section>';
-    }
+    if (L.perms) dev += permsPanel(L);
     if (PLATFORM === 'desktop') {
       var V = L.vault || {}, C = L.cal || {};
       dev += '<section class="panel"><h3>💻 This computer</h3><label class="check"><input type="checkbox" data-change="autostart"' + (L.autostart ? ' checked' : '') + '> Start Scaffold when the computer starts</label>' +
@@ -2678,6 +2686,47 @@
 
   function closeModal() { $modal.innerHTML = ''; S.modalOpen = false; render(); }
 
+  // ---------- first-run setup (0.7): name → other devices → Google Calendar → permissions (phones) ----------
+  // Shown once per device. Devices that already sync skip it. Progress is kept in this device's own storage.
+  function setupGet() { try { return localStorage.getItem('scaffold-setup') || ''; } catch (e) { return 'done'; } }
+  function setupSet(v) { try { localStorage.setItem('scaffold-setup', v); } catch (e) {} render(); }
+  function setupStep() {
+    var v = setupGet();
+    if (v === 'done') return 0;
+    if (!v) { if (S.local.syncCode) { try { localStorage.setItem('scaffold-setup', 'done'); } catch (e) {} return 0; } return 1; }
+    return +v || 0;
+  }
+  function setupNext(from) { var n = from + 1; if (n === 4 && PLATFORM !== 'android') n = 5; setupSet(n > 5 ? 'done' : String(n)); }
+  function setupView() {
+    var st = setupStep(), L = S.local, steps = PLATFORM === 'android' ? [1, 2, 3, 4, 5] : [1, 2, 3, 5], h = '<section class="setup"><div class="setup-dots">';
+    steps.forEach(function (i) { h += '<i class="' + (i === st ? 'on' : i < st ? 'done' : '') + '"></i>'; });
+    h += '</div>';
+    if (st === 1) h += '<h1>Welcome to Scaffold 👋</h1><p class="lead">Reminders, pop-ups and focus help, on all your devices.</p>' +
+      '<label class="field">Name this device<input id="setup-name" value="' + esc(L.deviceName || '') + '" maxlength="40"></label>' +
+      '<div class="setup-btns"><button class="btn primary" data-a="setupName">Next</button></div>';
+    else if (st === 2) {
+      h += '<h1>Your other devices</h1>';
+      if (L.syncCode) h += '<p>✅ This device is connected.</p><div class="setup-btns"><button class="btn primary" data-a="setupGo" data-id="2">Next</button></div>';
+      else if (S.setupJoin) h += '<p>On that device, open <b>Settings → Setup → ＋ Add a device</b>. ' + (PLATFORM === 'android' ? 'Scan its QR code with this phone’s camera, or type its code here:' : 'Type the code it shows:') + '</p>' +
+        '<div class="join"><input id="join-code" placeholder="K7M-Q2P" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="btn primary" data-a="joinCode">Join</button></div>' +
+        '<div class="setup-btns"><button class="btn ghost" data-a="setupJoin" data-id="0">Back</button></div>';
+      else h += '<p class="lead">Do you use Scaffold on another device?</p><div class="setup-btns col"><button class="btn primary" data-a="setupJoin" data-id="1">Yes</button>' +
+        '<button class="btn" data-a="setupFirst">No, this is my first</button></div>';
+    } else if (st === 3) {
+      var g = E.google(S.state);
+      h += '<h1>Google Calendar</h1>' + (g ? '<p>✅ Already connected' + (g.email ? ' as <b>' + esc(g.email) + '</b>' : '') + '.</p><div class="setup-btns"><button class="btn primary" data-a="setupGo" data-id="3">Next</button></div>'
+        : '<p class="lead">Show your Google Calendar in Scaffold?</p><p>Events you make in Scaffold go to Google too.</p>' + googlePanel() +
+          '<div class="setup-btns"><button class="btn ghost" data-a="setupGo" data-id="3">Skip</button></div>');
+    } else if (st === 4) {
+      h += '<h1>Permissions</h1><p>You can turn these on or off any time in Settings. If a feature needs one you skipped, it asks when you first use it.</p>' +
+        (L.perms ? permsPanel(L) : '') + '<div class="setup-btns"><button class="btn primary" data-a="setupGo" data-id="4">Next</button></div>';
+    } else if (st === 5) {   // Presence features (user's pick, 2026-12-04: asked at setup)
+      h += '<h1>Presence features</h1>' + (strict() ? '<p>✅ Already on for your devices.</p><div class="setup-btns"><button class="btn primary" data-a="setupGo" data-id="5">Done</button></div>'
+        : '<p class="lead">Want Scaffold to be more present?</p><p>It can lock your devices until a task is done, and block apps during events.</p>' +
+          '<div class="setup-btns"><button class="btn ghost" data-a="setupGo" data-id="5">Not now</button><button class="btn primary" data-a="setupStrict">Turn on</button></div>');
+    }
+    return h + '</section>';
+  }
   // ---------- connecting devices: "Add a device" (QR + 6-character code) and joining with it ----------
   function joinWith(raw) {
     var c = Pair.norm(raw);
