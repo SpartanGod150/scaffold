@@ -6,6 +6,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.security.MessageDigest;
 
 /** Reading Google Calendar in the background with "Sign in with Google": the "pull" request of shared/gbridge.js, in Java,
@@ -53,22 +60,30 @@ final class GApi {
         String sig = sig(cs.toString());
         long now = System.currentTimeMillis();
         if (req.optLong("since", 0) > 0 && sig.equals(req.optString("sig"))) {
+            final String upd = enc(iso(req.optLong("since") - 120000));
+            List<Callable<JSONObject>> checks = new ArrayList<>();
+            for (int i = 0; i < cs.length(); i++) { final String id = cs.getJSONObject(i).optString("id"); checks.add(() -> get(c, "/calendars/" + enc(id) + "/events", "updatedMin=" + upd + "&showDeleted=true&maxResults=1&fields=items(id)")); }
             boolean changed = false;
-            for (int i = 0; i < cs.length() && !changed; i++) {
-                JSONObject r = get(c, "/calendars/" + enc(cs.getJSONObject(i).optString("id")) + "/events", "updatedMin=" + enc(iso(req.optLong("since") - 120000)) + "&showDeleted=true&maxResults=1&fields=items(id)");
-                JSONArray it = r.optJSONArray("items"); changed = it != null && it.length() > 0;
-            }
+            for (JSONObject r : all(checks)) { JSONArray it = r.optJSONArray("items"); if (it != null && it.length() > 0) changed = true; }
             if (!changed) return new JSONObject().put("v", V).put("same", true).put("now", now);
         }
         JSONObject pal = new JSONObject(), ec = get(c, "/colors", "").optJSONObject("event");
         if (ec != null) { java.util.Iterator<String> k = ec.keys(); while (k.hasNext()) { String id = k.next(); pal.put(id, ec.getJSONObject(id).optString("background")); } }
         JSONArray events = new JSONArray(); JSONObject rules = new JSONObject();
         String range = "timeMin=" + enc(iso(req.optLong("from"))) + "&timeMax=" + enc(iso(req.optLong("to"))) + "&maxResults=2500";
+        // Every calendar's two listings are read at the same time (one after another took several times longer).
+        List<Callable<JSONArray>> reads = new ArrayList<>();
         for (int i = 0; i < cs.length(); i++) {
-            JSONObject cal = cs.getJSONObject(i); String path = "/calendars/" + enc(cal.optString("id")) + "/events";
-            JSONArray evs = pages(c, path, range + "&singleEvents=true&fields=" + enc("nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties)"));
+            final String path = "/calendars/" + enc(cs.getJSONObject(i).optString("id")) + "/events";
+            reads.add(() -> pages(c, path, range + "&singleEvents=true&fields=" + enc("nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties)")));
+            reads.add(() -> pages(c, path, range + "&singleEvents=false&fields=" + enc("nextPageToken,items(id,recurrence)")));
+        }
+        List<JSONArray> got = all(reads);
+        for (int i = 0; i < cs.length(); i++) {
+            JSONObject cal = cs.getJSONObject(i);
+            JSONArray evs = got.get(i * 2);
             for (int j = 0; j < evs.length(); j++) { JSONObject ev = evs.getJSONObject(j); if (!"cancelled".equals(ev.optString("status"))) events.put(conv(ev, cal.optString("id"))); }
-            JSONArray ser = pages(c, path, range + "&singleEvents=false&fields=" + enc("nextPageToken,items(id,recurrence)"));
+            JSONArray ser = got.get(i * 2 + 1);
             for (int j = 0; j < ser.length(); j++) {
                 JSONObject ev = ser.getJSONObject(j); JSONArray rec = ev.optJSONArray("recurrence");
                 if (rec == null) continue;
@@ -77,6 +92,18 @@ final class GApi {
             }
         }
         return new JSONObject().put("v", V).put("events", events).put("cals", cs).put("colors", pal).put("rules", rules).put("sig", sig).put("now", now);
+    }
+
+    /** Runs the reads at once (up to 6 at a time) and returns their answers in order; the first failure is thrown. */
+    private static <T> List<T> all(List<Callable<T>> jobs) throws Exception {
+        ExecutorService ex = Executors.newFixedThreadPool(Math.max(1, Math.min(6, jobs.size())));
+        try {
+            List<T> out = new ArrayList<>();
+            for (Future<T> f : ex.invokeAll(jobs)) {
+                try { out.add(f.get()); } catch (ExecutionException e) { throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e; }
+            }
+            return out;
+        } finally { ex.shutdownNow(); }
     }
 
     private static JSONObject conv(JSONObject ev, String cal) throws Exception {
