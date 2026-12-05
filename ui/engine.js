@@ -504,7 +504,23 @@
       if (e.gid) put('g:' + e.gid, e, id);
       if (e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e, id);
     });
+    carrySplits(state, ix, function (e) { return e.link || e.mode != null; });
     return ix;
+  }
+  // A "this and following" change splits a repeating event: Google gives the new part its own id (e.gid), different from
+  // the series it came from (e.series). When that change didn't carry its own link / mode / reminders (a drag doesn't),
+  // the new part inherits the old part's, so it doesn't lose them from that day on (user, 2026-12-05). Splits of splits too.
+  function carrySplits(state, ix, own) {
+    var ev = state.events || {}, ids = Object.keys(ev);
+    for (var pass = 0, moved = true; moved && pass < 10; pass++) {
+      moved = false;
+      ids.forEach(function (id) {
+        var e = ev[id];
+        if (!e || e.del || e.scope !== 'following' || !e.series || !e.gid || e.gid === e.series || own(e)) return;
+        var from = ix['g:' + e.series];
+        if (from && !ix['g:' + e.gid]) { ix['g:' + e.gid] = from; moved = true; }
+      });
+    }
   }
   function linkOf(ix, e) {
     var L = ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]) || null;
@@ -594,6 +610,7 @@
       if (e.gid) put('g:' + e.gid, e);
       if (e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e);
     });
+    carrySplits(state, ix, function (e) { return !!e.rem; });
     return ix;
   }
   function remOf(ix, e, id) {

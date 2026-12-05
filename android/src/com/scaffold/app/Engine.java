@@ -512,6 +512,7 @@ public final class Engine {
             String sc = e.optString("scope");
             if (!e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) ixPut(ix, "g:" + e.optString("series"), e);
         }
+        carrySplits(state, ix, e -> e.has("link") || e.has("mode"));
         return ix;
     }
     private static void ixPut(Map<String, JSONObject> ix, String k, JSONObject e) { JSONObject o = ix.get(k); if (o == null || o.optLong("ts", 0) < e.optLong("ts", 0)) ix.put(k, e); }
@@ -603,7 +604,25 @@ public final class Engine {
             String sc = e.optString("scope");
             if (!e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) ixPut(ix, "g:" + e.optString("series"), e);
         }
+        carrySplits(state, ix, e -> e.optJSONArray("rem") != null);
         return ix;
+    }
+    /** Mirror of engine.js carrySplits: a "this and following" split's new series inherits the old part's settings. */
+    private static void carrySplits(JSONObject state, Map<String, JSONObject> ix, java.util.function.Predicate<JSONObject> own) {
+        JSONObject ev = map(state, "events");
+        boolean moved = true;
+        for (int pass = 0; moved && pass < 10; pass++) {
+            moved = false;
+            Iterator<String> k = ev.keys();
+            while (k.hasNext()) {
+                JSONObject e = ev.optJSONObject(k.next());
+                if (e == null || e.optBoolean("del", false) || !"following".equals(e.optString("scope"))) continue;
+                String series = e.optString("series"), gid = e.optString("gid");
+                if (series.isEmpty() || gid.isEmpty() || gid.equals(series) || own.test(e)) continue;
+                JSONObject from = ix.get("g:" + series);
+                if (from != null && !ix.containsKey("g:" + gid)) { ix.put("g:" + gid, from); moved = true; }
+            }
+        }
     }
     private static JSONArray remOf(Map<String, JSONObject> ix, JSONObject e, String id) {
         if (e.optJSONArray("rem") != null) return e.optJSONArray("rem");

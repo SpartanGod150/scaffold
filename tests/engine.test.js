@@ -12,6 +12,19 @@ function t(name, fn) { try { fn(); pass++; } catch (e) { console.error('FAIL', n
 const day = new Date(2026, 10, 9); // Mon 9 Nov 2026
 const at = (hhmm) => E.at(day.getTime(), hhmm);
 
+t('a "this and following" split keeps the habit link, mode and reminders on the new part (drag without them)', () => {
+  const s = E.emptyState();
+  s.events.a = { id: 'a', title: 'German', gid: 'S1', start: at('07:00'), end: at('08:00'), rrule: 'RRULE:FREQ=DAILY', link: { k: 'habit', id: 'h1', o: 'a' }, mode: 'full', rem: [{ m: 10, push: 'nag' }], ts: 1, by: 'A' };
+  s.events.b = { id: 'b', title: 'German', gid: 'S2', series: 'S1', scope: 'following', start: at('09:00'), end: at('10:00'), ts: 2, by: 'A' };   // a drag: no link / mode / rem
+  s.events.c = { id: 'c', title: 'German', gid: 'S3', series: 'S2', scope: 'following', start: at('11:00'), end: at('12:00'), ts: 3, by: 'A' };   // split again
+  const inst = (gid) => ({ id: 'x', gid: gid + '_20261110', series: gid, start: at('09:00') });
+  const L = E.linkOf(E.linkIndex(s), inst('S3'));
+  assert.ok(L && L.link.id === 'h1' && L.mode === 'full', 'link and mode reach the newest part');
+  assert.deepStrictEqual(E.remOf(E.remIndex(s), inst('S2'), 'x'), [{ m: 10, push: 'nag' }], 'reminders too');
+  s.events.c.link = { k: '', id: '' };   // unlinked on purpose: stays unlinked
+  assert.strictEqual(E.linkOf(E.linkIndex(s), inst('S3')), null);
+});
+
 t('strict features switch: off = no lock and no mode, settings kept; default on only for the dev', () => {
   const s = emptyOff();
   Object.assign(s.tasks, E.opPut('tasks', { id: 'h1', title: 'Study', repeat: 'weekdays', due: '10:00', dueOn: true, lock: true, push: 'nag' }, 'A', at('06:00')).tasks);
