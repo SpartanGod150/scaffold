@@ -284,7 +284,9 @@
     hiOff: function () { S.calHi = null; render(); },
     sessEnd: function (key) { sessPut(key, { done: now() }); toast('⏹ Session ended'); if (S.modalOpen) closeModal(); },
     sessConclude: function (key, id) { concludeTask(id); sessPut(key, { done: now() }); toast('✅ Task concluded'); if (S.modalOpen) closeModal(); },
-    sessHabit: function (key, id) { apply(E.opComplete(id, 'full', by(), now(), S.state)); sessPut(key, { done: now() }); toast('✅ Done for today'); if (S.modalOpen) closeModal(); },
+    sessHabit: function (key, id) { var p = sessPeriod(key, id); if (p) apply(E.opSetDone(id, p, true, by(), now(), S.state)); sessPut(key, { done: now() }); toast('✅ Done for the Day'); if (S.modalOpen) closeModal(); },
+    sessHabitUndo: function (key, id) { var p = sessPeriod(key, id); if (p) apply(E.opSetDone(id, p, false, by(), now(), S.state)); toast('Undone'); if (S.modalOpen) closeModal(); },
+    sessReopen: function (key) { sessPut(key, { done: 0 }); toast('Session reopened'); if (S.modalOpen) closeModal(); },
     sessTick: function (key, id) { concludeTask(id); toast('✅ Task concluded'); if (S.modalOpen) closeModal(); },
     sessAdd: function (key, pid) {
       var have = ((S.state.sess || {})[key] || {}).tasks || [];
@@ -545,10 +547,12 @@
   // Session buttons, on the Today card while the block runs and in the event's pop-up.
   function sessionControls(b) {
     var L = b.link, r = linkRec(L), key = esc(b.key); if (!r) return '';
-    var done = function (id) { var c = (S.state.comps || {})[E.itemKey(S.state, id, now())]; return !!(c && !c.undone); };
-    var end = b.done ? '<span class="chip done">✓ Session ended</span>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
+    // A session is one day (key = first block id @ day): "Done for the Day" counts for that day, also when marked later.
+    var dayT = sessDayT(b.key);
+    var done = function (id) { var c = (S.state.comps || {})[E.itemKey(S.state, id, dayT)]; return !!(c && !c.undone); };
+    var end = b.done ? '<button type="button" class="chip done undoable" data-a="sessReopen" data-id="' + key + '" title="Tap to undo">✓ Session ended</button>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
     if (L.k === 'todo') return '<div class="sess-acts">' + end + (done(L.id) ? '<span class="chip done">✓ Task concluded</span>' : '<button type="button" class="btn primary sm" data-a="sessConclude" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Task Concluded</button>') + '</div>';
-    if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<span class="chip done">✓ Done for today</span>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for today</button>') + '</div>';
+    if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<button type="button" class="chip done undoable" data-a="sessHabitUndo" data-id="' + key + '" data-k="' + esc(L.id) + '" title="Tap to undo">✓ Done for the Day</button>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for the Day</button>') + '</div>';
     var ts = (b.tasks || []).filter(function (id) { var t = (S.state.todos || {})[id]; return t && !t.del; }), all = ts.every(done);
     return '<div class="sess-tasks">' + (ts.length ? ts.map(function (id) {
         var t = S.state.todos[id];
@@ -572,6 +576,9 @@
     var s0 = Math.ceil((now() + 1) / 3600000) * 3600000;
     openEventEditor({ title: r.title || r.name, link: { k: k, id: id }, allDay: false, start: s0, end: s0 + 3600000 });
   }
+  function sessDayT(key) { var d = String(key || '').split('@')[1]; return d ? E.at(E.fromKey(d), '12:00') : now(); }
+  // The habit's period that the session's day belongs to (a weekly habit: that week), as the habit history keys it.
+  function sessPeriod(key, id) { var k = E.itemKey(S.state, id, sessDayT(key)); return k ? k.slice(k.indexOf('@') + 1) : ''; }
   function sessPut(key, ch) { var o = JSON.parse(JSON.stringify((S.state.sess || {})[key] || {})); delete o.ts; delete o.by; o.id = key; for (var f in ch) o[f] = ch[f]; apply(E.opPut('sess', o, by(), now())); }
   // "Task Concluded": the task is done and its later time blocks go (a repeating one is cut where the next block would be).
   function concludeTask(id) {
@@ -938,10 +945,10 @@
       heads += '<div class="cv-dh' + (k === today ? ' today' : '') + '" data-a="calPick" data-id="' + k + '"><small>' + DAYNAMES[d.getDay()] + '</small><b>' + d.getDate() + '</b></div>';
       var blocks = layoutDay(items).map(function (it) {
         var a = it.a, r = a.rec, top = (it.s - d0) / 3600000 * HOUR_PX, h = Math.max(16, (it.e - it.s) / 3600000 * HOUR_PX - 2);
-        var cls = 'cv-ev ' + (a.kind === 'habit' ? 'hb' + (a.done ? ' dn' : '') : 'ev') + (it.drag ? ' drag' : '') + (h < 34 ? ' short' : '') + (it.link ? ' lk' : '') + (it.sdone ? ' sdn' : '') + (it.hi ? ' hi' : '') + (it.col > 0 ? ' ov' : '') + (a.kind === 'event' && S.calSel && S.calSel[a.id] ? ' picked' : '');
+        var cls = 'cv-ev ' + (a.kind === 'habit' ? 'hb' + (a.done ? ' dn' : '') : 'ev') + (it.drag ? ' drag' : '') + (h < 34 ? ' short' : '') + (h < 24 ? ' tiny' : '') + (it.link ? ' lk' : '') + (it.sdone ? ' sdn' : '') + (it.hi ? ' hi' : '') + (it.col > 0 ? ' ov' : '') + (a.kind === 'event' && S.calSel && S.calSel[a.id] ? ' picked' : '');
         var lr = it.link ? linkRec(it.link) : null;
         var act = a.kind === 'habit' ? 'editHabit' : 'editEvent';
-        return '<div class="' + cls + '" data-a="' + act + '" data-id="' + a.id + '" data-ev="' + a.id + '" data-s="' + it.rs + '" data-e="' + it.re + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.left * 100) + '% + 1px);width:calc(' + ((it.right - it.left) * 100) + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + it.color + ';--ink:' + inkOn(it.color) + '">' +
+        return '<div class="' + cls + '" data-a="' + act + '" data-id="' + a.id + '" data-ev="' + a.id + '" data-s="' + it.rs + '" data-e="' + it.re + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.left * 100) + '% + 1px);width:calc(' + ((it.right - it.left) * 100) + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + it.color + ';--ink:' + inkOn(it.color) + (h < 24 ? ';--fs:' + Math.max(7, Math.floor((h - 4) / 1.05)) + 'px' : '') + '">' +
           '<b>' + ((a.kind === 'habit' && a.done) || it.sdone ? '✓ ' : '') + esc((lr && lr.emoji ? lr.emoji + ' ' : '') + r.title) + '</b><small>' + hm(it.rs) + '–' + hm(it.re) + '</small>' + (it.drag && it.rsz ? '<i class="rs"></i>' : '') + '</div>';
       }).join('');
       var nowLine = k === today ? '<i class="cv-now" style="top:' + ((now() - d0) / 3600000 * HOUR_PX) + 'px"></i>' : '';

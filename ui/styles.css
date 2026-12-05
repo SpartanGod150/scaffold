@@ -375,6 +375,9 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .cv-ev b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-ev small { font-size: 10.5px; opacity: .8; white-space: nowrap; }
 .cv-ev.short { flex-direction: row; gap: 5px; align-items: center; }
+/* 15-minute blocks: the text shrinks to the block's height (--fs, set per block) so it stays inside */
+.cv-ev.tiny { padding: 0 4px; line-height: 1.05; gap: 4px; }
+.cv-ev.tiny b, .cv-ev.tiny small { font-size: var(--fs, 10px); }
 .cv-ev.ev { background: var(--c); color: #0f1117; }
 .cv-ev.hb { background: color-mix(in srgb, var(--c) 14%, transparent); border: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent); color: var(--txt); opacity: .8; }
 .cv-ev.hb.dn { background: color-mix(in srgb, var(--c) 42%, transparent); border-color: var(--c); opacity: 1; }
@@ -643,3 +646,6 @@ button.hx { cursor: pointer; color: #fff; font-weight: 700; }
 .setup-btns.col { flex-direction: column; align-items: stretch; }
 .setup-btns.col .btn { padding: 14px; font-size: 16px; }
 .setup .panel { margin-top: 12px; }
+
+.chip.undoable { cursor: pointer; border: 0; font: inherit; }
+.chip.undoable:hover { filter: brightness(1.15); text-decoration: line-through; }
