@@ -50,7 +50,33 @@
   function clock(ms) { ms = Math.max(0, ms); var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + E.pad(s % 60); }
   function now() { return Date.now(); }
   function by() { return S.local.deviceId; }
-  function apply(patch) { if (!patch) return; if (!S.undoing) { recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); }
+  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); }
+
+  // An event's link (to a habit / task / project), restriction mode and reminders live in Scaffold's own records: Google knows
+  // none of them. A drag, resize or group move builds its record from the Google copy, which has none, so the new record
+  // replaced the one holding them (same id), or started a split series without them (user, 2026-12-06: "habit events keep
+  // unlinking"). So every event record written without them inherits what the event already has. An explicit value stays
+  // as written (the editor's "unlink" is link { k: '' }, "no mode" is '', "no reminders" is []).
+  function keepSettings(patch) {
+    if (!patch.events) return;
+    var ix = null, rx = null;
+    Object.keys(patch.events).forEach(function (id) {
+      var c = patch.events[id]; if (!c || c.del) return;
+      var gl = c.glink, gm = c.gmode, gr = c.grem;   // what the Google copy carries (stored on the Google event); not kept in the record itself
+      delete c.glink; delete c.gmode; delete c.grem;
+      if (c.link !== undefined && c.mode !== undefined && c.rem !== undefined) return;
+      ix = ix || E.linkIndex(S.state); rx = rx || E.remIndex(S.state);
+      var key = { id: id, gid: c.gid, series: c.series, virt: c.virt }, L = E.entryOf(ix, key);
+      if (L) {
+        if (c.link === undefined && L.link) c.link = JSON.parse(JSON.stringify(L.link));
+        if (c.mode === undefined && L.mode != null) c.mode = L.mode;
+      }
+      if (c.rem === undefined) { var r = E.remOf(rx, key, id); if (r && r.length) c.rem = JSON.parse(JSON.stringify(r)); }
+      if (c.link === undefined && gl && gl.k) c.link = gl;
+      if (c.mode === undefined && gm) c.mode = gm;
+      if (c.rem === undefined && gr && gr.length) c.rem = gr;
+    });
+  }
 
   // ---- Undo / redo (Ctrl/⌘+Z, Ctrl+Y / ⌘⇧Z) for everything you change: events (made, edited, moved, deleted), tasks, habits,
   // notes, modes, completions… Each step remembers how the changed records were before; undoing writes them back as a

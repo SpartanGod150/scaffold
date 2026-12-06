@@ -531,8 +531,7 @@ public final class Engine {
             ix.put("i:" + id, e);
             String gid = e.optString("gid"), series = e.optString("series"), sc = e.optString("scope");
             if (!gid.isEmpty()) {
-                if (sc.equals("following") && !series.isEmpty() && !gid.equals(series)) wideEntry(ix, "g:" + gid, ix.get("g:" + series), e, id, ownL, ownM);
-                else ix.put("g:" + gid, e);
+                ix.put("g:" + gid, e);   // for a split ("this and following") this is the new series: it has what its record has
             }
             if (!series.isEmpty() && !sc.isEmpty() && !sc.equals("one")) wideEntry(ix, "g:" + series, ix.get("g:" + series), e, id, ownL, ownM);
         }
@@ -545,10 +544,36 @@ public final class Engine {
         JSONObject L = ix.get("i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt")));
         if (L == null && !e.optString("gid").isEmpty()) L = ix.get("g:" + e.optString("gid"));
         if (L == null && !e.optString("series").isEmpty()) L = ix.get("g:" + e.optString("series"));
-        return L == null || L.isNull("mode") ? "" : L.optString("mode", "");
+        if (L != null && L.has("mode") && !L.isNull("mode")) return L.optString("mode", "");
+        return e.optString("gmode", "");   // stored on the Google event itself
     }
     private static final String[] RDAYS = {"SU", "MO", "TU", "WE", "TH", "FR", "SA"};
     /** Start times of the first occurrences of a simple repeating event (daily / weekly on days / monthly / yearly; COUNT or UNTIL). */
+    /** When an event record's last occurrence ends (Long.MAX_VALUE: a repeating event with no end). Mirror of engine.js lastEnd. */
+    static long lastEnd(JSONObject e) {
+        long base = e == null ? 0 : e.optLong("end", e.optLong("start", 0));
+        if (e == null || e.optString("rrule").isEmpty()) return base;
+        java.util.regex.Matcher mm = java.util.regex.Pattern.compile("(?:^|\\n)RRULE:([^\\n]*)").matcher(e.optString("rrule"));
+        if (!mm.find()) return base;
+        String rule = mm.group(1);
+        java.util.regex.Matcher u = java.util.regex.Pattern.compile("UNTIL=(\\d{8})(?:T(\\d{6})Z?)?").matcher(rule);
+        if (u.find()) {
+            try {
+                String d = u.group(1), t = u.group(2);
+                Calendar c = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")); c.clear();
+                c.set(Integer.parseInt(d.substring(0, 4)), Integer.parseInt(d.substring(4, 6)) - 1, Integer.parseInt(d.substring(6, 8)),
+                        t == null ? 23 : Integer.parseInt(t.substring(0, 2)), t == null ? 59 : Integer.parseInt(t.substring(2, 4)), t == null ? 59 : Integer.parseInt(t.substring(4, 6)));
+                return c.getTimeInMillis();
+            } catch (Exception ignored) { return Long.MAX_VALUE; }
+        }
+        java.util.regex.Matcher cn = java.util.regex.Pattern.compile("COUNT=(\\d+)").matcher(rule);
+        if (cn.find()) {
+            List<Long> l = expandRule(e, Integer.parseInt(cn.group(1)));
+            long len = e.optLong("end", e.optLong("start", 0)) - e.optLong("start", 0);
+            return l.isEmpty() ? base : l.get(l.size() - 1) + len;
+        }
+        return Long.MAX_VALUE;
+    }
     static List<Long> expandRule(JSONObject e, int max) {
         List<Long> out = new ArrayList<>();
         long start = e.optLong("start", 0);
@@ -626,7 +651,7 @@ public final class Engine {
             boolean own = chgHas(e, "rem");
             ixPut(ix, "i:" + id, e);
             String sc = e.optString("scope");
-            if (!e.optString("gid").isEmpty() && (own || !sc.equals("following"))) ixPut(ix, "g:" + e.optString("gid"), e);
+            if (!e.optString("gid").isEmpty()) ixPut(ix, "g:" + e.optString("gid"), e);
             if (own && !e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) ixPut(ix, "g:" + e.optString("series"), e);
         }
         carrySplits(state, ix, e -> e.optJSONArray("chg") != null ? chgHas(e, "rem") : e.optJSONArray("rem") != null);
@@ -654,7 +679,8 @@ public final class Engine {
         JSONObject L = ix.get("i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt")));
         if (L == null && !e.optString("gid").isEmpty()) L = ix.get("g:" + e.optString("gid"));
         if (L == null && !e.optString("series").isEmpty()) L = ix.get("g:" + e.optString("series"));
-        return L == null ? null : L.optJSONArray("rem");
+        if (L != null) return L.optJSONArray("rem");
+        return e.optJSONArray("grem");   // stored on the Google event itself
     }
     private static void remAdd(List<EvRem> out, Map<String, JSONObject> ix, String id, JSONObject e, List<Long> starts, long lo, long hi) {
         JSONArray rs = remOf(ix, e, id);
@@ -855,7 +881,7 @@ public final class Engine {
             if (ev != null) {
                 List<String> drop = new ArrayList<>();
                 Iterator<String> it = ev.keys();
-                while (it.hasNext()) { String k = it.next(); JSONObject e = ev.optJSONObject(k); long end = e == null ? 0 : e.optLong("end", e.optLong("start", 0)); if (end < now - 40L * DAY || isPulledCopy(e, now)) drop.add(k); }
+                while (it.hasNext()) { String k = it.next(); JSONObject e = ev.optJSONObject(k); if (lastEnd(e) < now - 40L * DAY || isPulledCopy(e, now)) drop.add(k); }
                 for (String k : drop) ev.remove(k);
             }
             return s;
@@ -864,7 +890,9 @@ public final class Engine {
 
     /** An old copy of a Google event (or a deletion Google already has): every device pulls Google itself now. */
     static boolean isPulledCopy(JSONObject e, long now) {
-        if (e == null || e.optString("gid").isEmpty() || !e.has("synced") || e.has("link") || e.has("mode")) return false;
+        if (e == null || e.optString("gid").isEmpty() || !e.has("synced") || e.has("link") || e.has("mode") || e.has("rem")) return false;
+        String sc = e.optString("scope");   // a "this and following" / "all events" record says how a series was split: its links depend on it
+        if (!e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) return false;
         long ts = e.optLong("ts", 0);
         return e.optLong("synced", 0) >= ts && ts < now - 3600_000L;
     }

@@ -20,7 +20,7 @@ let nid = 1;
 const calId = (c) => (c === 'primary' ? 'me@x' : c);
 const ms = (t) => (t.dateTime ? Date.parse(t.dateTime) : E.at(E.fromKey(t.date), '00:00'));
 const compact = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-function setFields(ev, res) { for (const k of Object.keys(res)) { if (res[k] === null) delete ev[k]; else if (k === 'start' || k === 'end') { ev[k] = Object.assign({}, ev[k] || {}, res[k]); for (const kk of Object.keys(ev[k])) if (ev[k][kk] === null) delete ev[k][kk]; } else ev[k] = JSON.parse(JSON.stringify(res[k])); } }
+function setFields(ev, res) { for (const k of Object.keys(res)) { if (res[k] === null) delete ev[k]; else if (k === 'extendedProperties') { const pr = Object.assign({}, (ev[k] || {}).private || {}, (res[k] || {}).private || {}); for (const kk of Object.keys(pr)) if (pr[kk] === null) delete pr[kk]; ev[k] = { private: pr }; }   /* like Google: private properties merge, null removes */ else if (k === 'start' || k === 'end') { ev[k] = Object.assign({}, ev[k] || {}, res[k]); for (const kk of Object.keys(ev[k])) if (ev[k][kk] === null) delete ev[k][kk]; } else ev[k] = JSON.parse(JSON.stringify(res[k])); } }
 function instancesOf(m) {
   const s = ms(m.start), len = ms(m.end) - s, rule = (m.recurrence || []).join('\n');
   return E.expandRule({ start: s, allDay: !!m.start.date, rrule: rule }, 500).map((t) => {
@@ -301,6 +301,36 @@ if (process.env.SERVE) {   // manual mode: serve the fake Google with a few even
         assert.strictEqual(new Date(fresh[0].start.dateTime).getTime(), third.start, 'starts at that occurrence\'s own slot (07:00)');
       }
       if (API_MODE) assert.ok(evs().filter((e) => /^Yoga/.test(e.title) && e.start > moved.start).every((e) => E.hhmm(e.start) === '07:00'), 'later days stay at 07:00');
+      ok();
+    }
+    // The link / mode / reminders are stored on the Google event itself, so they survive the loss of Scaffold's records
+    // (a series split, a record cleaned up, a new device): only the real Google API path stores them (user, 2026-12-06).
+    if (API_MODE) {
+      put({ id: 'wk1', title: 'Walk', start: at(0, '12:00'), end: at(0, '12:30'), rrule: 'RRULE:FREQ=DAILY;COUNT=6', cal: 'me@x', link: { k: 'habit', id: 'hz', o: 'wk1' }, mode: 'full', rem: [{ m: 10, push: 'nag' }] });
+      await run();
+      const wk = Object.values(store['me@x']).find((e) => e.summary === 'Walk' && e.recurrence);
+      assert.ok(wk, 'the series is on Google');
+      const pr = wk.extendedProperties.private;
+      assert.deepStrictEqual(JSON.parse(pr.scaffoldLink), { k: 'habit', id: 'hz', o: 'wk1' }); assert.strictEqual(pr.scaffoldMode, 'full'); assert.deepStrictEqual(JSON.parse(pr.scaffoldRem), [{ m: 10, push: 'nag' }]);
+      assert.strictEqual(pr.scaffoldId, 'wk1', 'its own id is still there');
+      // every local record is gone (as if cleaned up, or this were a new device): the copies still know their link
+      for (const k of Object.keys(state.events)) if (state.events[k].title === 'Walk') delete state.events[k];
+      await run();
+      let walks = evs().filter((e) => e.title === 'Walk').sort((a, b) => a.start - b.start);
+      assert.strictEqual(walks.length, 6);
+      assert.ok(walks.every((e) => { const L = E.linkOf(E.linkIndex(state), e); return L && L.link.id === 'hz' && L.o === 'wk1' && L.mode === 'full'; }), 'link + mode come back from Google');
+      assert.deepStrictEqual(E.remOf(E.remIndex(state), walks[2], walks[2].id), [{ m: 10, push: 'nag' }], 'reminders too');
+      // "This and following" from the 3rd, by a record with no link at all (a drag): the new series gets the old one's stored settings
+      clock += 50;
+      put(Object.assign({}, walks[2], { start: walks[2].start + 3600e3, end: walks[2].end + 3600e3, scope: 'following', keepRule: true, chg: ['time'] }));
+      await run();
+      const fresh = Object.values(store['me@x']).filter((e) => e.summary === 'Walk' && e.recurrence && e.id !== wk.id);
+      assert.strictEqual(fresh.length, 1, 'a new series');
+      assert.deepStrictEqual(JSON.parse(fresh[0].extendedProperties.private.scaffoldLink), { k: 'habit', id: 'hz', o: 'wk1' }, 'the new series carries the link');
+      for (const k of Object.keys(state.events)) if (state.events[k].title === 'Walk') delete state.events[k];
+      await run();
+      walks = evs().filter((e) => e.title === 'Walk');
+      assert.ok(walks.length >= 4 && walks.every((e) => { const L = E.linkOf(E.linkIndex(state), e); return L && L.link.id === 'hz'; }), 'every part of the split series is still linked, with no records at all');
       ok();
     }
     // The same at the engine level: a link / mode set for "all" doesn't carry the edited event's other settings

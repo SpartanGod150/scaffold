@@ -117,7 +117,8 @@ final class GApi {
                 .put("start", allDay ? localMidnight(st.optString("date")) : parseIso(st.optString("dateTime")))
                 .put("end", allDay ? localMidnight(en.optString("date")) : parseIso(en.optString("dateTime")))
                 .put("rec", ev.has("recurringEventId")).put("series", ev.optString("recurringEventId", "")).put("ostart", ostart)
-                .put("color", ev.optString("colorId", "")).put("upd", parseIso(ev.optString("updated"))).put("sid", pr == null ? "" : pr.optString("scaffoldId", ""));
+                .put("color", ev.optString("colorId", "")).put("upd", parseIso(ev.optString("updated"))).put("sid", pr == null ? "" : pr.optString("scaffoldId", ""))
+                .put("lk", pr == null ? "" : pr.optString("scaffoldLink", "")).put("md", pr == null ? "" : pr.optString("scaffoldMode", "")).put("rm", pr == null ? "" : pr.optString("scaffoldRem", ""));
     }
 
     // "Did the calendar list change?" Only compared with this device's own last answer, so any stable hash will do.

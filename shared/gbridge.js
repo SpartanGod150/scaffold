@@ -71,7 +71,7 @@
         sd: allDay ? ev.start.date : '', ed: allDay ? ev.end.date : '',
         start: Date.parse(allDay ? ev.start.date + 'T00:00:00' : ev.start.dateTime), end: Date.parse(allDay ? ev.end.date + 'T00:00:00' : ev.end.dateTime),
         rec: !!ev.recurringEventId, series: ev.recurringEventId || '', ostart: os ? (os.date || Date.parse(os.dateTime)) : '',
-        color: ev.colorId || '', upd: Date.parse(ev.updated), sid: pr.scaffoldId || '' };
+        color: ev.colorId || '', upd: Date.parse(ev.updated), sid: pr.scaffoldId || '', lk: pr.scaffoldLink || '', md: pr.scaffoldMode || '', rm: pr.scaffoldRem || '' };
     }
 
     // All calendars, from..to. With since + sig: answers { same: true } when nothing changed (cheap check).
@@ -119,10 +119,21 @@
     // req: cal, oldCal, gid, sid, title, desc, color, allDay, sd, ed, start, end, tz, rrule ('' = none), keepRule, scope ('one'|'following'|'all'), series, ostart
     async function upsert(req) {
       var cal = calOf(req), b = body(req), gid = gidOf(req.gid);
+      // req.chg = the fields this edit really changed (user, 2026-12-06): only those go to the other events of a series. Without
+      // it (older records) every field goes, as before.
+      var only = req.series && req.scope && req.scope !== 'one' && Array.isArray(req.chg) ? req.chg : null, ch = function (f) { return !only || only.indexOf(f) >= 0; };
+      // The link / restriction mode / reminders are also stored on the Google event (private extended properties): its own
+      // copy then keeps them whatever happens to Scaffold's records. Only what the record says is written; null removes.
+      var withSettings = function (body, forInsert) {
+        var p = {};
+        if (ch('link') && req.link && typeof req.link === 'object') p.scaffoldLink = req.link.k ? JSON.stringify({ k: req.link.k, id: req.link.id, o: req.link.o || '' }) : null;
+        if (ch('mode') && req.mode != null) p.scaffoldMode = req.mode ? String(req.mode) : null;
+        if (ch('rem') && Array.isArray(req.rem)) p.scaffoldRem = req.rem.length ? JSON.stringify(req.rem) : null;
+        Object.keys(p).forEach(function (k) { if (forInsert && p[k] === null) delete p[k]; });
+        if (Object.keys(p).length) { body.extendedProperties = body.extendedProperties || {}; body.extendedProperties.private = Object.assign(body.extendedProperties.private || {}, p); }
+        return body;
+      };
       if (req.series && req.scope && req.scope !== 'one') {
-        // req.chg = the fields this edit really changed (user, 2026-12-06): only those go to the other events. Without it
-        // (older records) every field goes, as before.
-        var only = Array.isArray(req.chg) ? req.chg : null, ch = function (f) { return !only || only.indexOf(f) >= 0; };
         var series = gidOf(req.series), oldCal = ch('cal') ? (req.oldCal || cal) : cal, m = await api('GET', evPath(oldCal, series));
         var osMs = req.allDay ? Date.parse(req.ostart + 'T00:00:00') : +req.ostart;
         var mStart = m.start.date ? Date.parse(m.start.date + 'T00:00:00') : Date.parse(m.start.dateTime);
@@ -144,7 +155,7 @@
           if (!ch('color')) delete b.colorId;
           if (!ch('desc')) delete b.description;
           if (oldCal !== cal) await api('POST', evPath(oldCal, series) + '/move', { destination: cal });
-          return done(await api('PATCH', evPath(cal, series), null, b));
+          return done(await api('PATCH', evPath(cal, series), null, withSettings(b)));
         }
         // "This and following": end the old series before this occurrence, start a new one here.
         var rule = req.keepRule || !req.rrule ? ruleLine(m.recurrence) : req.rrule;
@@ -169,18 +180,22 @@
         }
         await api('PATCH', evPath(oldCal, series), null, { recurrence: others(m.recurrence).concat([untilBefore(ruleLine(m.recurrence), req.ostart, !!m.start.date)]) });
         b.recurrence = [rule];
-        if (req.sid) b.extendedProperties = { private: { scaffoldId: req.sid } };
-        return done(await api('POST', evPath(cal), null, b));
+        // Google doesn't copy the old series' stored settings to the new one: carry them over (this edit's own changes go on top)
+        var mp = (m.extendedProperties && m.extendedProperties.private) || {}, keep = {};
+        ['scaffoldLink', 'scaffoldMode', 'scaffoldRem'].forEach(function (k) { if (mp[k]) keep[k] = mp[k]; });
+        if (req.sid) keep.scaffoldId = req.sid;
+        if (Object.keys(keep).length) b.extendedProperties = { private: keep };
+        return done(await api('POST', evPath(cal), null, withSettings(b, true)));
       }
       if (!gid && req.sid) { var f = await findBySid(cal, req.sid); if (f) gid = f.id; }
       if (!gid) {
         b.extendedProperties = { private: { scaffoldId: req.sid || '' } };
         if (req.rrule) b.recurrence = [req.rrule];
-        return done(await api('POST', evPath(cal), null, b));
+        return done(await api('POST', evPath(cal), null, withSettings(b, true)));
       }
       if (req.oldCal && req.oldCal !== cal && !req.series) await api('POST', evPath(req.oldCal, gid) + '/move', { destination: cal });
       if (req.rrule && !req.series) b.recurrence = [req.rrule];
-      return done(await api('PATCH', evPath(cal, gid), null, b));
+      return done(await api('PATCH', evPath(cal, gid), null, withSettings(b)));
     }
 
     // req: cal, gid, scope, series, ostart, allDay

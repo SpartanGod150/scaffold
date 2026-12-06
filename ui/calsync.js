@@ -18,6 +18,7 @@ function todoSlot() { return null; }
    Events that are Scaffold tasks on Google (sid = a task id) are left out: they show as tasks. */
 const FROM = 45 * DAY, TO = 300 * DAY;
 function midnight(key) { const p = String(key).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); }
+function parseJ(t) { try { return t ? JSON.parse(t) : null; } catch (e) { return null; } }
 function toGev(res, todos, prev) {
   if (Array.isArray(res)) res = { events: res };
   if (res.same && prev && prev._meta) return Object.assign({}, prev, { _meta: Object.assign({}, prev._meta, { at: res.now || Date.now(), v: res.v || prev._meta.v }) });   // v: a script update shows even when nothing changed
@@ -37,6 +38,11 @@ function toGev(res, todos, prev) {
       start: g.allDay ? midnight(g.sd) : g.start, end: g.allDay ? midnight(g.ed) : g.end, color: g.color || '', ro: !!(cals[g.cal] || {}).ro,
       series: g.series || '', ostart: typeof g.ostart === 'string' && g.ostart ? midnight(g.ostart) : (g.ostart || 0),
       rrule: g.series ? (res.rules || {})[g.series] || '' : '', gupd: g.upd };
+    // Link / restriction mode / reminders stored on the Google event itself (they survive any loss of Scaffold's own records)
+    const jl = parseJ(g.lk), jr = parseJ(g.rm);
+    if (jl && jl.k) gev[id].glink = jl;
+    if (g.md) gev[id].gmode = g.md;
+    if (Array.isArray(jr) && jr.length) gev[id].grem = jr;
   }
   if (v2) gev._cals = { list: res.cals || [], colors: res.colors || {} };
   gev._meta = { v: res.v || 1, sig: res.sig || '', at: res.now || Date.now(), full: res.now || Date.now(), n };
@@ -111,7 +117,7 @@ async function syncOnce(ctx) {
     } else {
       const r = await call(url, { secret, op: 'upsert', sid: id, gid: e.gid || '', cal: e.cal || '', oldCal: e.oldCal || '', title: e.title, desc: e.desc, color: e.color || '',
         start: e.start, end: e.end, allDay: !!e.allDay, sd: e.allDay ? keyOf(e.start) : '', ed: e.allDay ? keyOf(e.end) : '', tz,
-        rrule: e.rrule || '', keepRule: !!e.keepRule, chg: e.chg || null, scope: e.scope || '', series: e.series || '', ostart: e.allDay && e.ostart ? keyOf(e.ostart) : (e.ostart || '') });
+        rrule: e.rrule || '', keepRule: !!e.keepRule, chg: e.chg || null, link: e.link || null, mode: e.mode == null ? null : e.mode, rem: e.rem || null, scope: e.scope || '', series: e.series || '', ostart: e.allDay && e.ostart ? keyOf(e.ostart) : (e.ostart || '') });
       Object.assign(patch.events, { [id]: Object.assign({}, e, { gid: r.gid, gupd: r.upd, synced: Math.max(now, e.ts || 0) + 3, ts: Math.max(now, e.ts || 0) + 3, by, pushed: Date.now() }) });
     }
     pushed++; changed = true;

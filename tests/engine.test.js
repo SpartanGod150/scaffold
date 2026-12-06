@@ -25,6 +25,39 @@ t('a "this and following" split keeps the habit link, mode and reminders on the 
   assert.strictEqual(E.linkOf(E.linkIndex(s), inst('S3')), null);
 });
 
+t('links survive: records with settings are never cleaned up, series records stay, and new devices get ongoing series', () => {
+  const now = at('12:00'), old = now - 3 * 86400e3;
+  const rec = (x) => Object.assign({ id: 'r', gid: 'G1', title: 'T', start: old, end: old + 3600e3, ts: old, synced: old + 1, by: 'A' }, x);
+  assert.strictEqual(E.snapshot && true, true);
+  // a plain synced copy is cleaned up after an hour; anything with a link, mode or reminders is not
+  const st = E.emptyState();
+  st.events.a = rec({ id: 'a' });
+  st.events.b = rec({ id: 'b', link: { k: 'habit', id: 'h', o: 'b' } });
+  st.events.c = rec({ id: 'c', mode: 'full' });
+  st.events.d = rec({ id: 'd', rem: [{ m: 10, push: 'nag' }] });
+  st.events.e = rec({ id: 'e', series: 'S0', scope: 'following' });   // a split: the new series' links depend on it
+  st.events.f = rec({ id: 'f', series: 'S0', scope: 'one' });          // an edited single day: Google has it
+  E.dropPulledCopies(st, now);
+  assert.deepStrictEqual(Object.keys(st.events).sort(), ['b', 'c', 'd', 'e'], 'only the plain copies are cleaned up');
+  // snapshots (what a new device receives): an ongoing series started long ago is kept, ended ones go
+  const sn = E.emptyState();
+  sn.events.run = rec({ id: 'run', link: { k: 'habit', id: 'h', o: 'run' }, start: now - 90 * 86400e3, end: now - 90 * 86400e3 + 3600e3, rrule: 'RRULE:FREQ=DAILY', ts: now });
+  sn.events.cut = rec({ id: 'cut', start: now - 90 * 86400e3, end: now - 90 * 86400e3 + 3600e3, rrule: 'RRULE:FREQ=DAILY;UNTIL=20260801T000000Z', ts: now, synced: 0, link: { k: 'habit', id: 'h', o: 'cut' } });
+  sn.events.once = rec({ id: 'once', start: now - 90 * 86400e3, end: now - 90 * 86400e3 + 3600e3, ts: now, synced: 0, link: { k: 'habit', id: 'h', o: 'once' } });
+  const snap = E.snapshot(sn, now);
+  assert.deepStrictEqual(Object.keys(snap.events), ['run'], 'the running series stays, the ended series and the old single event go');
+});
+
+t('a link stored on the Google event is the last resort; an explicit unlink still wins', () => {
+  const s = E.emptyState();
+  const copy = { id: 'g_1', gid: 'S9_20261201', series: 'S9', start: 1, end: 2, glink: { k: 'habit', id: 'h1', o: 'o1' }, gmode: 'full', grem: [{ m: 5, push: 'nudge' }] };
+  const L = E.linkOf(E.linkIndex(s), copy);
+  assert.ok(L && L.link.id === 'h1' && L.o === 'o1' && L.mode === 'full', 'no record at all: the Google copy keeps the link');
+  assert.deepStrictEqual(E.remOf(E.remIndex(s), copy, 'g_1'), [{ m: 5, push: 'nudge' }]);
+  s.events.u = { id: 'u', gid: 'S9_20261201', series: 'S9', link: { k: '', id: '', o: 'o1' }, start: 1, end: 2, ts: 5, by: 'A' };   // the user unlinked it on purpose
+  assert.strictEqual(E.linkOf(E.linkIndex(s), copy), null, 'unlinked on purpose stays unlinked');
+});
+
 t('strict features switch: off = no lock and no mode, settings kept; default on only for the dev', () => {
   const s = emptyOff();
   Object.assign(s.tasks, E.opPut('tasks', { id: 'h1', title: 'Study', repeat: 'weekdays', due: '10:00', dueOn: true, lock: true, push: 'nag' }, 'A', at('06:00')).tasks);

@@ -514,7 +514,7 @@
         var b = base || { link: null, o: id, mode: undefined };
         ix[key] = { link: ownL ? ent.link : b.link, o: ownL ? ent.o : b.o, mode: ownM ? e.mode : b.mode, ts: ent.ts };
       }
-      if (e.gid) { if (e.scope === 'following' && e.series && e.gid !== e.series) wide('g:' + e.gid, ix['g:' + e.series]); else ix['g:' + e.gid] = ent; }
+      if (e.gid) ix['g:' + e.gid] = ent;   // for a split ("this and following") this is the new series: it has what its record has
       if (e.series && e.scope && e.scope !== 'one') wide('g:' + e.series, ix['g:' + e.series]);
     });
     carrySplits(state, ix, function (e) { return e.chg ? (e.chg.indexOf('link') >= 0 || e.chg.indexOf('mode') >= 0) : !!(e.link || e.mode != null); });
@@ -535,9 +535,15 @@
       });
     }
   }
+  // The settings entry (link / mode) of an event: its own record, its own Google id, or its repeating series.
+  function entryOf(ix, e) { return ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]) || null; }
   function linkOf(ix, e) {
-    var L = ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]) || null;
-    return L && L.link && L.link.k ? L : null;
+    var L = entryOf(ix, e);
+    if (L && L.link && L.link.k) return L;
+    // Last resort: the link stored on the Google event itself (extendedProperties), so it survives any loss of Scaffold's
+    // own records (a series split, a record cleaned up, a new device) (user, 2026-12-06: events keep unlinking).
+    if (!(L && L.link && L.link.k === '') && e.glink && e.glink.k) return { link: e.glink, o: e.glink.o || e.series || e.id, mode: e.gmode != null ? e.gmode : (L ? L.mode : undefined), ts: 0 };
+    return null;
   }
   function sessKey(L, e) { return L.o + '@' + dateKey(e.ostart || e.start); }
   // A time block counts as done once its task / habit is done for the cycle the block falls in (undoing that undoes this too).
@@ -586,8 +592,9 @@
   function modeById(state, id) { if (id === 'full') return FULL_LOCK; var m = id && (state.modes || {})[id]; return m && !m.del ? m : null; }
   function modeOfRec(ix, e) {
     if (e.mode != null) return e.mode;
-    var L = ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]);
-    return L ? L.mode || '' : '';
+    var L = entryOf(ix, e);
+    if (L && L.mode != null) return L.mode || '';
+    return e.gmode || '';   // stored on the Google event itself
   }
   // Events running at `now` that turn on a mode. Scaffold's own records count until Google has them; Google's copies find their
   // mode through those records (by id, gid or series), like links do.
@@ -621,7 +628,7 @@
       if (!e || e.del || !e.rem) return;
       var own = !e.chg || e.chg.indexOf('rem') >= 0;
       put('i:' + id, e);
-      if (e.gid && (own || e.scope !== 'following')) put('g:' + e.gid, e);
+      if (e.gid) put('g:' + e.gid, e);
       if (own && e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e);
     });
     carrySplits(state, ix, function (e) { return e.chg ? e.chg.indexOf('rem') >= 0 : !!e.rem; });
@@ -630,7 +637,7 @@
   function remOf(ix, e, id) {
     if (e.rem) return e.rem;
     var L = ix['i:' + (e.virt || id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]);
-    return L ? L.rem : [];
+    return L ? L.rem : (e.grem || []);   // grem: stored on the Google event itself
   }
   // Every reminder moment in (lo, hi]: { id, start, end, at, m, popup, title, allDay }. Scaffold's records count until this
   // device has read Google after they were pushed; Google's copies count otherwise.
@@ -792,7 +799,10 @@
     return out;
   }
   // Old pulled copies (unchanged since they came from Google, or deletions Google already has) are dropped: each device now pulls Google itself.
-  function isPulledCopy(e, now) { return !!(e && e.gid && !e.link && e.mode == null && e.synced && e.synced >= (e.ts || 0) && (e.ts || 0) < now - 3600000); }   // older than 1 h: every device has pulled the Google version by then
+  // Kept for good: a record with a link, restriction mode or reminders (Google knows none of these), and a record of a
+  // "this and following" / "all events" change (it says how a repeating event was split: the links of the new part depend on it).
+  // Cleaning those up was why events kept losing their habit (user, 2026-12-06).
+  function isPulledCopy(e, now) { return !!(e && e.gid && !e.link && e.mode == null && !e.rem && !(e.series && e.scope && e.scope !== 'one') && e.synced && e.synced >= (e.ts || 0) && (e.ts || 0) < now - 3600000); }   // older than 1 h: every device has pulled the Google version by then   // older than 1 h: every device has pulled the Google version by then
   function dropPulledCopies(state, now) {
     var n = 0;
     Object.keys(state.events || {}).forEach(function (k) { if (isPulledCopy(state.events[k], now)) { delete state.events[k]; n++; } });
@@ -857,19 +867,34 @@
     return out;
   }
 
+  // When an event record's last occurrence ends (Infinity: a repeating event with no end).
+  function lastEnd(e) {
+    var base = e.end || e.start || 0;
+    if (!e.rrule) return base;
+    var r = parseRule(e.rrule);
+    if (!r || !r.simple) return Infinity;
+    if (r.untilMs) return r.untilMs;
+    if (r.until) return at(fromKey(r.until), '23:59');
+    if (r.count) { var l = expandRule(e, r.count); return l.length ? l[l.length - 1] + ((e.end || e.start) - e.start) : base; }
+    return Infinity;
+  }
   // Full state minus old completions and events, for snapshots.
   function snapshot(state, now) {
     var cut = dateKey(now - 40 * DAY), s = JSON.parse(JSON.stringify(state));
     Object.keys(s.comps || {}).forEach(function (k) { var p = k.split('@')[1] || ''; if (/^\d{4}-\d\d-\d\d$/.test(p) && p < cut) delete s.comps[k]; });
     Object.keys(s.snoozes || {}).forEach(function (k) { if ((k.split('@')[1] || '') < cut) delete s.snoozes[k]; });
-    Object.keys(s.events || {}).forEach(function (k) { var e = s.events[k]; if ((e.end || e.start || 0) < now - 40 * DAY || isPulledCopy(e, now)) delete s.events[k]; });
+    Object.keys(s.events || {}).forEach(function (k) {
+      var e = s.events[k];
+      // A repeating event started long ago is still running: its record (and its link) is kept, only ended ones go.
+      if (lastEnd(e) < now - 40 * DAY || isPulledCopy(e, now)) delete s.events[k];
+    });
     delete s.gev;
     return s;
   }
 
   return {
     MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
-    fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
+    fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
     newer: newer, merge: merge, eventsFor: eventsFor, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, dueReminders: dueReminders, eventReminders: eventReminders, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,

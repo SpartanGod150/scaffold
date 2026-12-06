@@ -245,6 +245,14 @@ public final class Sync {
                         .put("end", allDay ? Engine.at(Engine.fromKey(g.optString("ed")), "00:00") : g.optLong("end"))
                         .put("color", g.optString("color", "")).put("ro", cal != null && cal.optBoolean("ro")).put("series", series).put("ostart", ostart)
                         .put("rrule", series.isEmpty() || rules == null ? "" : rules.optString(series, "")).put("gupd", g.optLong("upd")));
+                // link / restriction mode / reminders stored on the Google event itself (see shared/calsync.js)
+                try {
+                    String lk = g.optString("lk", ""), md = g.optString("md", ""), rm = g.optString("rm", "");
+                    JSONObject cur = gev.getJSONObject(id);
+                    if (!lk.isEmpty()) { JSONObject jl = new JSONObject(lk); if (!jl.optString("k").isEmpty()) cur.put("glink", jl); }
+                    if (!md.isEmpty()) cur.put("gmode", md);
+                    if (!rm.isEmpty()) { JSONArray jr = new JSONArray(rm); if (jr.length() > 0) cur.put("grem", jr); }
+                } catch (Exception ignored) {}
             }
             if (v2) gev.put("_cals", new JSONObject().put("list", cl == null ? new JSONArray() : cl).put("colors", r.optJSONObject("colors") == null ? new JSONObject() : r.optJSONObject("colors")));
             long at = r.optLong("now", now);
