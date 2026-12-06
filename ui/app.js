@@ -945,10 +945,10 @@
       heads += '<div class="cv-dh' + (k === today ? ' today' : '') + '" data-a="calPick" data-id="' + k + '"><small>' + DAYNAMES[d.getDay()] + '</small><b>' + d.getDate() + '</b></div>';
       var blocks = layoutDay(items).map(function (it) {
         var a = it.a, r = a.rec, top = (it.s - d0) / 3600000 * HOUR_PX, h = Math.max(16, (it.e - it.s) / 3600000 * HOUR_PX - 2);
-        var cls = 'cv-ev ' + (a.kind === 'habit' ? 'hb' + (a.done ? ' dn' : '') : 'ev') + (it.drag ? ' drag' : '') + (h < 34 ? ' short' : '') + (h < 24 ? ' tiny' : '') + (it.link ? ' lk' : '') + (it.sdone ? ' sdn' : '') + (it.hi ? ' hi' : '') + (it.col > 0 ? ' ov' : '') + (a.kind === 'event' && S.calSel && S.calSel[a.id] ? ' picked' : '');
+        var cls = 'cv-ev ' + (a.kind === 'habit' ? 'hb' + (a.done ? ' dn' : '') : 'ev') + (it.drag ? ' drag' : '') + (h < 34 ? ' short' : '') + (h < 20 ? ' tiny' : '') + (it.link ? ' lk' : '') + (it.sdone ? ' sdn' : '') + (it.hi ? ' hi' : '') + (it.col > 0 ? ' ov' : '') + (a.kind === 'event' && S.calSel && S.calSel[a.id] ? ' picked' : '');
         var lr = it.link ? linkRec(it.link) : null;
         var act = a.kind === 'habit' ? 'editHabit' : 'editEvent';
-        return '<div class="' + cls + '" data-a="' + act + '" data-id="' + a.id + '" data-ev="' + a.id + '" data-s="' + it.rs + '" data-e="' + it.re + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.left * 100) + '% + 1px);width:calc(' + ((it.right - it.left) * 100) + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + it.color + ';--ink:' + inkOn(it.color) + (h < 24 ? ';--fs:' + Math.max(7, Math.floor((h - 4) / 1.05)) + 'px' : '') + '">' +
+        return '<div class="' + cls + '" data-a="' + act + '" data-id="' + a.id + '" data-ev="' + a.id + '" data-s="' + it.rs + '" data-e="' + it.re + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.left * 100) + '% + 1px);width:calc(' + ((it.right - it.left) * 100) + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + it.color + ';--ink:' + inkOn(it.color) + (h < 20 ? ';--fs:' + Math.max(7, Math.floor((h - 4) / 1.05)) + 'px' : '') + '">' +
           '<b>' + ((a.kind === 'habit' && a.done) || it.sdone ? '✓ ' : '') + esc((lr && lr.emoji ? lr.emoji + ' ' : '') + r.title) + '</b><small>' + hm(it.rs) + '–' + hm(it.re) + '</small>' + (it.drag && it.rsz ? '<i class="rs"></i>' : '') + '</div>';
       }).join('');
       var nowLine = k === today ? '<i class="cv-now" style="top:' + ((now() - d0) / 3600000 * HOUR_PX) + 'px"></i>' : '';
@@ -1045,7 +1045,7 @@
     if (!list.length) return render();
     var go = function (scope) {
       var p = {};
-      list.forEach(function (c) { if (c.series) { c.scope = scope; c.keepRule = true; } mergePatch(p, E.opPut('events', c, by(), now())); });
+      list.forEach(function (c) { delete c.chg; if (c.series) { c.scope = scope; c.keepRule = true; if (scope !== 'one') c.chg = ['time']; } mergePatch(p, E.opPut('events', c, by(), now())); });
       apply(p);
     };
     if (list.some(function (c) { return c.series; })) return scopeBox('Change repeating events', false, go, render);
@@ -1227,7 +1227,7 @@
       var ev = E.eventsFor(S.state)[was.id]; if (!ev) return render();
       var c = JSON.parse(JSON.stringify(ev)); delete c.synced; delete c.gupd;
       c.start = E.at(E.addDays(ev.start, dd), hm(ev.start)); c.end = E.at(E.addDays(ev.end || ev.start, dd), hm(ev.end || ev.start));
-      if (c.series) return scopeBox('Change repeating event', false, function (scope) { c.scope = scope; c.keepRule = true; apply(E.opPut('events', c, by(), now())); }, render);
+      if (c.series) return scopeBox('Change repeating event', false, function (scope) { delete c.chg; c.scope = scope; c.keepRule = true; if (scope !== 'one') c.chg = ['time']; apply(E.opPut('events', c, by(), now())); }, render);
       apply(E.opPut('events', c, by(), now()));
     }
     grid.addEventListener('pointerup', end);
@@ -1302,7 +1302,7 @@
       var c = JSON.parse(JSON.stringify(ev)); delete c.synced; delete c.gupd;
       if (was.mode === 'move') { var ds = was.dm * E.MIN; c.start = E.at(E.addDays(c.start, was.dc), hm(c.start)) + ds; c.end = c.start + (ev.end - ev.start); }
       else c.end = ev.end + was.dm * E.MIN;
-      if (c.series) return scopeBox('Change repeating event', false, function (scope) { c.scope = scope; c.keepRule = true; apply(E.opPut('events', c, by(), now())); }, render);
+      if (c.series) return scopeBox('Change repeating event', false, function (scope) { delete c.chg; c.scope = scope; c.keepRule = true; if (scope !== 'one') c.chg = ['time']; apply(E.opPut('events', c, by(), now())); }, render);
       apply(E.opPut('events', c, by(), now()));
     }
     body.addEventListener('pointerup', end);
@@ -2649,7 +2649,8 @@
         if (c.end <= c.start) return toast('The end is before the start');
         if (v2) { var nc = fd.get('cal') || myCal; if (nc !== myCal) c.oldCal = myCal; c.cal = nc; }
         c.color = color;
-        if (drte) { var dsc = drte.value().replace(/\s+$/, ''); if (!E.plainNote(dsc).trim()) dsc = ''; if (dsc !== desc0) c.desc = dsc ? descHtml(dsc) : ''; }
+        var descChanged = false;
+        if (drte) { var dsc = drte.value().replace(/\s+$/, ''); if (!E.plainNote(dsc).trim()) dsc = ''; if (dsc !== desc0) { c.desc = dsc ? descHtml(dsc) : ''; descChanged = true; } }
         var nf = fd.get('rf') || rf;
         if (nf !== 'custom') c.rrule = nf === 'none' ? '' : E.buildRule({ freq: nf, days: nf === 'weekly' ? rd : [], count: fd.get('rend') === 'count' ? Math.max(1, +fd.get('rcount') || 1) : 0, until: fd.get('rend') === 'until' ? fd.get('runtil') : '' }, c.allDay);
         var ruleChanged = !sameRule(c.rrule, t.rrule, t.start);
@@ -2663,8 +2664,21 @@
         if (nf === 'custom' || !ruleChanged) { c.rrule = t.rrule || ''; c.keepRule = true; } else delete c.keepRule;
         var changed = isNew || JSON.stringify([c.title, c.allDay, c.start, c.end, c.cal || myCal, c.color || '', c.desc != null ? c.desc : desc0, c.rrule || '', lv, mv, rv]) !== orig;
         var saveTasks = function () { if (stasks && c.link && JSON.stringify(stasks) !== JSON.stringify(stasks0)) sessPut(E.sessKey({ o: c.link.o }, c), { tasks: stasks }); };
+        // What this edit really changed. A change applied to other events of a repeating event ("All events", "This and
+        // following") carries only these, so the rest of this event (its own time, title, color…) never spreads (user, 2026-12-06).
+        var chg = [];
+        if (c.title !== t.title) chg.push('title');
+        if (c.allDay !== !!t.allDay || c.start !== t.start || c.end !== t.end) chg.push('time');
+        if ((c.cal || myCal) !== myCal) chg.push('cal');
+        if ((c.color || '') !== (t.color || '')) chg.push('color');
+        if (descChanged) chg.push('desc');
+        if (ruleChanged) chg.push('rrule');
+        if (lv !== link0) chg.push('link');
+        if (mv !== mode0) chg.push('mode');
+        if (JSON.stringify(rv) !== JSON.stringify(rem0)) chg.push('rem');
         var save = function (scope) {
-          if (scope) c.scope = scope;
+          delete c.chg;
+          if (scope) { c.scope = scope; if (scope !== 'one' && t.series && !isNew) c.chg = chg; }
           if (!c.series) { if (!c.rrule) delete c.rrule; delete c.keepRule; }
           var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks();
           if (monthly !== was) apply(E.opPut('marks', { id: markKey(c), monthly: monthly }, by(), now()));

@@ -120,12 +120,16 @@
     async function upsert(req) {
       var cal = calOf(req), b = body(req), gid = gidOf(req.gid);
       if (req.series && req.scope && req.scope !== 'one') {
-        var series = gidOf(req.series), oldCal = req.oldCal || cal, m = await api('GET', evPath(oldCal, series));
+        // req.chg = the fields this edit really changed (user, 2026-12-06): only those go to the other events. Without it
+        // (older records) every field goes, as before.
+        var only = Array.isArray(req.chg) ? req.chg : null, ch = function (f) { return !only || only.indexOf(f) >= 0; };
+        var series = gidOf(req.series), oldCal = ch('cal') ? (req.oldCal || cal) : cal, m = await api('GET', evPath(oldCal, series));
         var osMs = req.allDay ? Date.parse(req.ostart + 'T00:00:00') : +req.ostart;
         var mStart = m.start.date ? Date.parse(m.start.date + 'T00:00:00') : Date.parse(m.start.dateTime);
         var first = Math.abs(osMs - mStart) < 60000;
         if (req.scope === 'all' || first) {
-          if (!req.allDay) {   // same shift for the whole series
+          if (!ch('time')) { delete b.start; delete b.end; }   // its time wasn't edited: the series keeps its own
+          else if (!req.allDay) {   // same shift for the whole series
             var s = mStart + (req.start - osMs);
             b.start.dateTime = iso(s); b.end.dateTime = iso(s + (req.end - req.start));
           } else if (m.start.date) {
@@ -135,7 +139,10 @@
             d1.setUTCDate(d1.getUTCDate() + len);
             b.start.date = utcDay(d0); b.end.date = utcDay(d1);
           }
-          b.recurrence = req.keepRule || !req.rrule ? m.recurrence : others(m.recurrence).concat([req.rrule]);
+          b.recurrence = req.keepRule || !req.rrule || !ch('rrule') ? m.recurrence : others(m.recurrence).concat([req.rrule]);
+          if (!ch('title')) delete b.summary;
+          if (!ch('color')) delete b.colorId;
+          if (!ch('desc')) delete b.description;
           if (oldCal !== cal) await api('POST', evPath(oldCal, series) + '/move', { destination: cal });
           return done(await api('PATCH', evPath(cal, series), null, b));
         }
@@ -145,6 +152,20 @@
         if (cm && (req.keepRule || !req.rrule)) {
           var before = ((await api('GET', evPath(oldCal, series) + '/instances', { timeMax: iso(osMs), maxResults: 2500 })).items || []).length;
           rule = rule.replace(/;COUNT=\d+/, ';COUNT=' + Math.max(1, +cm[1] - before));
+        }
+        // The new series starts from the series' own values for everything this edit didn't change.
+        if (!ch('title')) b.summary = m.summary;
+        if (!ch('color')) b.colorId = m.colorId || null;
+        if (!ch('desc')) { if (m.description != null) b.description = m.description; else delete b.description; }
+        if (!ch('time')) {
+          if (m.start.date) {   // all-day series: the same length of days, starting on that occurrence's day
+            var len = Math.round((Date.parse(m.end.date + 'T00:00:00') - Date.parse(m.start.date + 'T00:00:00')) / 86400000), d1 = new Date(String(req.ostart) + 'T12:00:00Z');
+            d1.setUTCDate(d1.getUTCDate() + len);
+            b.start = { date: String(req.ostart), dateTime: null, timeZone: null }; b.end = { date: utcDay(d1), dateTime: null, timeZone: null };
+          } else {   // timed: that occurrence's own slot, the series' length
+            var dur = Date.parse(m.end.dateTime) - mStart, tzn = m.start.timeZone || req.tz || null;
+            b.start = { dateTime: iso(osMs), date: null, timeZone: tzn }; b.end = { dateTime: iso(osMs + dur), date: null, timeZone: tzn };
+          }
         }
         await api('PATCH', evPath(oldCal, series), null, { recurrence: others(m.recurrence).concat([untilBefore(ruleLine(m.recurrence), req.ostart, !!m.start.date)]) });
         b.recurrence = [rule];

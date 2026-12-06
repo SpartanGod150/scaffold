@@ -500,19 +500,43 @@ public final class Engine {
         return m != null && !m.optBoolean("del", false) ? m : null;
     }
     /** Newest Scaffold record (with a link or a mode) per i:id / g:gid / g:series. */
+    /** Did the change that wrote this event record really change this field? (No "chg" list = every field, as before.) */
+    private static boolean chgHas(JSONObject e, String f) {
+        JSONArray c = e.optJSONArray("chg"); if (c == null) return true;
+        for (int i = 0; i < c.length(); i++) if (f.equals(c.optString(i))) return true;
+        return false;
+    }
+    /** Series-wide entry: only the link / mode this change really set; the rest stays what the series already had. */
+    private static void wideEntry(Map<String, JSONObject> ix, String key, JSONObject base, JSONObject e, String id, boolean ownL, boolean ownM) {
+        if (!ownL && !ownM) return;
+        try {
+            JSONObject n = new JSONObject();
+            if (base != null) { if (base.has("link")) n.put("link", base.get("link")); if (base.has("mode")) n.put("mode", base.get("mode")); }
+            if (ownL && e.has("link")) n.put("link", e.get("link")); else if (ownL) n.remove("link");
+            if (ownM && e.has("mode")) n.put("mode", e.get("mode")); else if (ownM) n.remove("mode");
+            n.put("ts", e.optLong("ts", 0));
+            ix.put(key, n);
+        } catch (Exception ignored) {}
+    }
     private static Map<String, JSONObject> modeIndex(JSONObject state) {
         Map<String, JSONObject> ix = new HashMap<>();
-        JSONObject ev = map(state, "events");
-        Iterator<String> k = ev.keys();
-        while (k.hasNext()) {
-            String id = k.next(); JSONObject e = ev.optJSONObject(id);
+        final JSONObject ev = map(state, "events");
+        java.util.List<String> ids = new java.util.ArrayList<>(); Iterator<String> k = ev.keys(); while (k.hasNext()) ids.add(k.next());
+        // oldest change first, so a later change that only touched the link doesn't undo an earlier one of the mode
+        java.util.Collections.sort(ids, (x, y) -> Long.compare(ev.optJSONObject(x) == null ? 0 : ev.optJSONObject(x).optLong("ts", 0), ev.optJSONObject(y) == null ? 0 : ev.optJSONObject(y).optLong("ts", 0)));
+        for (String id : ids) {
+            JSONObject e = ev.optJSONObject(id);
             if (e == null || e.optBoolean("del", false) || (!e.has("link") && !e.has("mode"))) continue;
-            ixPut(ix, "i:" + id, e);
-            if (!e.optString("gid").isEmpty()) ixPut(ix, "g:" + e.optString("gid"), e);
-            String sc = e.optString("scope");
-            if (!e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) ixPut(ix, "g:" + e.optString("series"), e);
+            boolean ownL = chgHas(e, "link"), ownM = chgHas(e, "mode");
+            ix.put("i:" + id, e);
+            String gid = e.optString("gid"), series = e.optString("series"), sc = e.optString("scope");
+            if (!gid.isEmpty()) {
+                if (sc.equals("following") && !series.isEmpty() && !gid.equals(series)) wideEntry(ix, "g:" + gid, ix.get("g:" + series), e, id, ownL, ownM);
+                else ix.put("g:" + gid, e);
+            }
+            if (!series.isEmpty() && !sc.isEmpty() && !sc.equals("one")) wideEntry(ix, "g:" + series, ix.get("g:" + series), e, id, ownL, ownM);
         }
-        carrySplits(state, ix, e -> e.has("link") || e.has("mode"));
+        carrySplits(state, ix, e -> e.optJSONArray("chg") != null ? (chgHas(e, "link") || chgHas(e, "mode")) : (e.has("link") || e.has("mode")));
         return ix;
     }
     private static void ixPut(Map<String, JSONObject> ix, String k, JSONObject e) { JSONObject o = ix.get(k); if (o == null || o.optLong("ts", 0) < e.optLong("ts", 0)) ix.put(k, e); }
@@ -599,12 +623,13 @@ public final class Engine {
         while (k.hasNext()) {
             String id = k.next(); JSONObject e = ev.optJSONObject(id);
             if (e == null || e.optBoolean("del", false) || e.optJSONArray("rem") == null) continue;
+            boolean own = chgHas(e, "rem");
             ixPut(ix, "i:" + id, e);
-            if (!e.optString("gid").isEmpty()) ixPut(ix, "g:" + e.optString("gid"), e);
             String sc = e.optString("scope");
-            if (!e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) ixPut(ix, "g:" + e.optString("series"), e);
+            if (!e.optString("gid").isEmpty() && (own || !sc.equals("following"))) ixPut(ix, "g:" + e.optString("gid"), e);
+            if (own && !e.optString("series").isEmpty() && !sc.isEmpty() && !sc.equals("one")) ixPut(ix, "g:" + e.optString("series"), e);
         }
-        carrySplits(state, ix, e -> e.optJSONArray("rem") != null);
+        carrySplits(state, ix, e -> e.optJSONArray("chg") != null ? chgHas(e, "rem") : e.optJSONArray("rem") != null);
         return ix;
     }
     /** Mirror of engine.js carrySplits: a "this and following" split's new series inherits the old part's settings. */

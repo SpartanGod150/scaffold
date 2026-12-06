@@ -470,13 +470,18 @@
       if (e.rrule && !e.series) series.push(e);
     });
     spread.forEach(function (e) {
+      // e.chg = the fields that edit really changed: only those reach the other events (no chg = every field, as before)
+      var has = function (f) { return !e.chg || e.chg.indexOf(f) >= 0; };
       Object.keys(out).forEach(function (k) {
         var g = out[k], os = g.ostart || g.start;
         if (g === e || g.series !== e.series || (g.gupd || 0) >= (e.ts || 0) || (e.scope === 'following' && os < e.ostart)) return;
         if (e.del) { delete out[k]; return; }
         var c = {}; for (var f in g) c[f] = g[f];
-        c.title = e.title; c.desc = e.desc; c.color = e.color; c.cal = e.cal;
-        if (!e.allDay && !g.allDay) { c.start = os + (e.start - e.ostart); c.end = c.start + (e.end - e.start); }
+        if (has('title')) c.title = e.title;
+        if (has('desc')) c.desc = e.desc;
+        if (has('color')) c.color = e.color;
+        if (has('cal')) c.cal = e.cal;
+        if (has('time') && !e.allDay && !g.allDay) { c.start = os + (e.start - e.ostart); c.end = c.start + (e.end - e.start); }
         out[k] = c;
       });
     });
@@ -495,16 +500,24 @@
   // Google's copies have no link: they find it through the Scaffold record by id, gid or series (the newest record wins).
   // sess holds each session (one occurrence): key o@YYYY-MM-DD → { done: when "End Session" was pressed, tasks: [task ids] (project sessions) }.
   function linkIndex(state) {
-    var ix = {};
-    function put(k, e, id) { if (k && (!ix[k] || (ix[k].ts || 0) < (e.ts || 0))) ix[k] = { link: e.link || null, o: (e.link && e.link.o) || id, mode: e.mode, ts: e.ts || 0 }; }
-    Object.keys(state.events || {}).forEach(function (id) {
-      var e = state.events[id];
+    var ix = {}, ev = state.events || {};
+    // Oldest change first, so a later change that only touched the link doesn't undo an earlier one of the mode.
+    Object.keys(ev).sort(function (a, b) { return ((ev[a] && ev[a].ts) || 0) - ((ev[b] && ev[b].ts) || 0); }).forEach(function (id) {
+      var e = ev[id];
       if (!e || e.del || (!e.link && e.mode == null)) return;
-      put('i:' + id, e, id);
-      if (e.gid) put('g:' + e.gid, e, id);
-      if (e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e, id);
+      var ownL = !e.chg || e.chg.indexOf('link') >= 0, ownM = !e.chg || e.chg.indexOf('mode') >= 0;
+      var ent = { link: e.link || null, o: (e.link && e.link.o) || id, mode: e.mode, ts: e.ts || 0 };
+      ix['i:' + id] = ent;
+      // series-wide keys: only what this change really set (the rest stays what the series already had)
+      function wide(key, base) {
+        if (!ownL && !ownM) return;
+        var b = base || { link: null, o: id, mode: undefined };
+        ix[key] = { link: ownL ? ent.link : b.link, o: ownL ? ent.o : b.o, mode: ownM ? e.mode : b.mode, ts: ent.ts };
+      }
+      if (e.gid) { if (e.scope === 'following' && e.series && e.gid !== e.series) wide('g:' + e.gid, ix['g:' + e.series]); else ix['g:' + e.gid] = ent; }
+      if (e.series && e.scope && e.scope !== 'one') wide('g:' + e.series, ix['g:' + e.series]);
     });
-    carrySplits(state, ix, function (e) { return e.link || e.mode != null; });
+    carrySplits(state, ix, function (e) { return e.chg ? (e.chg.indexOf('link') >= 0 || e.chg.indexOf('mode') >= 0) : !!(e.link || e.mode != null); });
     return ix;
   }
   // A "this and following" change splits a repeating event: Google gives the new part its own id (e.gid), different from
@@ -606,11 +619,12 @@
     Object.keys(ev).forEach(function (id) {
       var e = ev[id];
       if (!e || e.del || !e.rem) return;
+      var own = !e.chg || e.chg.indexOf('rem') >= 0;
       put('i:' + id, e);
-      if (e.gid) put('g:' + e.gid, e);
-      if (e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e);
+      if (e.gid && (own || e.scope !== 'following')) put('g:' + e.gid, e);
+      if (own && e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e);
     });
-    carrySplits(state, ix, function (e) { return !!e.rem; });
+    carrySplits(state, ix, function (e) { return e.chg ? e.chg.indexOf('rem') >= 0 : !!e.rem; });
     return ix;
   }
   function remOf(ix, e, id) {

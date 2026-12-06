@@ -266,6 +266,51 @@ if (process.env.SERVE) {   // manual mode: serve the fake Google with a few even
     assert.ok(ops().some((o) => o.op === 'delete' && o.cal === 'me@x' && o.err), 'the main calendar can\'t be deleted: reported, not retried forever'); ok();
     await run(); assert.strictEqual(Object.values(state.events).filter((e) => e.cal === study && !e.del).length, 0, 'its Scaffold copies are not sent back'); ok();
 
+    // Editing one thing of a moved occurrence and applying it to the others changes only that thing (user, 2026-12-06):
+    // a daily 07:00 series, one day moved to 09:00 ("only this"), then a color-only change for "All events".
+    store['me@x'].y1 = { id: 'y1', summary: 'Yoga', description: 'Mat', colorId: '3', recurrence: ['RRULE:FREQ=DAILY;COUNT=5'], start: { dateTime: new Date(at(0, '07:00')).toISOString() }, end: { dateTime: new Date(at(0, '08:00')).toISOString() }, updated: new Date(tick()).toISOString() };
+    await run();
+    let yoga = evs().filter((e) => e.series === 'y1').sort((a, b) => a.start - b.start);
+    assert.strictEqual(yoga.length, 5);
+    put(Object.assign({}, yoga[1], { start: yoga[1].start + 2 * 3600e3, end: yoga[1].end + 2 * 3600e3, scope: 'one' }));
+    await run();
+    yoga = evs().filter((e) => e.series === 'y1').sort((a, b) => a.start - b.start);
+    assert.strictEqual(E.hhmm(yoga[1].start), '09:00', 'one day moved');
+    const moved = yoga[1];
+    clock += 50;   // a real edit comes seconds after the last sync stamped the record
+    put(Object.assign({}, moved, { color: '9', scope: 'all', keepRule: true, chg: ['color'] }));
+    yoga = evs().filter((e) => e.series === 'y1').sort((a, b) => a.start - b.start);
+    assert.ok(yoga.filter((e) => e.id !== moved.id).every((e) => E.hhmm(e.start) === '07:00' && e.color === '9' && e.title === 'Yoga'), 'right away: others keep 07:00, take only the color');
+    await run();
+    yoga = evs().filter((e) => e.series === 'y1').sort((a, b) => a.start - b.start);
+    // (the old dev-only Apps Script bridge applies the whole record; only the real Google API path is held to this)
+    if (API_MODE) assert.ok(yoga.filter((e) => e.start !== moved.start).every((e) => E.hhmm(e.start) === '07:00'), 'from Google: others still at 07:00');
+    if (API_MODE) { const y1 = store['me@x'].y1; assert.strictEqual(y1.colorId, '9', 'color reached the series'); assert.strictEqual(new Date(y1.start.dateTime).getTime(), at(0, '07:00'), 'the series start was not moved'); assert.strictEqual(y1.description, 'Mat'); }
+    ok();
+    // Same for "This and following": the new series starts at that day's own 07:00 slot, with the old title and description.
+    if (API_MODE) {
+      yoga = evs().filter((e) => e.series === 'y1').sort((a, b) => a.start - b.start);
+      const third = yoga.find((e) => E.hhmm(e.start) === '07:00' && e.start > moved.start);
+      clock += 50;
+      put(Object.assign({}, third, { color: '5', scope: 'following', keepRule: true, chg: ['color'] }));
+      await run();
+      if (API_MODE) {
+        const fresh = Object.values(store['me@x']).filter((e) => e.summary === 'Yoga' && e.id !== 'y1' && e.recurrence);
+        assert.strictEqual(fresh.length, 1, 'one new series');
+        assert.strictEqual(fresh[0].colorId, '5'); assert.strictEqual(fresh[0].description, 'Mat');
+        assert.strictEqual(new Date(fresh[0].start.dateTime).getTime(), third.start, 'starts at that occurrence\'s own slot (07:00)');
+      }
+      if (API_MODE) assert.ok(evs().filter((e) => /^Yoga/.test(e.title) && e.start > moved.start).every((e) => E.hhmm(e.start) === '07:00'), 'later days stay at 07:00');
+      ok();
+    }
+    // The same at the engine level: a link / mode set for "all" doesn't carry the edited event's other settings
+    const lk = E.emptyState();
+    lk.events.m1 = { id: 'm1', title: 'T', gid: 'S1_a', series: 'S1', scope: 'all', start: 1, end: 2, link: { k: 'habit', id: 'h1', o: 'm1' }, mode: 'full', chg: ['color'], ts: 5, by: 'A' };
+    assert.strictEqual(E.linkOf(E.linkIndex(lk), { id: 'x', gid: 'S1_b', series: 'S1' }), null, 'a color-only change sets no series link');
+    lk.events.m1.chg = ['link'];
+    const L = E.linkOf(E.linkIndex(lk), { id: 'x', gid: 'S1_b', series: 'S1' });
+    assert.ok(L && L.link.id === 'h1' && L.mode === undefined, 'a link-only change sets the link, not the mode'); ok();
+
     console.log(pass + ' bridge v2 checks passed' + (API_MODE ? ' (Google API)' : ''));
   } catch (e) { console.error('FAIL', e); process.exitCode = 1; }
   srv.close();
