@@ -54,7 +54,8 @@ done
 gh release edit "v$NEW" --repo "$REPO" --draft=false --latest
 
 node tools/announce.js "$NEW" || true   # devices check right away instead of within 15 min
-DRIVE="$HOME/Library/CloudStorage/GoogleDrive-mr.seckler150@gmail.com/My Drive/Scaffold"
-if [ -d "$DRIVE" ]; then cp "$REL/Scaffold.apk" "$DRIVE/Scaffold.apk"; cp "$REL/Scaffold-win-x64.zip" "$DRIVE/Scaffold-win.zip"; fi
+for DRIVE in "$HOME"/Library/CloudStorage/GoogleDrive-*/"My Drive"/Scaffold; do   # the dev's own Drive copy, if this computer has one
+  if [ -d "$DRIVE" ]; then cp "$REL/Scaffold.apk" "$DRIVE/Scaffold.apk"; cp "$REL/Scaffold-win-x64.zip" "$DRIVE/Scaffold-win.zip"; fi
+done
 rm -rf "$REL" desktop/dist
 echo "== released $NEW: every device updates itself within minutes"
