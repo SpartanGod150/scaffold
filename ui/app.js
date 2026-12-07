@@ -1660,7 +1660,7 @@
     '<b>Lock screen:</b> allowed apps open from a home-screen-style picker.',
     '<b>Habits:</b> the % now comes from each habit’s last 10 times.',
     '<b>Settings</b> are sections: tap Setup, This device or Updates to open it.',
-    '<b>Habit and task editors</b> have tabs (Basics, When, Reminders, Focus).',
+    '<b>Habit, task and event editors</b> have tabs (Basics, When, Reminders, Focus; events also Links).',
     '<b>Deadline “at the end of the event”:</b> the deadline follows the event linked to a habit or task, even when you move it.',
     '<b>Off days:</b> hold a day in a habit’s Tracking tab to turn it off (it stops counting) or back on.'] };
   function whatsNewPanel() {
@@ -2691,24 +2691,29 @@
     };
     var pal = palette(), colorBtns = '<button type="button" class="cp ecp' + (!t.color ? ' on' : '') + '" data-ecolor="" title="Calendar color" style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></button>' +
       Object.keys(pal).map(function (k) { return '<button type="button" class="cp ecp' + (t.color === k ? ' on' : '') + '" data-ecolor="' + k + '" title="' + (GCOLOR_NAMES[k] || '') + '" style="background:' + esc(pal[k]) + '"></button>'; }).join('');
-    $modal.innerHTML = modalShell(isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event',
-      (ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' : '') +
-      sessBox + '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>' +
-      (ro ? '' : linkSel() + '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>') +
-      (v2 && !ro ? '<label class="field">Calendar<select name="cal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === myCal ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '') +
-      '<label class="check"><input type="checkbox" name="allDay"' + (t.allDay ? ' checked' : '') + dis + '> All day</label>' +
-      '<div class="ev-when"><div class="field">Starts<div class="pair"><input type="date" name="sdate" value="' + E.dateKey(t.start) + '" required' + dis + '><input type="time" name="start" class="f-t" value="' + hm(t.start) + '"' + dis + '></div></div>' +
-      '<div class="field">Ends<div class="pair"><input type="date" name="edate" value="' + E.dateKey(t.allDay ? Math.max(t.start, t.end - E.DAY) : t.end) + '" required' + dis + '><input type="time" name="end" class="f-t" value="' + hm(t.end) + '"' + dis + '></div></div></div>' +
-      (ro ? '' : '<label class="field">Repeat<select name="rf"' + (canRule ? '' : ' disabled') + '><option value="none"' + sel('none', rf) + '>Does not repeat</option><option value="daily"' + sel('daily', rf) + '>Daily</option><option value="weekly"' + sel('weekly', rf) + '>Weekly</option><option value="monthly"' + sel('monthly', rf) + '>Monthly</option><option value="yearly"' + sel('yearly', rf) + '>Yearly</option>' + (canRule ? '' : '<option value="custom" selected>' + esc(repeatText(t.rrule)) + '</option>') + '</select></label>' +
+    var evTitle = '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>',
+      evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
+      evCal = v2 && !ro ? '<label class="field">Calendar<select name="cal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === myCal ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '',
+      evAllDay = '<label class="check"><input type="checkbox" name="allDay"' + (t.allDay ? ' checked' : '') + dis + '> All day</label>',
+      evTimes = '<div class="ev-when"><div class="field">Starts<div class="pair"><input type="date" name="sdate" value="' + E.dateKey(t.start) + '" required' + dis + '><input type="time" name="start" class="f-t" value="' + hm(t.start) + '"' + dis + '></div></div>' +
+      '<div class="field">Ends<div class="pair"><input type="date" name="edate" value="' + E.dateKey(t.allDay ? Math.max(t.start, t.end - E.DAY) : t.end) + '" required' + dis + '><input type="time" name="end" class="f-t" value="' + hm(t.end) + '"' + dis + '></div></div></div>',
+      evRepeat = ro ? '' : '<label class="field">Repeat<select name="rf"' + (canRule ? '' : ' disabled') + '><option value="none"' + sel('none', rf) + '>Does not repeat</option><option value="daily"' + sel('daily', rf) + '>Daily</option><option value="weekly"' + sel('weekly', rf) + '>Weekly</option><option value="monthly"' + sel('monthly', rf) + '>Monthly</option><option value="yearly"' + sel('yearly', rf) + '>Yearly</option>' + (canRule ? '' : '<option value="custom" selected>' + esc(repeatText(t.rrule)) + '</option>') + '</select></label>' +
         '<div class="field f-rdays">On <div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp rdp' + (rdays.indexOf(i) >= 0 ? ' on' : '') + '" data-rday="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
         '<div class="two f-rend"><label class="field">Ends<select name="rend"><option value="never"' + sel('never', rend) + '>Never</option><option value="until"' + sel('until', rend) + '>On a date</option><option value="count"' + sel('count', rend) + '>After…</option></select></label>' +
-        '<label class="field f-runtil">Last day<input type="date" name="runtil" value="' + esc(rule && rule.until || E.dateKey(E.addDays(t.start, 30))) + '"></label><label class="field f-rcount">Times<input type="number" name="rcount" min="1" max="999" value="' + esc(rule && rule.count || 10) + '"></label></div>') +
-      (ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + rem0.map(remRow).join('') + '</div>' +
-        '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>') +
-      (ro ? '' : '<div class="field">Color<div class="color-row">' + colorBtns + '</div></div>') +
-      (ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…')) +
-      '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>' +
-      (ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>')), !isNew && !ro);
+        '<label class="field f-runtil">Last day<input type="date" name="runtil" value="' + esc(rule && rule.until || E.dateKey(E.addDays(t.start, 30))) + '"></label><label class="field f-rcount">Times<input type="number" name="rcount" min="1" max="999" value="' + esc(rule && rule.count || 10) + '"></label></div>',
+      evRem = ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + rem0.map(remRow).join('') + '</div>' +
+        '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>',
+      evColor = ro ? '' : '<div class="field">Color<div class="color-row">' + colorBtns + '</div></div>',
+      evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…'),
+      evMonthly = '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>',
+      evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
+    // Tabs (0.7.22, the user's pick): Basics · When · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
+    var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' + evTitle + evAllDay + evTimes + evDesc + evMonthly
+      : sessBox + etabs([['basics', 'Basics'], ['when', 'When'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['focus', 'Focus']] : [])) +
+        epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
+        epane('links', linkSel()) + epane('remind', evRem) + epane('focus', evMode);
+    $modal.innerHTML = modalShell(isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, !isNew && !ro);
+    if (!ro) wireTabs(document.getElementById('editor'));
     var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     // Like Google: moving the start moves the end with it (same length); the end can be on a later day.
     var whenOf = function (dk, tm) { return dk ? E.at(E.fromKey(dk), f.allDay.checked ? '00:00' : tm || '00:00') : null; };
