@@ -40,6 +40,7 @@ public class Bridge {
             o.put("deviceName", Store.get(a, "deviceName", "Phone"));
             o.put("hw", Store.hw(a));
             o.put("syncCode", Store.get(a, "syncCode", ""));
+            o.put("celebrate", !"off".equals(Store.get(a, "celebrate", "")));
             JSONObject sync = new JSONObject(); sync.put("status", Sync.status); o.put("sync", sync);
             long ends = Store.getLong(a, "timerEnds", 0);
             if (ends > System.currentTimeMillis()) {
@@ -114,10 +115,13 @@ public class Bridge {
             Object v = new JSONArray("[" + json + "]").get(0);
             if ("syncCode".equals(k)) { Store.put(a, "syncCode", String.valueOf(v)); Store.put(a, "since", ""); Sync.start(a); }
             else if ("deviceName".equals(k)) Store.put(a, "deviceName", String.valueOf(v));
+            else if ("celebrate".equals(k)) Store.put(a, "celebrate", Boolean.FALSE.equals(v) ? "off" : "on");
             else if ("deviceId".equals(k) && String.valueOf(v).matches("(phone|tab)-[0-9a-z]+")) { Store.put(a, "deviceId", String.valueOf(v)); Store.heartbeat(a); }
             MainActivity.notifyState();
         } catch (Exception ignored) {}
     }
+
+    @JavascriptInterface public void celebrate() { Notif.celebrate(a); }
 
     @JavascriptInterface public void openDialer() {
         try { a.startActivity(new Intent(Intent.ACTION_DIAL)); } catch (Exception e) { a.runOnUiThread(() -> Toast.makeText(a, "No phone app found", Toast.LENGTH_SHORT).show()); }

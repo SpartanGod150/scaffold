@@ -27,6 +27,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                 JSONObject p;
                 synchronized (Store.class) { p = Engine.opComplete(Store.state(c), task, "full", me, now); }
                 Store.apply(c, p, true);
+                Notif.celebrate(c);
                 Notif.cancelTask(c, task);
                 break;
             }
@@ -61,6 +62,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             JSONObject p;
             synchronized (Store.class) { p = Engine.opComplete(Store.state(c), id, "full", Store.deviceId(c), now); }
             Store.apply(c, p, true);
+            Notif.celebrate(c);
             JSONObject t = Store.state(c).optJSONObject("tasks") != null ? Store.state(c).optJSONObject("tasks").optJSONObject(id) : null;
             if (t == null && Store.state(c).optJSONObject("todos") != null) t = Store.state(c).optJSONObject("todos").optJSONObject(id);
             Notif.simple(c, "✅ Timer done", (t != null ? t.optString("title") : "Task") + " counts as done.");

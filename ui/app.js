@@ -50,7 +50,7 @@
   function clock(ms) { ms = Math.max(0, ms); var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + E.pad(s % 60); }
   function now() { return Date.now(); }
   function by() { return S.local.deviceId; }
-  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); }
+  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); celebrateHook(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); }
 
   // An event's link (to a habit / task / project), restriction mode and reminders live in Scaffold's own records: Google knows
   // none of them. A drag, resize or group move builds its record from the Google copy, which has none, so the new record
@@ -386,6 +386,7 @@
       B.setLocal('blocklist', JSON.stringify(list)); toast('Saved');
     },
     autostart: function (el) { B.setLocal('autostart', JSON.stringify(el.checked)); },
+    celebrate: function (el) { B.setLocal('celebrate', JSON.stringify(el.checked)); if (el.checked && B.celebrate) B.celebrate(); },
     saveVault: function () { B.setLocal('vaultPath', JSON.stringify(document.getElementById('vault-path').value.trim())); toast('Looking for your projects…'); },
     gSignIn: function () { if (!B.google) return toast('Update Scaffold to sign in with Google'); B.google('signin'); S.local.gsign = { busy: true }; render(); },
     gCancel: function () { B.google('cancel'); S.local.gsign = {}; render(); },
@@ -1661,6 +1662,8 @@
     '<b>Habits:</b> the % now comes from each habit’s last 10 times.',
     '<b>Settings</b> are sections: tap Setup, This device or Updates to open it.',
     '<b>Habit, task and event editors</b> have tabs (Basics, When, Reminders, Focus; events also Links).',
+    '<b>Own pickers:</b> dates, times, emojis and colors use Scaffold’s own pickers. Your own colors are saved, and the emojis and colors you use most come first.',
+    '<b>Android:</b> the phone buzzes when you mark something done (Settings → This device turns it off).',
     '<b>Deadline “at the end of the event”:</b> the deadline follows the event linked to a habit or task, even when you move it.',
     '<b>Off days:</b> hold a day in a habit’s Tracking tab to turn it off (it stops counting) or back on.'] };
   function whatsNewPanel() {
@@ -1718,6 +1721,7 @@
       dev += '<section class="panel"><h3>💻 This computer</h3><label class="check"><input type="checkbox" data-change="autostart"' + (L.autostart ? ' checked' : '') + '> Start Scaffold when the computer starts</label>' +
         '<p class="muted">What gets blocked is set in 🛡️ Modes. Emergency stop shortcut: <b>Ctrl+Alt+Shift+K</b> (⌘ on Mac).</p></section>';
     }
+    if (PLATFORM === 'android') dev += '<section class="panel"><h3>📳 Vibration</h3><label class="check"><input type="checkbox" data-change="celebrate"' + (L.celebrate !== false ? ' checked' : '') + '> Vibrate when I mark something done</label></section>';
     setGroup('device', PLATFORM === 'desktop' ? '💻' : '📱', 'This device', PLATFORM === 'desktop' ? (L.autostart ? 'Starts with the computer' : 'Permissions and startup') : 'Permissions', dev);
     // ---- Updates: the update button + what the latest main version brought
     var U = L.update || {};
@@ -1783,8 +1787,8 @@
 
   // ---------- editors ----------
   function sel(v, cur) { return String(v) === String(cur) ? ' selected' : ''; }
-  function emojiField(t) { return '<div class="field">Picture<div class="emoji-grid">' + EMOJIS.map(function (e) { return '<button type="button" class="ep' + (e === t.emoji ? ' on' : '') + '" data-emoji="' + e + '">' + e + '</button>'; }).join('') + '</div></div>'; }
-  function colorField(t) { return '<div class="field">Color<div class="color-row">' + COLORS.map(function (c) { return '<button type="button" class="cp' + (c === t.color ? ' on' : '') + '" data-color="' + c + '" style="background:' + c + '"></button>'; }).join('') + '</div></div>'; }
+  function emojiField(t) { return '<div class="field">Picture<div class="emoji-grid" data-emoji-grid>' + emojiButtons(t) + '</div></div>'; }
+  function colorField(t) { return '<div class="field">Color<div class="color-row" data-color-row>' + colorButtons(t) + '</div></div>'; }
   // Reminders (off / nudge / nag) with their window, plus the lock toggle (only with a deadline).
   function pushField(t, kind) {
     var cur = E.pushOf(t, kind), rw = { from: t.rfrom || t.start || '09:00', to: t.rto || t.due || '21:00' };
@@ -1832,6 +1836,7 @@
   function etabs(list) { return '<div class="seg etabs">' + list.map(function (x, i) { return '<button type="button" class="seg-b' + (i ? '' : ' on') + '" data-etab="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
   function epane(id, html, on) { return '<div class="etab" data-etab-pane="' + id + '"' + (on ? '' : ' style="display:none"') + '>' + html + '</div>'; }
   function wireTabs(f, onTab) {
+    f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
     function show(id) {
       f.querySelectorAll('[data-etab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-etab') === id); });
       f.querySelectorAll('[data-etab-pane]').forEach(function (p) { p.style.display = p.getAttribute('data-etab-pane') === id ? '' : 'none'; });
@@ -1843,9 +1848,9 @@
   }
   // "Deadline at": a fixed time, or the end of the event linked to the habit / task (the deadline then follows the event when it moves).
   function dlModeField(t) {
-    return '<label class="field f-dlmode">Deadline at<select name="dueMode"><option value="time"' + sel('time', t.dueMode === 'event' ? 'event' : 'time') + '>A fixed time</option><option value="event"' + sel('event', t.dueMode === 'event' ? 'event' : 'time') + '>At the end of the event</option></select></label>' +
-      '<p class="muted f-dlevent">Uses the events linked to this item (link one from the event). If more than one is linked on a day, the last one counts.</p>';
+    return '<label class="field f-dlmode">Deadline at<select name="dueMode"><option value="time"' + sel('time', t.dueMode === 'event' ? 'event' : 'time') + '>A fixed time</option><option value="event"' + sel('event', t.dueMode === 'event' ? 'event' : 'time') + '>At the end of the event</option></select></label>';
   }
+  function dlNote() { return '<p class="muted f-dlevent">Uses the events linked to this item (link one from the event). If more than one is linked on a day, the last one counts.</p>'; }
   function modalShell(title, body, canDelete) {
     return '<div class="modal-bg"><form class="modal" id="editor"><div class="sec-head"><h2>' + title + '</h2><button type="button" class="x" data-close>✕</button></div>' + body +
       '<div class="modal-actions">' + (canDelete ? '<button type="button" class="btn danger sm" data-del>Delete</button>' : '') + '<span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div></form></div>';
@@ -1858,7 +1863,11 @@
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-close')) closeModal();
       else if (b.dataset.emoji) { t.emoji = b.dataset.emoji; f.querySelectorAll('.ep').forEach(function (x) { x.classList.toggle('on', x === b); }); }
+      else if (b.hasAttribute('data-emoji-more')) pickEmoji(t.emoji, function (em) { t.emoji = em; f.querySelector('[data-emoji-grid]').innerHTML = emojiButtons(t); });
       else if (b.dataset.color) { t.color = b.dataset.color; f.querySelectorAll('.cp').forEach(function (x) { x.classList.toggle('on', x === b); }); }
+      else if (b.hasAttribute('data-color-more')) pickColor(t.color, function (c) { t.color = c; saveColor(c); f.querySelector('[data-color-row]').innerHTML = colorButtons(t); });
+      else if (b.classList.contains('cl-card')) cardClick(f, b);
+      else if (b.hasAttribute('data-cl-exp')) { var row = b.closest('.cl').querySelector('.cl-row'); row.classList.toggle('wrap'); b.textContent = row.classList.contains('wrap') ? 'Show less' : 'Show all'; }
       else if (b.dataset.day) { t.days = t.days || []; var d = +b.dataset.day, i = t.days.indexOf(d); if (i >= 0) t.days.splice(i, 1); else t.days.push(d); t.days.sort(); b.classList.toggle('on'); }
       else if (b.hasAttribute('data-del') && onDelete) onDelete();
     });
@@ -1911,15 +1920,15 @@
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
     $modal.innerHTML = modalShell(isNew ? 'New habit' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
       etabs([['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']].concat(isNew ? [] : [['track', 'Tracking']])) +
-      epane('basics', '<label class="field">What?<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + emojiField(t) + colorField(t), true) +
+      epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + emojiField(t) + colorField(t), true) +
       epane('when',
         '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
         '<div class="field f-days">Days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
         '<div class="two"><label class="field f-dueday-w">By which day<select name="dueDayW">' + [6, 0, 1, 2, 3, 4, 5].map(function (i) { return '<option value="' + i + '"' + sel(i, t.dueDay == null ? 5 : t.dueDay) + '>' + WEEKDAYS[i] + '</option>'; }).join('') + '</select></label>' +
         '<label class="field f-dueday-m">By which day of the month<input type="number" name="dueDayM" min="1" max="31" value="' + esc(r === 'month' ? t.dueDay || 28 : 28) + '"></label>' +
         '<label class="field f-every">Every how many days<input type="number" name="every" min="2" max="365" value="' + esc(t.every || 2) + '"></label></div>' +
-        '<div class="field dl-row"><label class="check"><input type="checkbox" name="dueOn"' + (dueOn ? ' checked' : '') + '> ⏰ Deadline</label></div>' +
-        '<div class="f-dl">' + dlModeField(t) + '<label class="field f-dltime">Time <input type="time" name="due" value="' + esc(dueOn && t.due !== '23:59' ? t.due || '' : '') + '"> <small>(blank = end of the day)</small></label></div>' +
+        '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dueOn"' + (dueOn ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
+        '<div class="two f-dl"><label class="field f-dltime">Time <input type="time" name="due" value="' + esc(dueOn && t.due !== '23:59' ? t.due || '' : '') + '"> <small>(blank = end of the day)</small></label></div>' +
         '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active (turn off to pause this habit)</label>') +
       epane('remind', pushField(t, 'habit')) +
       epane('focus', lockField(t) + doneFields(t)) +
@@ -1944,10 +1953,11 @@
       f.querySelector('.f-dueday-w').style.display = rep === 'week' ? '' : 'none';
       f.querySelector('.f-dueday-m').style.display = rep === 'month' ? '' : 'none';
       f.querySelector('.f-every').style.display = rep === 'every' ? '' : 'none';
-      f.querySelector('.f-dl').style.display = f.dueOn.checked ? '' : 'none';
+      var on = f.dueOn.checked;
+      f.querySelectorAll('.f-dl').forEach(function (x) { x.style.display = on ? '' : 'none'; });
       var ev = rep === 'weekdays' && f.dueMode.value === 'event';   // "end of the event" only for habits of set days (each day has its own event)
-      f.querySelector('.f-dlmode').style.display = rep === 'weekdays' ? '' : 'none';
-      f.querySelector('.f-dlevent').style.display = ev ? '' : 'none';
+      f.querySelector('.f-dlmode').style.display = on && rep === 'weekdays' ? '' : 'none';
+      f.querySelector('.f-dlevent').style.display = on && ev ? '' : 'none';
       f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
     });
   }
@@ -2009,16 +2019,19 @@
     var apps = listApps(), projects = live('projects'), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
       etabs([['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']]) +
-      epane('basics', '<label class="field">What?<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
+      epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
         (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). It is being turned into a habit.</p>' : '') +
-        '<label class="field">Project<select name="project"><option value="">None</option>' + projects.map(function (p) { return '<option value="' + p.id + '"' + sel(p.id, t.project) + '>' + esc((p.emoji || '') + ' ' + p.name) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="field cl-group"><input type="hidden" name="project" value="' + esc(t.project || '') + '">' + cardRow('Project', [{ v: '', emoji: '∅', name: 'None' }].concat(projects.map(function (p) { return { v: p.id, emoji: p.emoji || '🗂️', name: p.name, color: p.color }; })), t.project || '') + '</div>' +
         emojiField(t) + colorField(t), true) +
       epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' :
-        '<div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' +
-        '<div class="f-dl"><label class="field">Day <input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"></label>' + dlModeField(t) +
+        '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
+        '<div class="two f-dl"><label class="field">Day <input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"></label>' +
         '<label class="field f-dltime">Time <input type="time" name="due" value="' + esc(t.due && t.due !== '23:59' ? t.due : '') + '"> <small>(blank = end of the day)</small></label></div>' +
-        '<label class="check f-monthly"><input type="checkbox" name="monthly"' + (t.monthly ? ' checked' : '') + '> Show in monthly <small>(marks the deadline day in the month view)</small></label>') +
+        '<label class="check f-monthly"><input type="checkbox" name="monthly"' + (t.monthly ? ' checked' : '') + '> Show in monthly <small>(marks the deadline day in the month view)</small></label>' +
+        (isNew ? '<div class="f-blk"><label class="check"><input type="checkbox" name="blk"> 📅 Set a designated time for it <small>(makes an event on that day)</small></label>' +
+          '<div class="two f-blk-f"><label class="field">Starts<input type="time" name="bstart" value="' + hm(Math.ceil((now() + 1) / 3600000) * 3600000) + '"></label>' +
+          '<label class="field">Length<select name="blen">' + [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours']].map(function (o) { return '<option value="' + o[0] + '"' + sel(o[0], 60) + '>' + o[1] + '</option>'; }).join('') + '</select></label></div></div>' : '')) +
       epane('remind', pushField(t, 'todo')) +
       epane('focus', lockField(t) + doneFields(t)), !isNew);
     var drte = wireDesc();
@@ -2033,14 +2046,25 @@
         ['days', 'dueDay', 'every'].forEach(function (k) { delete t[k]; });
       }
       readDone(t, fd, apps); if (!old && (!t.date || (!t.due && t.dueMode !== 'event'))) t.lock = false;
-      apply(E.opPut('todos', t, by(), now())); closeModal(); toast(isNew ? '✨ Task added' : 'Saved');
+      var blk = isNew && !old && t.date && fd.get('blk') ? { start: fd.get('bstart'), len: +fd.get('blen') || 60 } : null;
+      if (blk && !blk.start) return toast('Pick the start time');
+      var tp = E.opPut('todos', t, by(), now()); apply(tp);
+      if (blk) {   // a designated time, made together with the task: an event linked to it
+        var tid = Object.keys(tp.todos)[0], evid = E.uid(), s0 = E.at(E.fromKey(t.date), blk.start), gc = gcal(''), ev = { id: evid, title: t.title, allDay: false, start: s0, end: s0 + blk.len * 60000, link: { k: 'todo', id: tid, o: evid } };
+        if (gc && !gc.ro) ev.cal = gc.id;
+        apply(E.opPut('events', ev, by(), now()));
+      }
+      closeModal(); toast(isNew ? (blk ? '✨ Task and its time added' : '✨ Task added') : 'Saved');
     }, function () { confirmBox('Delete “' + t.title + '”?', 'This removes the task from every device.', 'Delete', function () { apply(E.opDel('todos', t, by(), now())); closeModal(); }); },
     function (f, e) {
       if (!f.dl) return;
       if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'todo')) return;
-      f.querySelector('.f-dl').style.display = f.dl.checked ? '' : 'none';
-      f.querySelector('.f-monthly').style.display = f.dl.checked ? '' : 'none';
-      var ev = f.dueMode.value === 'event'; f.querySelector('.f-dlevent').style.display = ev ? '' : 'none'; f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
+      var on = f.dl.checked;
+      f.querySelectorAll('.f-dl').forEach(function (x) { x.style.display = on ? '' : 'none'; });
+      f.querySelector('.f-monthly').style.display = on ? '' : 'none';
+      var bk = f.querySelector('.f-blk'); if (bk) { bk.style.display = on ? '' : 'none'; bk.querySelector('.f-blk-f').style.display = f.blk.checked ? '' : 'none'; }
+      f.querySelector('.f-dlmode').style.display = on ? '' : 'none';
+      var ev = f.dueMode.value === 'event'; f.querySelector('.f-dlevent').style.display = on && ev ? '' : 'none'; f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
     });
   }
 
@@ -2520,8 +2544,8 @@
       rteField(t.text) +
       '<div class="note-when"><div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
       '<div class="field">Only between<div class="pair"><input type="time" name="from" value="' + esc(t.from) + '"><span>and</span><input type="time" name="to" value="' + esc(t.to) + '"></div></div></div>' +
-      '<div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
-      '<label class="field">Can\'t dismiss for the first (seconds)<input type="number" name="hold" min="0" max="600" value="' + esc(t.hold) + '"></label>' +
+      '<div class="note-opts"><div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
+      '<label class="field">Can\'t dismiss for the first (seconds)<input type="number" name="hold" min="0" max="600" value="' + esc(t.hold) + '"></label></div>' +
       '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active</label>' + colorField(t), !isNew);
     var rte = wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar'));
     wire(t, function (fd) {
@@ -2681,13 +2705,13 @@
     var orig = JSON.stringify([t.title, t.allDay, t.start, t.end, myCal, t.color || '', desc0, t.rrule || '', link0, mode0, rem0]);
     var sessBox = L0 && !ro && t.start <= now() && linkRec(L0.link) ? '<div class="sess-box"><b>Session</b>' + sessionControls({ e: t, link: L0.link, key: sk0, done: !!(ss0 && ss0.done) || E.linkDone(S.state, L0.link, t.start), tasks: (ss0 && ss0.tasks) || [] }) + '</div>' : '';
     var linkSel = function () {
-      var o = function (k, r, label) { var v = k + ':' + r.id; return '<option value="' + esc(v) + '"' + (v === link0 ? ' selected' : '') + '>' + esc(label) + '</option>'; };
       var todos = live('todos').filter(function (x) { var c = (S.state.comps || {})[E.itemKey(S.state, x.id, now())]; return !x.test && (!(c && !c.undone) || 'todo:' + x.id === link0); });
-      return '<label class="field">Linked to <small>(its designated period)</small><select name="link"><option value="">Nothing</option>' +
-        '<optgroup label="Tasks">' + todos.map(function (x) { return o('todo', x, (x.emoji || '✅') + ' ' + x.title); }).join('') + '</optgroup>' +
-        '<optgroup label="Habits">' + live('tasks').filter(function (x) { return !x.test; }).map(function (x) { return o('habit', x, (x.emoji || '🔁') + ' ' + x.title); }).join('') + '</optgroup>' +
-        '<optgroup label="Projects">' + live('projects').map(function (x) { return o('project', x, (x.emoji || '🗂️') + ' ' + x.name); }).join('') + '</optgroup></select></label>' +
-        '<div class="field f-stasks"></div>';
+      var cd = function (k, d, ic) { return { v: k + ':' + d.id, emoji: d.emoji || ic, name: d.title || d.name, color: d.color }; };
+      return '<div class="field cl-group" data-toggle><input type="hidden" name="link" value="' + esc(link0) + '">Linked to <small>(its designated period)</small>' +
+        cardRow('Tasks', todos.map(function (x) { return cd('todo', x, '✅'); }), link0) +
+        cardRow('Habits', live('tasks').filter(function (x) { return !x.test; }).map(function (x) { return cd('habit', x, '🔁'); }), link0) +
+        cardRow('Projects', live('projects').map(function (x) { return cd('project', x, '🗂️'); }), link0) +
+        '<p class="muted">Tap the picked card again to unlink it.</p></div><div class="field f-stasks"></div>';
     };
     var pal = palette(), colorBtns = '<button type="button" class="cp ecp' + (!t.color ? ' on' : '') + '" data-ecolor="" title="Calendar color" style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></button>' +
       Object.keys(pal).map(function (k) { return '<button type="button" class="cp ecp' + (t.color === k ? ' on' : '') + '" data-ecolor="' + k + '" title="' + (GCOLOR_NAMES[k] || '') + '" style="background:' + esc(pal[k]) + '"></button>'; }).join('');
@@ -3048,6 +3072,198 @@
   }
   function paintUpd() { var el = document.getElementById('updBox'); if (el) el.innerHTML = updBtn(); }
   setInterval(function () { if (S.updClick || S.updShow) { if (S.updShow && now() >= S.updShow) { S.updShow = 0; S.updStale = 0; } paintUpd(); } }, 1000);
+  // ---------- own pickers (0.7.23): date, time, emoji, color; card libraries ----------
+  // The date and time boxes of the browser look out of place, so every <input type=date|time> is swapped for a button
+  // that opens our own picker. The input stays (hidden) and keeps the value, so the editors read it as before.
+  function popCard(cls, html) {
+    var el = document.createElement('div'); el.className = 'modal-bg top-layer pop-bg';
+    el.innerHTML = '<div class="modal small pop ' + cls + '">' + html + '</div>';
+    document.body.appendChild(el);
+    var close = function () { el.remove(); document.removeEventListener('keydown', key, true); };
+    var key = function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', key, true);
+    el.addEventListener('mousedown', function (e) { if (e.target === el) close(); });
+    return { el: el, box: el.firstChild, close: close };
+  }
+  function p2(n) { return ('0' + n).slice(-2); }
+  function dtpText(inp) {
+    var v = inp.value;
+    if (inp.getAttribute('data-dtp') === 'date') { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v); if (!m) return 'Pick a day'; var d = new Date(+m[1], +m[2] - 1, +m[3], 12); return DAYNAMES[d.getDay()] + ', ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate() + ', ' + d.getFullYear(); }
+    return /^\d{1,2}:\d\d/.test(v) ? v.slice(0, 5) : 'Not set';
+  }
+  function pickDate(cur, req, done) {
+    var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(cur || ''), td = new Date(now()), y = m ? +m[1] : td.getFullYear(), mo = m ? +m[2] - 1 : td.getMonth();
+    var tk = E.dateKey(now()), pop = popCard('pop-date', '<div class="dp-head"><button type="button" class="dp-n" data-n="-12" title="Previous year">«</button><button type="button" class="dp-n" data-n="-1">‹</button><b class="dp-t"></b><button type="button" class="dp-n" data-n="1">›</button><button type="button" class="dp-n" data-n="12" title="Next year">»</button></div>' +
+      '<div class="dp-wd">' + DAYNAMES.map(function (d) { return '<i>' + d.slice(0, 2) + '</i>'; }).join('') + '</div><div class="dp-grid"></div>' +
+      '<div class="pop-act">' + (req ? '' : '<button type="button" class="btn ghost" data-clear>Clear</button>') + '<button type="button" class="btn" data-today>Today</button><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
+    function paint() {
+      pop.box.querySelector('.dp-t').textContent = MONTHS[mo] + ' ' + y;
+      var first = new Date(y, mo, 1).getDay(), n = new Date(y, mo + 1, 0).getDate(), h = '';
+      for (var i = 0; i < first; i++) h += '<i></i>';
+      for (var d = 1; d <= n; d++) { var k = y + '-' + p2(mo + 1) + '-' + p2(d); h += '<button type="button" class="dp-d' + (k === cur ? ' on' : '') + (k === tk ? ' today' : '') + '" data-v="' + k + '">' + d + '</button>'; }
+      pop.box.querySelector('.dp-grid').innerHTML = h;
+    }
+    paint();
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-n')) { var t = y * 12 + mo + (+b.getAttribute('data-n')); y = Math.floor(t / 12); mo = t % 12; paint(); }
+      else if (b.hasAttribute('data-v')) { pop.close(); done(b.getAttribute('data-v')); }
+      else if (b.hasAttribute('data-today')) { pop.close(); done(tk); }
+      else if (b.hasAttribute('data-clear')) { pop.close(); done(''); }
+      else if (b.hasAttribute('data-no')) pop.close();
+    });
+  }
+  function pickTime(cur, req, done) {
+    var m = /^(\d{1,2}):(\d\d)/.exec(cur || ''), h = m ? +m[1] % 24 : 9, mi = m ? +m[2] : 0, hs = '', ms = [];
+    for (var i = 0; i < 60; i += 5) ms.push(i); if (ms.indexOf(mi) < 0) { ms.push(mi); ms.sort(function (a, b) { return a - b; }); }
+    for (var x = 0; x < 24; x++) hs += '<button type="button" class="tp-c" data-h="' + x + '">' + p2(x) + '</button>';
+    var pop = popCard('pop-time', '<div class="tp-top"><input class="tp-in" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="Time, like 09:30"></div>' +
+      '<div class="tp-cols"><div class="tp-col" data-col="h">' + hs + '</div><div class="tp-col" data-col="m">' + ms.map(function (v) { return '<button type="button" class="tp-c" data-m="' + v + '">' + p2(v) + '</button>'; }).join('') + '</div></div>' +
+      '<div class="pop-act">' + (req ? '' : '<button type="button" class="btn ghost" data-clear>Clear</button>') + '<span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>OK</button></div>');
+    var inp = pop.box.querySelector('.tp-in');
+    function paint(scroll) {
+      inp.value = p2(h) + ':' + p2(mi);
+      pop.box.querySelectorAll('.tp-c').forEach(function (b) {
+        var on = b.hasAttribute('data-h') ? +b.getAttribute('data-h') === h : +b.getAttribute('data-m') === mi; b.classList.toggle('on', on);
+        if (on && scroll) { var col = b.parentNode; col.scrollTop = b.offsetTop - col.clientHeight / 2 + b.clientHeight / 2; }
+      });
+    }
+    paint(true);
+    inp.addEventListener('input', function () { var t = /^(\d{1,2}):?(\d{2})$/.exec(inp.value.trim()); if (t && +t[1] < 24 && +t[2] < 60) { h = +t[1]; mi = +t[2]; pop.box.querySelectorAll('.tp-c').forEach(function (b) { b.classList.toggle('on', b.hasAttribute('data-h') ? +b.getAttribute('data-h') === h : +b.getAttribute('data-m') === mi); }); } });
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-h')) { h = +b.getAttribute('data-h'); paint(); }
+      else if (b.hasAttribute('data-m')) { mi = +b.getAttribute('data-m'); paint(); }
+      else if (b.hasAttribute('data-ok')) { pop.close(); done(p2(h) + ':' + p2(mi)); }
+      else if (b.hasAttribute('data-clear')) { pop.close(); done(''); }
+      else if (b.hasAttribute('data-no')) pop.close();
+    });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); pop.box.querySelector('[data-ok]').click(); } });
+  }
+  var VALDESC = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  function upgradePickers(root) {
+    (root.querySelectorAll ? root.querySelectorAll('input[type=date], input[type=time]') : []).forEach(function (inp) {
+      var kind = inp.type; inp.setAttribute('data-dtp', kind); inp.type = 'hidden';
+      var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dtp ' + (inp.className || ''); btn.disabled = inp.disabled;
+      var paint = function () { btn.textContent = dtpText(inp); btn.classList.toggle('empty', !inp.value); };
+      Object.defineProperty(inp, 'value', { configurable: true, get: function () { return VALDESC.get.call(inp); }, set: function (v) { VALDESC.set.call(inp, v); paint(); } });
+      inp.insertAdjacentElement('afterend', btn); paint();
+      btn.addEventListener('click', function (e) {
+        e.preventDefault();
+        var set = function (v) { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); };
+        (kind === 'date' ? pickDate : pickTime)(inp.value, inp.required, set);
+      });
+    });
+  }
+  (function () {
+    var mo = new MutationObserver(function (muts) { muts.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) upgradePickers(n); }); }); });
+    mo.observe(document.body, { childList: true, subtree: true }); upgradePickers(document.body);
+  })();
+
+  // ---- emoji: most used first, then a full picker with a box for any emoji ----
+  var EMOJI_CATS = [
+    ['😀', '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😎 🤓 🤩 🥳 😏 😴 🤔 😬 😮 😢 😭 😡 🤯 😱 🤗 🫡 💪 👍 👏 🙏 👀 🧑‍💻'],
+    ['🐶', '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🐦 🦉 🦋 🐝 🐢 🐍 🐙 🐬 🐳 🌱 🌿 🍀 🌸 🌹 🌻 🌲 🌴 🌵 🍄 🌈 ☀️ 🌙 ⭐ ⚡ 🔥 💧 ❄️ 🌊'],
+    ['🍎', '🍎 🍌 🍇 🍓 🍉 🍊 🍋 🥑 🥕 🌽 🥦 🍞 🧀 🥚 🍳 🥗 🍕 🍔 🌮 🍜 🍣 🍪 🍫 🍰 ☕ 🍵 🥤 🍺 🍷'],
+    ['⚽', '⚽ 🏀 🏈 🎾 🏐 🏓 🥊 🏋️ 🚴 🏃 🧘 🏊 🎯 🎮 🎲 🎸 🎹 🥁 🎤 🎧 🎨 🎬 📚 ✍️ 🏆 🥇 🧩 ♟️'],
+    ['🚗', '🚗 🚕 🚌 🚲 🛵 ✈️ 🚀 🚂 ⛵ 🏠 🏢 🏫 🏥 ⛪ 🏖️ 🏔️ 🗺️ 🧭 🌍'],
+    ['💡', '💻 📱 ⌚ 📷 💡 🔋 🔧 🔨 🧰 🧹 🧺 🧼 🪥 🚿 🛏️ 🛒 💰 💳 ✉️ 📞 📅 📌 📎 📝 📖 🗂️ 🔑 🔒 🧠 💊 💉 🩺 🎁 🧸'],
+    ['❤️', '❤️ 🧡 💛 💚 💙 💜 🖤 ✅ ❌ ⭕ ⚠️ ❓ ❗ 💯 🔔 ⏰ ⏳ ♻️ ➕ ➖ ✨ 🎉 🚫 ✔️ 🔁 🔴 🟢 🔵']
+  ];
+  function usedCount(field) {
+    var n = {}; ['tasks', 'todos', 'projects', 'modes'].forEach(function (m) { live(m).forEach(function (x) { var v = x[field]; if (v) { v = field === 'color' ? String(v).toLowerCase() : v; n[v] = (n[v] || 0) + 1; } }); });
+    return n;
+  }
+  function byUse(list, n) { var idx = {}; list.forEach(function (x, i) { if (idx[x] == null) idx[x] = i; }); return Object.keys(idx).sort(function (a, b) { return (n[b] || 0) - (n[a] || 0) || idx[a] - idx[b]; }); }
+  function emojiButtons(t) {
+    var n = usedCount('emoji'), all = byUse(Object.keys(n).concat(EMOJIS), n).slice(0, 23);
+    if (t.emoji && all.indexOf(t.emoji) < 0) all.unshift(t.emoji);
+    return all.map(function (e) { return '<button type="button" class="ep' + (e === t.emoji ? ' on' : '') + '" data-emoji="' + e + '">' + e + '</button>'; }).join('') + '<button type="button" class="ep ep-more" data-emoji-more title="More emojis">＋</button>';
+  }
+  function pickEmoji(cur, done) {
+    var cats = EMOJI_CATS.map(function (c) { return c[1].split(' '); }), at = 0;
+    var pop = popCard('pop-emoji', '<div class="em-tabs">' + EMOJI_CATS.map(function (c, i) { return '<button type="button" class="em-t' + (i ? '' : ' on') + '" data-cat="' + i + '">' + c[0] + '</button>'; }).join('') + '</div><div class="em-grid"></div>' +
+      '<label class="field">Any other emoji <small>(type or paste it)</small><div class="join"><input class="em-in" maxlength="8" placeholder="🙂" autocomplete="off"><button type="button" class="btn primary" data-use>Use</button></div></label>' +
+      '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
+    function paint() { pop.box.querySelector('.em-grid').innerHTML = cats[at].map(function (e) { return '<button type="button" class="ep' + (e === cur ? ' on' : '') + '" data-pick="' + e + '">' + e + '</button>'; }).join(''); pop.box.querySelectorAll('.em-t').forEach(function (b) { b.classList.toggle('on', +b.getAttribute('data-cat') === at); }); }
+    paint();
+    var use = function () { var v = pop.box.querySelector('.em-in').value.trim(); if (!v) return; pop.close(); done(v); };
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-cat')) { at = +b.getAttribute('data-cat'); paint(); }
+      else if (b.hasAttribute('data-pick')) { pop.close(); done(b.getAttribute('data-pick')); }
+      else if (b.hasAttribute('data-use')) use();
+      else if (b.hasAttribute('data-no')) pop.close();
+    });
+    pop.box.querySelector('.em-in').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); use(); } });
+  }
+
+  // ---- colors: your own colors are saved (synced); the ones you use most come first ----
+  function savedColors() { var c = (S.state.cfg || {}).colors; return c && !c.del && c.list ? c.list.slice() : []; }
+  function colorButtons(t) {
+    var n = usedCount('color'), all = byUse(COLORS.concat(savedColors().map(function (c) { return c.toLowerCase(); })).concat(Object.keys(n)), n);
+    if (t.color && all.indexOf(String(t.color).toLowerCase()) < 0) all.unshift(t.color);
+    return all.map(function (c) { return '<button type="button" class="cp' + (String(c).toLowerCase() === String(t.color || '').toLowerCase() ? ' on' : '') + '" data-color="' + c + '" style="background:' + c + '"></button>'; }).join('') + '<button type="button" class="cp cp-more" data-color-more title="Your own color">＋</button>';
+  }
+  function hex2hsv(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return [220, .5, .9];
+    var r = parseInt(m[1].slice(0, 2), 16) / 255, g = parseInt(m[1].slice(2, 4), 16) / 255, b = parseInt(m[1].slice(4), 16) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+    if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [Math.round(h * 60), mx ? d / mx : 0, mx];
+  }
+  function hsv2hex(h, s, v) {
+    var f = function (n) { var k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return '#' + [f(5), f(3), f(1)].map(function (x) { return p2(Math.round(x * 255).toString(16)); }).join('');
+  }
+  function pickColor(cur, done) {
+    var hsv = hex2hsv(cur), pop = popCard('pop-color', '<div class="ck-sv"><i class="ck-th"></i></div><input type="range" class="ck-h" min="0" max="360" aria-label="Hue">' +
+      '<div class="ck-row"><span class="ck-pv"></span><input class="ck-hex" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Color code"></div>' +
+      '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-use>Use</button></div>');
+    var sv = pop.box.querySelector('.ck-sv'), th = pop.box.querySelector('.ck-th'), hue = pop.box.querySelector('.ck-h'), hx = pop.box.querySelector('.ck-hex'), pv = pop.box.querySelector('.ck-pv');
+    function paint(skipHex) {
+      var c = hsv2hex(hsv[0], hsv[1], hsv[2]);
+      sv.style.background = 'linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,' + hsv2hex(hsv[0], 1, 1) + ')';
+      th.style.left = hsv[1] * 100 + '%'; th.style.top = (1 - hsv[2]) * 100 + '%'; th.style.background = c; pv.style.background = c; hue.value = hsv[0]; if (!skipHex) hx.value = c;
+    }
+    paint();
+    var drag = function (e) { var r = sv.getBoundingClientRect(); hsv[1] = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); hsv[2] = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); paint(); };
+    sv.addEventListener('pointerdown', function (e) { sv.setPointerCapture(e.pointerId); drag(e); sv.onpointermove = drag; });
+    sv.addEventListener('pointerup', function () { sv.onpointermove = null; });
+    hue.addEventListener('input', function () { hsv[0] = +hue.value; paint(); });
+    hx.addEventListener('input', function () { var v = hx.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(v)) { hsv = hex2hsv(v); paint(true); } });
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-no')) pop.close();
+      else if (b.hasAttribute('data-use')) { var c = hsv2hex(hsv[0], hsv[1], hsv[2]); pop.close(); done(c); }
+    });
+  }
+  function saveColor(c) {
+    c = String(c).toLowerCase(); var l = savedColors();
+    if (COLORS.indexOf(c) >= 0 || l.map(function (x) { return x.toLowerCase(); }).indexOf(c) >= 0) return;
+    l.push(c); apply(E.opPut('cfg', { id: 'colors', list: l.slice(-24) }, by(), now()));
+  }
+
+  // ---- card libraries: a row of cards you scroll sideways (tap a card to pick it; "Show all" opens the whole row) ----
+  function cardRow(label, cards, cur, group) {
+    return '<div class="cl"><div class="cl-head"><span>' + label + '</span><button type="button" class="cl-exp" data-cl-exp>Show all</button></div><div class="cl-row">' + (cards.length ? cards.map(function (c) {
+      return '<button type="button" class="cl-card' + (c.v === cur ? ' on' : '') + '" data-cl="' + esc(c.v) + '" style="--c:' + esc(c.color || 'var(--line)') + '"><span class="cl-e">' + esc(c.emoji || '') + '</span><span class="cl-n">' + esc(c.name) + '</span></button>';
+    }).join('') : '<span class="muted">None yet</span>') + '</div></div>';
+  }
+  function cardClick(f, b) {
+    var g = b.closest('.cl-group'), inp = g && g.querySelector('input[type=hidden]'); if (!inp) return;
+    var v = b.getAttribute('data-cl'), was = b.classList.contains('on');
+    inp.value = was && g.hasAttribute('data-toggle') ? '' : v;
+    g.querySelectorAll('.cl-card').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-cl') === inp.value); });
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function celebrateHook(patch) {
+    if (PLATFORM !== 'android' || !B.celebrate) return;
+    var hit = false, st = S.state;
+    Object.keys(patch.comps || {}).forEach(function (k) { var n = patch.comps[k], o = (st.comps || {})[k]; if (n && !n.del && !n.undone && !(o && !o.undone && !o.del)) hit = true; });
+    Object.keys(patch.sess || {}).forEach(function (k) { var n = patch.sess[k], o = (st.sess || {})[k]; if (n && n.done && !(o && o.done)) hit = true; });
+    if (hit) { try { B.celebrate(); } catch (e) {} }
+  }
+
   window.setMode = function (mode, task) {
     if (mode === 'join') { S.mode = 'main'; S.modeTask = ''; render(); return joinWith(task); }
     S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; if (!S.modalOpen) render();

@@ -8,6 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 
 import org.json.JSONObject;
 
@@ -34,6 +37,17 @@ public final class Notif {
         nm.createNotificationChannel(s);
         nm.createNotificationChannel(r);
         nm.createNotificationChannel(u);
+    }
+
+    // A short buzz when something is marked done (user, 2026-12-07). Off when the device's "celebrate" setting is off.
+    static void celebrate(Context c) {
+        try {
+            if ("off".equals(Store.get(c, "celebrate", ""))) return;
+            Vibrator v = (Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            long[] pat = {0, 45, 70, 45, 70, 140};
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pat, -1)); else v.vibrate(pat, -1);
+        } catch (Exception ignored) {}
     }
 
     static String hm(long t) { return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(t)); }
