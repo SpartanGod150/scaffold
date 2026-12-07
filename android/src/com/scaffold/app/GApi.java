@@ -72,17 +72,35 @@ final class GApi {
         JSONArray events = new JSONArray(); JSONObject rules = new JSONObject();
         String range = "timeMin=" + enc(iso(req.optLong("from"))) + "&timeMax=" + enc(iso(req.optLong("to"))) + "&maxResults=2500";
         // Every calendar's two listings are read at the same time (one after another took several times longer).
-        List<Callable<JSONArray>> reads = new ArrayList<>();
-        for (int i = 0; i < cs.length(); i++) {
-            final String path = "/calendars/" + enc(cs.getJSONObject(i).optString("id")) + "/events";
-            reads.add(() -> pages(c, path, range + "&singleEvents=true&fields=" + enc("nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties)")));
-            reads.add(() -> pages(c, path, range + "&singleEvents=false&fields=" + enc("nextPageToken,items(id,recurrence)")));
+        // Custom event colors (Google's "labels"): read with the label too; if Google answers 400, again without, for a while.
+        boolean useLab = labelsBad == 0 || System.currentTimeMillis() - labelsBad > 30 * 60000L;
+        List<JSONArray> got;
+        try { got = all(reads(c, cs, range, useLab)); }
+        catch (Exception e) {
+            if (!useLab || !String.valueOf(e.getMessage()).contains("400")) throw e;
+            labelsBad = System.currentTimeMillis(); got = all(reads(c, cs, range, false));
         }
-        List<JSONArray> got = all(reads);
         for (int i = 0; i < cs.length(); i++) {
             JSONObject cal = cs.getJSONObject(i);
             JSONArray evs = got.get(i * 2);
-            for (int j = 0; j < evs.length(); j++) { JSONObject ev = evs.getJSONObject(j); if (!"cancelled".equals(ev.optString("status"))) events.put(conv(ev, cal.optString("id"))); }
+            JSONObject labels = null;   // this calendar's labels, read once if one of its events has one
+            for (int j = 0; j < evs.length(); j++) {
+                JSONObject ev = evs.getJSONObject(j); if ("cancelled".equals(ev.optString("status"))) continue;
+                JSONObject cv = conv(ev, cal.optString("id"));
+                String lab = ev.optString("eventLabelId", "");
+                if (!lab.isEmpty()) {
+                    if (labels == null) {
+                        labels = new JSONObject();
+                        try {
+                            JSONObject cr = get(c, "/calendars/" + enc(cal.optString("id")), ""), lp = cr.optJSONObject("labelProperties");
+                            JSONArray ls = lp == null ? null : lp.optJSONArray("eventLabels");
+                            for (int k = 0; ls != null && k < ls.length(); k++) labels.put(ls.getJSONObject(k).optString("id"), ls.getJSONObject(k).optString("backgroundColor").toLowerCase());
+                        } catch (Exception ignored) {}
+                    }
+                    String hex = labels.optString(lab, ""); if (!hex.isEmpty()) cv.put("color", hex);
+                }
+                events.put(cv);
+            }
             JSONArray ser = got.get(i * 2 + 1);
             for (int j = 0; j < ser.length(); j++) {
                 JSONObject ev = ser.getJSONObject(j); JSONArray rec = ev.optJSONArray("recurrence");
@@ -92,6 +110,18 @@ final class GApi {
             }
         }
         return new JSONObject().put("v", V).put("events", events).put("cals", cs).put("colors", pal).put("rules", rules).put("sig", sig).put("now", now);
+    }
+
+    private static volatile long labelsBad = 0;
+    private static List<Callable<JSONArray>> reads(Context c, JSONArray cs, String range, boolean lab) throws Exception {
+        List<Callable<JSONArray>> reads = new ArrayList<>();
+        for (int i = 0; i < cs.length(); i++) {
+            final String path = "/calendars/" + enc(cs.getJSONObject(i).optString("id")) + "/events";
+            final String f1 = "nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties" + (lab ? ",eventLabelId" : "") + ")";
+            reads.add(() -> pages(c, path, range + "&singleEvents=true" + (lab ? "&eventLabelVersion=1" : "") + "&fields=" + enc(f1)));
+            reads.add(() -> pages(c, path, range + "&singleEvents=false&fields=" + enc("nextPageToken,items(id,recurrence)")));
+        }
+        return reads;
     }
 
     /** Runs the reads at once (up to 6 at a time) and returns their answers in order; the first failure is thrown. */

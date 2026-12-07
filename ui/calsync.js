@@ -116,8 +116,9 @@ async function syncOnce(ctx) {
       Object.assign(patch.events, { [id]: Object.assign({}, e, { synced: Math.max(now, e.ts || 0) + 3, ts: Math.max(now, e.ts || 0) + 3, by, pushed: Date.now() }) });
     } else {
       const r = await call(url, { secret, op: 'upsert', sid: id, gid: e.gid || '', cal: e.cal || '', oldCal: e.oldCal || '', title: e.title, desc: e.desc, color: e.color || '',
-        start: e.start, end: e.end, allDay: !!e.allDay, sd: e.allDay ? keyOf(e.start) : '', ed: e.allDay ? keyOf(e.end) : '', tz,
+        start: e.start, end: e.end, allDay: !!e.allDay, sd: e.allDay ? keyOf(e.start) : '', ed: e.allDay ? keyOf(e.end) : '', tz, clr: e.clr ? 1 : 0,
         rrule: e.rrule || '', keepRule: !!e.keepRule, chg: e.chg || null, link: e.link || null, mode: e.mode == null ? null : e.mode, rem: e.rem || null, scope: e.scope || '', series: e.series || '', ostart: e.allDay && e.ostart ? keyOf(e.ostart) : (e.ostart || '') });
+      if (r.warn) { patch.cfg = patch.cfg || {}; patch.cfg.labelnote = { id: 'labelnote', text: r.warn, event: e.title, at: now, ts: now, by }; }   // what Google said about a custom color (for whoever looks into it)
       Object.assign(patch.events, { [id]: Object.assign({}, e, { gid: r.gid, gupd: r.upd, synced: Math.max(now, e.ts || 0) + 3, ts: Math.max(now, e.ts || 0) + 3, by, pushed: Date.now() }) });
     }
     pushed++; changed = true;

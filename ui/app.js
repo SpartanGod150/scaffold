@@ -827,7 +827,7 @@
   function gcal(id) { var l = gcals(); for (var i = 0; i < l.length; i++) if (l[i].id === id || (!id && l[i].primary)) return l[i]; return null; }
   function palette() { return GCOLORS; }
   function calHidden(id) { var c = id || (gcal('') || {}).id; var r = (S.state.marks || {})['cal:' + c]; return !!(r && !r.del && r.hidden); }
-  function evColor(e) { if (e.color && GCOLORS[e.color]) return GCOLORS[e.color]; var c = gcal(e.cal || ''); return c ? calColor(c) : EV_COLOR; }
+  function evColor(e) { if (e.color && GCOLORS[e.color]) return GCOLORS[e.color]; if (/^#[0-9a-f]{6}$/i.test(e.color || '')) return e.color; var c = gcal(e.cal || ''); return c ? calColor(c) : EV_COLOR; }
   function inkOn(hex) { var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || ''); if (!m) return '#0f1117'; var l = (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255; return l > 0.6 ? '#0f1117' : '#ffffff'; }
   function shownAgenda(t) { return E.dayAgenda(S.state, t).filter(function (a) { return a.kind !== 'event' || !calHidden(a.rec.cal); }); }
   function monthlyOn(e) { var m = S.state.marks || {}, r = m[markKey(e)]; return !!(r && !r.del && r.monthly); }
@@ -1664,6 +1664,7 @@
     '<b>Settings</b> are sections: tap Setup, This device or Updates to open it.',
     '<b>Habit, task and event editors</b> have tabs (Basics, When, Reminders, Focus; events also Links).',
     '<b>Own pickers:</b> dates, times, emojis and colors use Scaffold’s own pickers. Your own colors are saved, and the emojis and colors you use most come first.',
+    '<b>Event colors:</b> pick any color for an event (＋ in the color row). It shows in Google Calendar as a custom color.',
     '<b>Android:</b> the phone buzzes when you mark something done (Settings → This device turns it off).',
     '<b>Deadline “at the end of the event”:</b> the deadline follows the event linked to a habit or task, even when you move it.',
     '<b>Off days:</b> hold a day in a habit’s Tracking tab to turn it off (it stops counting) or back on.'] };
@@ -2748,8 +2749,16 @@
         cardRow('Projects', live('projects').map(function (x) { return cd('project', x, '🗂️'); }), link0) +
         '<p class="muted">Tap the picked card again to unlink it.</p></div><div class="field f-stasks"></div>';
     };
-    var pal = palette(), colorBtns = '<button type="button" class="cp ecp' + (!t.color ? ' on' : '') + '" data-ecolor="" title="Calendar color" style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></button>' +
-      Object.keys(pal).map(function (k) { return '<button type="button" class="cp ecp' + (t.color === k ? ' on' : '') + '" data-ecolor="' + k + '" title="' + (GCOLOR_NAMES[k] || '') + '" style="background:' + esc(pal[k]) + '"></button>'; }).join('');
+    var pal = palette(), evUse = {};
+    Object.keys(E.eventsFor(S.state)).forEach(function (id) { var c = (E.eventsFor(S.state)[id] || {}).color; if (c) { c = String(c).toLowerCase(); evUse[c] = (evUse[c] || 0) + 1; } });
+    // Calendar color first; then the 11 standard colors and your own, the ones used most first.
+    var colorBtns = function (cur) {
+      var cands = Object.keys(pal).concat(savedColors().map(function (c) { return c.toLowerCase(); })).concat(Object.keys(evUse).filter(function (c) { return c.charAt(0) === '#'; }));
+      var all = byUse(cands, evUse); if (cur && all.indexOf(String(cur).toLowerCase()) < 0) all.unshift(cur);
+      return '<button type="button" class="cp ecp' + (!cur ? ' on' : '') + '" data-ecolor="" title="Calendar color" style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></button>' +
+        all.map(function (k) { var hx = k.charAt(0) === '#'; return '<button type="button" class="cp ecp' + (String(cur || '').toLowerCase() === String(k).toLowerCase() ? ' on' : '') + '" data-ecolor="' + esc(k) + '" title="' + esc(hx ? k : GCOLOR_NAMES[k] || '') + '" style="background:' + esc(hx ? k : pal[k]) + '"></button>'; }).join('') +
+        '<button type="button" class="cp cp-more" data-ecolor-more title="Your own color">＋</button>';
+    };
     var evTitle = '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>',
       evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
       evCal = v2 && !ro ? '<label class="field">Calendar<select name="cal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === myCal ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '',
@@ -2762,7 +2771,7 @@
         '<label class="field f-runtil">Last day<input type="date" name="runtil" value="' + esc(rule && rule.until || E.dateKey(E.addDays(t.start, 30))) + '"></label><label class="field f-rcount">Times<input type="number" name="rcount" min="1" max="999" value="' + esc(rule && rule.count || 10) + '"></label></div>',
       evRem = ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + rem0.map(remRow).join('') + '</div>' +
         '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>',
-      evColor = ro ? '' : '<div class="field">Color<div class="color-row">' + colorBtns + '</div></div>',
+      evColor = ro ? '' : '<div class="field">Color<div class="color-row" data-ecolor-row>' + colorBtns(t.color || '') + '</div></div>',
       evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…'),
       evMonthly = '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
@@ -2816,6 +2825,10 @@
       if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow({ m: 0, push: 'nudge' }));
       if (b.classList.contains('erem-x')) b.closest('.erem').remove();
       if (b.hasAttribute('data-ecolor')) { color = b.getAttribute('data-ecolor'); f.querySelectorAll('.ecp').forEach(function (x) { x.classList.toggle('on', x === b); }); }
+      if (b.hasAttribute('data-ecolor-more')) {
+        var cur = /^#/.test(color) ? color : color && pal[color] ? pal[color] : gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR;
+        pickColor(cur, function (c) { color = c; saveColor(c); f.querySelector('[data-ecolor-row]').innerHTML = colorBtns(color); });
+      }
       if (b.hasAttribute('data-rday')) { var d = +b.getAttribute('data-rday'), i = rd.indexOf(d); if (i >= 0) { if (rd.length > 1) rd.splice(i, 1); } else rd.push(d); f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); }
     });
     wire(t, function (fd) {
@@ -2828,6 +2841,7 @@
         if (c.end <= c.start) return toast('The end is before the start');
         if (v2) { var nc = fd.get('cal') || myCal; if (nc !== myCal) c.oldCal = myCal; c.cal = nc; }
         c.color = color;
+        if (/^#/.test(t.color || '') && !/^#/.test(color)) c.clr = 1; else delete c.clr;   // a custom color switched to a standard one: the label comes off on Google
         var descChanged = false;
         if (drte) { var dsc = drte.value().replace(/\s+$/, ''); if (!E.plainNote(dsc).trim()) dsc = ''; if (dsc !== desc0) { c.desc = dsc ? descHtml(dsc) : ''; descChanged = true; } }
         var nf = fd.get('rf') || rf;
@@ -3251,7 +3265,7 @@
     return '#' + [f(5), f(3), f(1)].map(function (x) { return p2(Math.round(x * 255).toString(16)); }).join('');
   }
   function pickColor(cur, done) {
-    var hsv = hex2hsv(cur), pop = popCard('pop-color', '<div class="ck-sv"><i class="ck-th"></i></div><input type="range" class="ck-h" min="0" max="360" aria-label="Hue">' +
+    var hsv = hex2hsv(cur), exact = /^#[0-9a-f]{6}$/i.test(cur || '') ? cur.toLowerCase() : '', pop = popCard('pop-color', '<div class="ck-sv"><i class="ck-th"></i></div><input type="range" class="ck-h" min="0" max="360" aria-label="Hue">' +
       '<div class="ck-row"><span class="ck-pv"></span><input class="ck-hex" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Color code"></div>' +
       '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-use>Use</button></div>');
     var sv = pop.box.querySelector('.ck-sv'), th = pop.box.querySelector('.ck-th'), hue = pop.box.querySelector('.ck-h'), hx = pop.box.querySelector('.ck-hex'), pv = pop.box.querySelector('.ck-pv');
@@ -3261,15 +3275,15 @@
       th.style.left = hsv[1] * 100 + '%'; th.style.top = (1 - hsv[2]) * 100 + '%'; th.style.background = c; pv.style.background = c; hue.value = hsv[0]; if (!skipHex) hx.value = c;
     }
     paint();
-    var drag = function (e) { var r = sv.getBoundingClientRect(); hsv[1] = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); hsv[2] = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); paint(); };
+    var drag = function (e) { exact = ''; var r = sv.getBoundingClientRect(); hsv[1] = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); hsv[2] = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)); paint(); };
     sv.addEventListener('pointerdown', function (e) { sv.setPointerCapture(e.pointerId); drag(e); sv.onpointermove = drag; });
     sv.addEventListener('pointerup', function () { sv.onpointermove = null; });
-    hue.addEventListener('input', function () { hsv[0] = +hue.value; paint(); });
-    hx.addEventListener('input', function () { var v = hx.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(v)) { hsv = hex2hsv(v); paint(true); } });
+    hue.addEventListener('input', function () { exact = ''; hsv[0] = +hue.value; paint(); });
+    hx.addEventListener('input', function () { var v = hx.value.trim(); if (/^#?[0-9a-f]{6}$/i.test(v)) { exact = ('#' + v.replace('#', '')).toLowerCase(); hsv = hex2hsv(v); paint(true); } });
     pop.box.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-no')) pop.close();
-      else if (b.hasAttribute('data-use')) { var c = hsv2hex(hsv[0], hsv[1], hsv[2]); pop.close(); done(c); }
+      else if (b.hasAttribute('data-use')) { var c = exact || hsv2hex(hsv[0], hsv[1], hsv[2]); pop.close(); done(c); }
     });
   }
   function saveColor(c) {

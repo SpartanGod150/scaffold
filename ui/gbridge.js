@@ -58,6 +58,60 @@
       return items;
     }
 
+    // ---- custom event colors (user, 2026-12-07): Google's "labels". A calendar owns a list of labels
+    // (labelProperties.eventLabels: id + backgroundColor + name); an event points at one with eventLabelId, and every write
+    // or read of that field needs ?eventLabelVersion=1. A color of '#rrggbb' becomes a label on the event's calendar.
+    // If Google refuses (the feature isn't there, or the calendar isn't ours) nothing breaks: reads go on without labels for
+    // a while, and a write falls back to the nearest of the 11 standard colors.
+    var labelsBad = 0, labelCache = {}, lastLabelErr = '';
+    function isHex(c) { return /^#[0-9a-f]{6}$/i.test(String(c || '')); }
+    function labelsOn() { return !labelsBad || Date.now() - labelsBad > 30 * 60000; }
+    function uuid() {
+      try { if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (ch) { var r = Math.random() * 16 | 0; return (ch === 'x' ? r : (r & 3 | 8)).toString(16); });
+    }
+    function rgb(h) { var m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return [0, 0, 0]; var n = parseInt(m[1], 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+    async function nearestStandard(hex) {
+      var ec = ((await api('GET', '/colors')) || {}).event || {}, a = rgb(hex), best = '', bd = 1e12;
+      Object.keys(ec).forEach(function (k) { var b = rgb(ec[k].background), d = (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]); if (d < bd) { bd = d; best = k; } });
+      return best;
+    }
+    async function calLabels(cal) { var c = await api('GET', '/calendars/' + enc(cal)); return (c && c.labelProperties && c.labelProperties.eventLabels) || []; }
+    // The id of the label with this color on that calendar (made if it isn't there yet; needs ownership of the calendar).
+    async function labelFor(cal, hex) {
+      var key = cal + '|' + hex.toLowerCase(); if (labelCache[key]) return labelCache[key];
+      var list = await calLabels(cal), f = list.filter(function (l) { return String(l.backgroundColor || '').toLowerCase() === hex.toLowerCase(); })[0];
+      if (!f) {
+        if (list.length >= 200) throw new Error('Google 400 Bad Request: 200 labels already');
+        f = { id: uuid(), backgroundColor: hex.toLowerCase(), name: hex.toUpperCase() };
+        await api('PATCH', '/calendars/' + enc(cal), null, { labelProperties: { eventLabels: list.concat([f]) } });
+      }
+      return (labelCache[key] = f.id);
+    }
+    // A write that may carry eventLabelId: with the version parameter; if Google answers 400, again with the standard color.
+    async function put(method, path, b, hex) {
+      if (b.eventLabelId === undefined) return api(method, path, null, b);
+      if (b.eventLabelId === '') {   // the version parameter makes Google ignore colorId, so the label goes in a request of its own
+        var c2 = Object.assign({}, b); delete c2.eventLabelId;
+        try { await api('PATCH', path, { eventLabelVersion: 1 }, { eventLabelId: '' }); }
+        catch (e) { if (!/ 400 /.test(String(e))) throw e; lastLabelErr = String(e); labelsBad = Date.now(); }
+        return api(method, path, null, c2);
+      }
+      try { return await api(method, path, { eventLabelVersion: 1 }, b); }
+      catch (e) {
+        if (!/ 400 /.test(String(e))) throw e;
+        lastLabelErr = warn = 'Google refused the label (' + String(e).slice(0, 160) + ')'; labelsBad = Date.now();
+        var c = Object.assign({}, b); delete c.eventLabelId;
+        if (hex) c.colorId = await nearestStandard(hex);
+        return api(method, path, null, c);
+      }
+    }
+    // events.get that also tells the label (when Google knows labels)
+    async function getEv(path) {
+      if (labelsOn()) { try { return await api('GET', path, { eventLabelVersion: 1 }); } catch (e) { if (!/ 400 /.test(String(e))) throw e; labelsBad = Date.now(); } }
+      return api('GET', path);
+    }
+
     async function cals() {
       var items = await pages('/users/me/calendarList', { maxResults: 250 });
       return items.map(function (c) {
@@ -71,7 +125,7 @@
         sd: allDay ? ev.start.date : '', ed: allDay ? ev.end.date : '',
         start: Date.parse(allDay ? ev.start.date + 'T00:00:00' : ev.start.dateTime), end: Date.parse(allDay ? ev.end.date + 'T00:00:00' : ev.end.dateTime),
         rec: !!ev.recurringEventId, series: ev.recurringEventId || '', ostart: os ? (os.date || Date.parse(os.dateTime)) : '',
-        color: ev.colorId || '', upd: Date.parse(ev.updated), sid: pr.scaffoldId || '', lk: pr.scaffoldLink || '', md: pr.scaffoldMode || '', rm: pr.scaffoldRem || '' };
+        color: ev.colorId || '', lab: ev.eventLabelId || '', upd: Date.parse(ev.updated), sid: pr.scaffoldId || '', lk: pr.scaffoldLink || '', md: pr.scaffoldMode || '', rm: pr.scaffoldRem || '' };
     }
 
     // All calendars, from..to. With since + sig: answers { same: true } when nothing changed (cheap check).
@@ -85,25 +139,36 @@
         if (!hits.some(function (r) { return r && r.items && r.items.length; })) return { v: V, same: true, now: Date.now() };
       }
       // The colors and every calendar's two listings are read at once (one after another took several times longer).
-      var got = await Promise.all([api('GET', '/colors')].concat(cs.map(function (c) {
-        var path = '/calendars/' + enc(c.id) + '/events';
-        return Promise.all([
-          pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: true, maxResults: 2500,
-            fields: 'nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties)' }),
-          pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: false, maxResults: 2500, fields: 'nextPageToken,items(id,recurrence)' })]);
-      })));
+      var FIELDS = 'nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties';
+      var readAll = function (withLabels) {
+        return Promise.all([api('GET', '/colors')].concat(cs.map(function (c) {
+          var path = '/calendars/' + enc(c.id) + '/events';
+          return Promise.all([
+            pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: true, maxResults: 2500, eventLabelVersion: withLabels ? 1 : '',
+              fields: FIELDS + (withLabels ? ',eventLabelId' : '') + ')' }),
+            pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: false, maxResults: 2500, fields: 'nextPageToken,items(id,recurrence)' })]);
+        })));
+      };
+      var got, useLabels = labelsOn();
+      if (useLabels) { try { got = await readAll(true); } catch (e) { if (!/ 400 /.test(String(e))) throw e; lastLabelErr = String(e); labelsBad = Date.now(); useLabels = false; } }
+      if (!got) got = await readAll(false);
       var pal = {}, ec = (got[0] || {}).event || {};
       Object.keys(ec).forEach(function (k) { pal[k] = ec[k].background; });
       var events = [], rules = {};
+      var colored = {};
       cs.forEach(function (c, k) {
-        got[k + 1][0].forEach(function (ev) { if (ev.status !== 'cancelled') events.push(conv(ev, c)); });
+        got[k + 1][0].forEach(function (ev) { if (ev.status !== 'cancelled') { var cv = conv(ev, c); if (cv.lab) colored[c.id] = 1; events.push(cv); } });
         got[k + 1][1].forEach(function (ev) { if (ev.recurrence) rules[ev.id] = ev.recurrence.join('\n'); });
       });
+      // An event with a label shows the label's color ('#rrggbb'); the calendars that have such events are read once for their labels.
+      var calIds = Object.keys(colored), maps = {};
+      await Promise.all(calIds.map(async function (id) { try { var m = {}; (await calLabels(id)).forEach(function (l) { m[l.id] = String(l.backgroundColor || '').toLowerCase(); }); maps[id] = m; } catch (e) { maps[id] = {}; } }));
+      events.forEach(function (ev) { if (ev.lab && maps[ev.cal] && maps[ev.cal][ev.lab]) ev.color = maps[ev.cal][ev.lab]; delete ev.lab; });
       return { v: V, events: events, cals: cs, colors: pal, rules: rules, sig: sig, now: Date.now() };
     }
 
     function body(req) {
-      var b = { summary: req.title, colorId: req.color || null };
+      var b = { summary: req.title, colorId: isHex(req.color) ? null : req.color || null };
       if (req.desc != null) b.description = req.desc;
       if (req.allDay) { b.start = { date: req.sd, dateTime: null, timeZone: null }; b.end = { date: req.ed, dateTime: null, timeZone: null }; }
       else { b.start = { dateTime: iso(req.start), date: null, timeZone: req.tz || null }; b.end = { dateTime: iso(req.end), date: null, timeZone: req.tz || null }; }
@@ -114,10 +179,12 @@
       var r = await api('GET', evPath(cal), { privateExtendedProperty: 'scaffoldId=' + sid, maxResults: 5, singleEvents: false });
       return r.items && r.items.length ? r.items[0] : null;
     }
-    function done(r) { return { gid: r.id, upd: Date.parse(r.updated) }; }
+    var warn = '';
+    function done(r) { var o = { gid: r.id, upd: Date.parse(r.updated) }; if (warn) o.warn = warn; return o; }
 
     // req: cal, oldCal, gid, sid, title, desc, color, allDay, sd, ed, start, end, tz, rrule ('' = none), keepRule, scope ('one'|'following'|'all'), series, ostart
     async function upsert(req) {
+      warn = '';
       var cal = calOf(req), b = body(req), gid = gidOf(req.gid);
       // req.chg = the fields this edit really changed (user, 2026-12-06): only those go to the other events of a series. Without
       // it (older records) every field goes, as before.
@@ -133,8 +200,17 @@
         if (Object.keys(p).length) { body.extendedProperties = body.extendedProperties || {}; body.extendedProperties.private = Object.assign(body.extendedProperties.private || {}, p); }
         return body;
       };
+      // The color: a '#rrggbb' goes on as a label of the calendar; a standard color (or none) clears an old label.
+      var hex = '';
+      if (ch('color')) {
+        if (isHex(req.color)) {
+          hex = req.color;
+          try { if (!labelsOn()) throw new Error('labels off'); b.eventLabelId = await labelFor(cal, hex); }
+          catch (e) { lastLabelErr = warn = 'custom color not kept on Google (' + String(e).slice(0, 160) + '): the nearest standard color was used'; b.colorId = await nearestStandard(hex); }
+        } else if (req.clr && labelsOn()) b.eventLabelId = '';   // the editor switched a custom color to a standard one
+      }
       if (req.series && req.scope && req.scope !== 'one') {
-        var series = gidOf(req.series), oldCal = ch('cal') ? (req.oldCal || cal) : cal, m = await api('GET', evPath(oldCal, series));
+        var series = gidOf(req.series), oldCal = ch('cal') ? (req.oldCal || cal) : cal, m = await getEv(evPath(oldCal, series));
         var osMs = req.allDay ? Date.parse(req.ostart + 'T00:00:00') : +req.ostart;
         var mStart = m.start.date ? Date.parse(m.start.date + 'T00:00:00') : Date.parse(m.start.dateTime);
         var first = Math.abs(osMs - mStart) < 60000;
@@ -155,7 +231,7 @@
           if (!ch('color')) delete b.colorId;
           if (!ch('desc')) delete b.description;
           if (oldCal !== cal) await api('POST', evPath(oldCal, series) + '/move', { destination: cal });
-          return done(await api('PATCH', evPath(cal, series), null, withSettings(b)));
+          return done(await put('PATCH', evPath(cal, series), withSettings(b), hex));
         }
         // "This and following": end the old series before this occurrence, start a new one here.
         var rule = req.keepRule || !req.rrule ? ruleLine(m.recurrence) : req.rrule;
@@ -166,7 +242,7 @@
         }
         // The new series starts from the series' own values for everything this edit didn't change.
         if (!ch('title')) b.summary = m.summary;
-        if (!ch('color')) b.colorId = m.colorId || null;
+        if (!ch('color')) { b.colorId = m.colorId || null; if (m.eventLabelId) b.eventLabelId = m.eventLabelId; }
         if (!ch('desc')) { if (m.description != null) b.description = m.description; else delete b.description; }
         if (!ch('time')) {
           if (m.start.date) {   // all-day series: the same length of days, starting on that occurrence's day
@@ -185,17 +261,17 @@
         ['scaffoldLink', 'scaffoldMode', 'scaffoldRem'].forEach(function (k) { if (mp[k]) keep[k] = mp[k]; });
         if (req.sid) keep.scaffoldId = req.sid;
         if (Object.keys(keep).length) b.extendedProperties = { private: keep };
-        return done(await api('POST', evPath(cal), null, withSettings(b, true)));
+        return done(await put('POST', evPath(cal), withSettings(b, true), hex));
       }
       if (!gid && req.sid) { var f = await findBySid(cal, req.sid); if (f) gid = f.id; }
       if (!gid) {
         b.extendedProperties = { private: { scaffoldId: req.sid || '' } };
         if (req.rrule) b.recurrence = [req.rrule];
-        return done(await api('POST', evPath(cal), null, withSettings(b, true)));
+        return done(await put('POST', evPath(cal), withSettings(b, true), hex));
       }
       if (req.oldCal && req.oldCal !== cal && !req.series) await api('POST', evPath(req.oldCal, gid) + '/move', { destination: cal });
       if (req.rrule && !req.series) b.recurrence = [req.rrule];
-      return done(await api('PATCH', evPath(cal, gid), null, withSettings(b)));
+      return done(await put('PATCH', evPath(cal, gid), withSettings(b), hex));
     }
 
     // req: cal, gid, scope, series, ostart, allDay
