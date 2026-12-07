@@ -1835,15 +1835,34 @@
   // Tabs for the habit and task editors: every field stays in the one form (so saving reads them all); a tab only shows its own part.
   function etabs(list) { return '<div class="seg etabs">' + list.map(function (x, i) { return '<button type="button" class="seg-b' + (i ? '' : ' on') + '" data-etab="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
   function epane(id, html, on) { return '<div class="etab" data-etab-pane="' + id + '"' + (on ? '' : ' style="display:none"') + '>' + html + '</div>'; }
-  function wireTabs(f, onTab) {
+  // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
+  function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
+    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]')); }, nb = null;
+    var cur = function () { var t = tabs(), i = 0; t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
+    function sync() { if (nb) nb.style.display = cur() >= tabs().length - 1 ? 'none' : ''; }
     function show(id) {
       f.querySelectorAll('[data-etab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-etab') === id); });
       f.querySelectorAll('[data-etab-pane]').forEach(function (p) { p.style.display = p.getAttribute('data-etab-pane') === id ? '' : 'none'; });
       var a = f.querySelector('.modal-actions'); if (a) a.style.display = id === 'track' ? 'none' : '';
-      if (onTab) onTab(id);
+      sync(); if (onTab) onTab(id);
     }
-    f.addEventListener('click', function (e) { var b = e.target.closest('[data-etab]'); if (b) show(b.getAttribute('data-etab')); });
+    function next() {
+      var t = tabs(), i = cur(); if (i >= t.length - 1) return false;
+      show(t[i + 1].getAttribute('data-etab'));
+      if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] select'); if (el) el.focus(); }
+      return true;
+    }
+    if (opts && opts.next) {
+      var act = f.querySelector('.modal-actions'), save = act && act.querySelector('button.primary');
+      if (save) { nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn'; nb.setAttribute('data-etab-next', ''); nb.textContent = 'Next ›'; act.insertBefore(nb, save); sync(); }
+      f.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+        var t = e.target; if (!t || t.tagName !== 'INPUT' || t.type === 'submit' || t.type === 'button') return;
+        if (next()) e.preventDefault();
+      });
+    }
+    f.addEventListener('click', function (e) { var b = e.target.closest('[data-etab]'); if (b) show(b.getAttribute('data-etab')); if (e.target.closest('[data-etab-next]')) next(); });
     f.addEventListener('invalid', function (e) { var p = e.target.closest && e.target.closest('[data-etab-pane]'); if (p) show(p.getAttribute('data-etab-pane')); }, true);   // a required field on another tab opens its tab
   }
   // "Deadline at": a fixed time, or the end of the event linked to the habit / task (the deadline then follows the event when it moves).
@@ -2737,7 +2756,7 @@
         epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
         epane('links', linkSel()) + epane('remind', evRem) + epane('focus', evMode);
     $modal.innerHTML = modalShell(isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, !isNew && !ro);
-    if (!ro) wireTabs(document.getElementById('editor'));
+    if (!ro) wireTabs(document.getElementById('editor'), null, { next: true });
     var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     // Like Google: moving the start moves the end with it (same length); the end can be on a later day.
     var whenOf = function (dk, tm) { return dk ? E.at(E.fromKey(dk), f.allDay.checked ? '00:00' : tm || '00:00') : null; };
