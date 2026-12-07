@@ -20,7 +20,7 @@ public final class Engine {
     static final String NAG_STOP = "23:30";
     static final int MAX_SNOOZES = 2;
     static final int SNOOZE_MIN = 10;
-    static final String[] MAPS = {"tasks", "todos", "projects", "events", "notes", "acks", "vault", "comps", "snoozes", "log", "cfg", "marks", "sess", "modes", "devs"};
+    static final String[] MAPS = {"tasks", "todos", "projects", "events", "notes", "acks", "vault", "comps", "snoozes", "log", "cfg", "marks", "sess", "modes", "devs", "offs"};
 
     static final class Item {
         String id, type, key, sKey, status, doneKind, deadlineDay;
@@ -161,7 +161,7 @@ public final class Engine {
         return false;
     }
     /** {key, first, deadline} or null. */
-    static String[] habitPeriod(JSONObject task, long t) {
+    static String[] schedPeriod(JSONObject task, long t) {
         if (task == null || task.optBoolean("del", false) || !task.optBoolean("active", true)) return null;
         String today = dateKey(t), rep = task.optString("repeat", "weekdays");
         if (today.compareTo(task.optString("from", "0000-00-00")) < 0) return null;
@@ -179,7 +179,78 @@ public final class Engine {
         if (!weekdayOk(task, t)) return null;
         return new String[]{today, today, today};
     }
-    static boolean scheduledOn(JSONObject task, long t) { return habitPeriod(task, t) != null; }
+    /** Set by Store: this device's copy of Google Calendar (never synced), for "at the end of the event" deadlines. */
+    static volatile JSONObject gevHint;
+    static final class HDay { String[] p; boolean def, on; String v = ""; }
+    /** One day of a habit: its period, whether it counts by default (scheduled; with a deadline at the end of the event, also an event linked that day), a by-hand switch (state.offs) and whether it counts now. Mirror of engine.js. */
+    static HDay habitDay(JSONObject state, JSONObject task, long t) {
+        HDay d = new HDay();
+        if (task == null) return d;
+        String[] p = schedPeriod(task, t); String day = dateKey(t), rep = task.optString("repeat", "weekdays"), id = task.optString("id", "");
+        d.def = p != null;
+        if (p != null && state != null && !id.isEmpty() && "event".equals(task.optString("dueMode", "")) && rep.equals("weekdays") && task.optBoolean("dueOn", true) && eventEnd(state, gevHint, "habit", id, day) == 0) d.def = false;
+        boolean live = !task.optBoolean("del", false) && task.optBoolean("active", true);
+        JSONObject o = state != null && !id.isEmpty() && live ? map(state, "offs").optJSONObject(compKey(id, p != null ? p[0] : day)) : null;
+        d.v = o == null ? "" : o.optString("v", "");
+        if (p == null && d.v.equals("on") && rep.equals("weekdays") && live && day.compareTo(task.optString("from", "0000-00-00")) >= 0) p = new String[]{day, day, day};
+        d.p = p; d.on = p == null ? false : d.v.equals("on") ? true : d.v.equals("off") ? false : d.def;
+        return d;
+    }
+    static String[] habitPeriod(JSONObject state, JSONObject task, long t) { HDay d = habitDay(state, task, t); return d.on ? d.p : null; }
+    static boolean scheduledOn(JSONObject task, long t) { return schedPeriod(task, t) != null; }
+
+    // ---------- "At the end of the event": the deadline is when the event linked to the habit / task ends (mirror of engine.js eventEnd) ----------
+    private static JSONObject linkOfRec(Map<String, JSONObject> ix, JSONObject e, String id) {
+        JSONObject L = ix.get("i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt")));
+        if (L == null && !e.optString("gid").isEmpty()) L = ix.get("g:" + e.optString("gid"));
+        if (L == null && !e.optString("series").isEmpty()) L = ix.get("g:" + e.optString("series"));
+        JSONObject lk = L == null ? null : L.optJSONObject("link");
+        if (lk != null && !lk.optString("k", "").isEmpty()) return lk;
+        if (lk != null) return null;   // unlinked on purpose
+        JSONObject g = e.optJSONObject("glink");
+        return g != null && !g.optString("k", "").isEmpty() ? g : null;
+    }
+    /** When the last block linked to this habit / task that starts on `day` ends (0 = none). */
+    static long eventEnd(JSONObject state, JSONObject gev, String kind, String id, String day) {
+        long best = 0;
+        Map<String, JSONObject> ix = modeIndex(state);
+        JSONObject sess = map(state, "sess"), todo = "todo".equals(kind) ? map(state, "todos").optJSONObject(id) : null;
+        String pid = todo == null ? "" : todo.optString("project", "");
+        java.util.Set<String> mine = new java.util.HashSet<>();
+        JSONObject local = map(state, "events");
+        Iterator<String> k = local.keys();
+        while (k.hasNext()) {
+            String eid = k.next(); JSONObject e = local.optJSONObject(eid);
+            if (e == null || (e.has("synced") && e.optLong("synced", 0) >= e.optLong("ts", 0))) continue;
+            mine.add("i:" + eid); if (!e.optString("gid").isEmpty()) mine.add("g:" + e.optString("gid"));
+            if (e.optBoolean("del", false)) continue;
+            best = Math.max(best, blockEnd(ix, sess, kind, id, pid, day, e, eid));
+        }
+        if (gev != null) {
+            k = gev.keys();
+            while (k.hasNext()) {
+                String eid = k.next(); JSONObject g = gev.optJSONObject(eid);
+                if (eid.startsWith("_") || g == null || mine.contains("i:" + eid) || (!g.optString("gid").isEmpty() && mine.contains("g:" + g.optString("gid")))) continue;
+                best = Math.max(best, blockEnd(ix, sess, kind, id, pid, day, g, eid));
+            }
+        }
+        return best;
+    }
+    private static long blockEnd(Map<String, JSONObject> ix, JSONObject sess, String kind, String id, String pid, String day, JSONObject e, String eid) {
+        JSONObject lk = linkOfRec(ix, e, eid); if (lk == null) return 0;
+        boolean mineLink = kind.equals(lk.optString("k")) && id.equals(lk.optString("id"));
+        if (!mineLink) {
+            if (!(kind.equals("todo") && lk.optString("k").equals("project") && lk.optString("id").equals(pid))) return 0;
+            JSONObject s = sess.optJSONObject(lk.optString("o", "") + "@" + dateKey(e.optLong("ostart", e.optLong("start", 0))));
+            JSONArray ts = s == null ? null : s.optJSONArray("tasks"); boolean has = false;
+            for (int i = 0; ts != null && i < ts.length(); i++) if (id.equals(ts.optString(i))) has = true;
+            if (!has) return 0;
+        }
+        long st = e.optLong("start", 0), len = (e.has("end") ? e.optLong("end", st) : st) - st, best = 0;
+        List<Long> starts = !e.optString("rrule").isEmpty() && e.optString("series").isEmpty() ? expandRule(e, 400) : java.util.Collections.singletonList(st);
+        for (long t : starts) if (dateKey(t).equals(day)) best = Math.max(best, t + len);
+        return best;
+    }
 
     // ---------- how hard Scaffold pushes (see engine.js) ----------
     static String pushOf(JSONObject task, String kind) {
@@ -200,12 +271,14 @@ public final class Engine {
     }
 
     static final class Timing { long start, due, rEnd, stop; boolean hasDue, dueToday, lock, future; String push; }
-    static Timing timing(JSONObject task, String kind, String deadline, long now) {
+    static Timing timing(JSONObject state, JSONObject task, String kind, String deadline, long now) {
         Timing w = new Timing();
         w.push = pushOf(task, kind);
         String from = orStr(task, "rfrom", "start", "09:00"), to = orStr(task, "rto", "due", "21:00"), day = dateKey(now);
         long end = midnightAfter(now) - MIN;
-        long due = deadline != null && hasDue(task, kind) ? at(fromKey(deadline), task.optString("due", "").isEmpty() ? "23:59" : task.optString("due")) : 0;
+        boolean ev = "event".equals(task.optString("dueMode", ""));
+        long evDue = ev && deadline != null && !task.optString("id", "").isEmpty() && hasDue(task, kind) ? eventEnd(state, gevHint, kind, task.optString("id"), deadline) : 0;   // no linked event that day: a task falls back to the end of the day
+        long due = deadline != null && hasDue(task, kind) ? (evDue != 0 ? evDue : at(fromKey(deadline), ev || task.optString("due", "").isEmpty() ? "23:59" : task.optString("due"))) : 0;
         w.hasDue = due != 0; w.dueToday = w.hasDue && deadline.equals(day);
         w.start = "off".equals(w.push) ? at(now, "00:00") : at(now, from);
         w.rEnd = to.compareTo(from) <= 0 ? end : Math.min(end, at(now, to));
@@ -289,7 +362,7 @@ public final class Engine {
         while (keys.hasNext()) {
             String id = keys.next();
             JSONObject task = tasks.optJSONObject(id);
-            String[] p = habitPeriod(task, now);
+            String[] p = habitPeriod(state, task, now);
             if (p != null) push(r, state, now, id, task, "habit", compKey(id, p[0]), p[2]);
         }
         keys = todos.keys();
@@ -329,7 +402,7 @@ public final class Engine {
 
     private static void push(Result r, JSONObject state, long now, String id, JSONObject task, String type, String key, String deadline) {
         JSONObject comps = map(state, "comps"), snoozes = map(state, "snoozes");
-        Timing w = timing(task, type, deadline, now);
+        Timing w = timing(state, task, type, deadline, now);
         Item it = new Item();
         it.id = id; it.type = type; it.task = task; it.key = key; it.sKey = compKey(id, r.day);
         it.start = w.start; it.due = w.due; it.stop = w.stop; it.rEnd = w.rEnd; it.hasDue = w.hasDue; it.dueToday = w.dueToday; it.future = w.future; it.push = w.push;
@@ -794,7 +867,7 @@ public final class Engine {
     static String itemKey(JSONObject state, String id, long now) {
         JSONObject todo = map(state, "todos").optJSONObject(id), habit = map(state, "tasks").optJSONObject(id);
         if (todo != null) { String[] p = isNone(todo.optString("repeat", "none")) ? null : periodOf(todo, now); return compKey(id, p != null ? p[0] : "once"); }
-        String[] hp = habitPeriod(habit, now);
+        String[] hp = schedPeriod(habit, now);
         return compKey(id, hp != null ? hp[0] : dateKey(now));
     }
 

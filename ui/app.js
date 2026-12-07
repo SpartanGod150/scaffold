@@ -50,7 +50,7 @@
   function clock(ms) { ms = Math.max(0, ms); var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + E.pad(s % 60); }
   function now() { return Date.now(); }
   function by() { return S.local.deviceId; }
-  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); }
+  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); }
 
   // An event's link (to a habit / task / project), restriction mode and reminders live in Scaffold's own records: Google knows
   // none of them. A drag, resize or group move builds its record from the Google copy, which has none, so the new record
@@ -215,7 +215,8 @@
       if (S.mode === 'evremind' && S.modeTask) apply(E.opAck('evpop:' + S.modeTask, by(), now()));
       B.closeWindow();
     },
-    nav: function (v) { if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
+    setSec: function (id) { S.setSec = id || ''; render(); window.scrollTo(0, 0); },
+    nav: function (v) { if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
     editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },
     template: function (i) { openHabitEditor(Object.assign({}, TEMPLATES[i])); },
     toggleHabit: function (id) { var h = S.state.tasks[id]; if (!h) return; var c = JSON.parse(JSON.stringify(h)); c.active = h.active === false; apply(E.opPut('tasks', c, by(), now())); toast(c.active ? '▶️ Habit on' : '⏸ Habit paused'); },
@@ -330,10 +331,17 @@
     guardAct: function (what, id) { B.guard(what, id); },
     histToggle: function (id, key) {
       var x = E.habitHistory(S.state, id, now()).filter(function (i) { return i.key === key; })[0]; if (!x) return;
+      if (x.s === 'off') return toast('Off day. Hold it to turn it on.');
       var was = x.s === 'full' || x.s === 'tiny';
       var put = function (v) { var p = E.opSetDone(id, key, v, by(), now(), S.state); apply(p); E.merge(S.state, p); paintTrack(id); };
       put(!was);
       toastUndo(was ? 'Marked as not done' : '✅ Marked as done', function () { put(was); });
+    },
+    // Hold a day in the habit tracking: it stops counting (an "off day"), or counts again.
+    histHold: function (id, key) {
+      var h = E.habitHistory(S.state, id, now()).filter(function (i) { return i.key === key; })[0], wasOff = h ? h.off : true;
+      var put = function () { var p = E.opToggleOff(S.state, id, key, by(), now()); if (p) { apply(p); paintTrack(id); } };
+      put(); toastUndo(wasOff ? '📅 Turned on' : '💤 Off day: it won’t count', put);
     },
     perm: function (n) { B.openPermission(n); },
     test: function (k) {
@@ -596,6 +604,29 @@
     var hi = S.calHi, r = hi && linkRec(hi); if (!r) return '';
     return '<div class="hi-bar" style="--c:' + taskColor(r) + '"><span>Time blocks of <b>' + esc((r.emoji ? r.emoji + ' ' : '') + (r.title || r.name)) + '</b></span><span class="sp"></span>' +
       '<button class="btn sm" data-a="addPeriod">＋ Add period</button><button class="btn ghost sm" data-a="hiOff">✕</button></div>';
+  }
+  // "Deadline: at the end of the event" needs an event linked to the habit / task. Picking it without one saves the item (with a fixed
+  // deadline for now) and opens "new event" for it, as the square next to it does; once that event is saved, the deadline switches to the event's end.
+  function needEvent(f, t, k) {
+    if (t.id && E.blocksFor(S.state, k, t.id, 0, 1e15).length) return false;
+    if (!f.reportValidity()) { f.dueMode.value = 'time'; return true; }
+    f.dueMode.value = 'time'; t.id = t.id || E.uid();
+    S.evDl = { k: k, id: t.id, at: now() };
+    f.requestSubmit();
+    toast('Pick the time for it: its deadline will follow the event');
+    newPeriod(k, t.id);
+    return true;
+  }
+  function evDeadlineHook(patch) {
+    var d = S.evDl; if (!d || now() - d.at > 3600000) { S.evDl = null; return; }
+    var hit = Object.keys(patch.events).some(function (id) { var c = patch.events[id]; return c && !c.del && c.link && c.link.k === d.k && c.link.id === d.id; });
+    if (!hit) return;
+    S.evDl = null;
+    setTimeout(function () {
+      var m = d.k === 'habit' ? 'tasks' : 'todos', r = (S.state[m] || {})[d.id]; if (!r || r.del) return;
+      var c = JSON.parse(JSON.stringify(r)); c.dueMode = 'event'; c.due = ''; if (d.k === 'habit') c.dueOn = true;
+      apply(E.opPut(m, c, by(), now())); toast('⏰ Deadline: the end of the event');
+    }, 0);
   }
   function newPeriod(k, id) {
     var r = linkRec({ k: k, id: id }); if (!r) return;
@@ -970,11 +1001,11 @@
       var d = new Date(t);
       heads += '<div class="cv-dh' + (k === today ? ' today' : '') + '" data-a="calPick" data-id="' + k + '"><small>' + DAYNAMES[d.getDay()] + '</small><b>' + d.getDate() + '</b></div>';
       var blocks = layoutDay(items).map(function (it) {
-        var a = it.a, r = a.rec, top = (it.s - d0) / 3600000 * HOUR_PX, h = Math.max(16, (it.e - it.s) / 3600000 * HOUR_PX - 2);
+        var a = it.a, r = a.rec, top = (it.s - d0) / 3600000 * HOUR_PX, h = Math.max(6, (it.e - it.s) / 3600000 * HOUR_PX - 2);   // true to the time: a 15-minute block is half a 30-minute one (the text shrinks, the box doesn't grow)
         var cls = 'cv-ev ' + (a.kind === 'habit' ? 'hb' + (a.done ? ' dn' : '') : 'ev') + (it.drag ? ' drag' : '') + (h < 34 ? ' short' : '') + (h < 20 ? ' tiny' : '') + (it.link ? ' lk' : '') + (it.sdone ? ' sdn' : '') + (it.hi ? ' hi' : '') + (it.col > 0 ? ' ov' : '') + (a.kind === 'event' && S.calSel && S.calSel[a.id] ? ' picked' : '');
         var lr = it.link ? linkRec(it.link) : null;
         var act = a.kind === 'habit' ? 'editHabit' : 'editEvent';
-        return '<div class="' + cls + '" data-a="' + act + '" data-id="' + a.id + '" data-ev="' + a.id + '" data-s="' + it.rs + '" data-e="' + it.re + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.left * 100) + '% + 1px);width:calc(' + ((it.right - it.left) * 100) + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + it.color + ';--ink:' + inkOn(it.color) + (h < 20 ? ';--fs:' + Math.max(7, Math.floor((h - 4) / 1.05)) + 'px' : '') + '">' +
+        return '<div class="' + cls + '" data-a="' + act + '" data-id="' + a.id + '" data-ev="' + a.id + '" data-s="' + it.rs + '" data-e="' + it.re + '" style="top:' + top + 'px;height:' + h + 'px;left:calc(' + (it.left * 100) + '% + 1px);width:calc(' + ((it.right - it.left) * 100) + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + it.color + ';--ink:' + inkOn(it.color) + (h < 20 ? ';--fs:' + Math.max(5, Math.floor((h - 1) / 1.05)) + 'px' : '') + '">' +
           '<b>' + ((a.kind === 'habit' && a.done) || it.sdone ? '✓ ' : '') + esc((lr && lr.emoji ? lr.emoji + ' ' : '') + r.title) + '</b><small>' + hm(it.rs) + '–' + hm(it.re) + '</small>' + (it.drag && it.rsz ? '<i class="rs"></i>' : '') + '</div>';
       }).join('');
       var nowLine = k === today ? '<i class="cv-now" style="top:' + ((now() - d0) / 3600000 * HOUR_PX) + 'px"></i>' : '';
@@ -1310,7 +1341,7 @@
         });
       } else {
         d.dm = Math.max(dm, 15 - Math.round((d.e - d.s) / E.MIN));
-        d.el.style.height = Math.max(16, d.h + d.dm / 60 * HOUR_PX) + 'px';
+        d.el.style.height = Math.max(6, d.h + d.dm / 60 * HOUR_PX) + 'px';
       }
       var lab = d.el.querySelector('small'), ns = d.mode === 'move' ? d.s + d.dm * E.MIN : d.s, ne = d.e + d.dm * E.MIN;
       if (lab) lab.textContent = hm(ns) + '–' + hm(ne);
@@ -1375,7 +1406,7 @@
   }
   function tickBox(id, done) {
     var hb = (S.state.tasks || {})[id];
-    if (hb && !E.habitPeriod(hb, now())) return '<span class="tickbox off" title="Nothing due today"></span>';   // a habit's off day (or paused): nothing to tick
+    if (hb && !E.habitPeriod(hb, now(), S.state)) return '<span class="tickbox off" title="Nothing due today"></span>';   // a habit's off day (or paused): nothing to tick
     if (done == null) { var c = (S.state.comps || {})[E.itemKey(S.state, id, now())]; done = !!(c && !c.undone); }
     return '<button class="tickbox' + (done ? ' on' : '') + '" data-a="tickDone" data-id="' + esc(id) + '" title="' + (done ? 'Completed: tap to undo' : 'Task Completed') + '" aria-label="Task Completed">' + (done ? '✓' : '') + '</button>';
   }
@@ -1628,7 +1659,10 @@
     '<b>Pop-ups:</b> “Later” and “Got it” close them on every device. On phones, a pop-up left alone closes after a minute (its notification stays).',
     '<b>Lock screen:</b> allowed apps open from a home-screen-style picker.',
     '<b>Habits:</b> the % now comes from each habit’s last 10 times.',
-    '<b>Settings</b> are grouped: Setup, This device and Updates.'] };
+    '<b>Settings</b> are sections: tap Setup, This device or Updates to open it.',
+    '<b>Habit and task editors</b> have tabs (Basics, When, Reminders, Focus).',
+    '<b>Deadline “at the end of the event”:</b> the deadline follows the event linked to a habit or task, even when you move it.',
+    '<b>Off days:</b> hold a day in a habit’s Tracking tab to turn it off (it stops counting) or back on.'] };
   function whatsNewPanel() {
     return '<section class="panel"><h3>✨ What’s new in ' + WHATS_NEW.v + '</h3><ul class="whats-new">' + WHATS_NEW.items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></section>';
   }
@@ -1648,9 +1682,15 @@
     }).join('') + (!isDev() ? '' : '<div class="perm"><span class="perm-ic">' + (L.perms.grayscale ? '✅' : '➖') + '</span><span class="perm-txt"><b>Grey screen while locked (optional)</b><small>' + (L.perms.grayscale ? 'On: the screen turns grey during locks.' : 'Needs a one-time computer command; see the setup guide.') + '</small></span></div>') +
       '<button class="btn ghost sm" data-a="perm" data-id="appInfo">Open app info</button></section>';
   }
-  function setGroup(title, body) { return body ? '<h3 class="set-group">' + title + '</h3><div class="panels">' + body + '</div>' : ''; }
+  function setupSum(L) {
+    var g = E.google(S.state), bits = [L.syncCode ? (/connected/.test(L.sync && L.sync.status || '') ? 'Devices connected' : 'Devices: ' + ((L.sync && L.sync.status) || '…')) : 'Devices not connected'];
+    bits.push(g ? 'Google ' + (g.email || 'connected') : 'Google off'); bits.push(strict() ? 'Presence on' : 'Presence off');
+    return bits.join(' · ');
+  }
+  // Settings: a list of sections; tapping one opens it as its own page (‹ Settings goes back). S.setSec = the open one.
   function settingsView() {
-    var L = S.local, h = '<div class="sec-head"><h2>Settings</h2></div>';
+    var L = S.local, h = '', secs = [];
+    function setGroup(id, icon, title, sum, body) { if (body) secs.push({ id: id, icon: icon, title: title, sum: sum, body: body }); return ''; }
     // ---- Setup: this device's name, sync between devices, Google Calendar
     var setup = '<section class="panel"><h3>🔗 Sync between devices</h3>';
     if (L.syncCode) {
@@ -1669,7 +1709,7 @@
     setup += '<section class="panel"><h3>🔒 Presence features</h3><p>Let Scaffold lock your devices until a task is done, and block apps and websites during events. When off, Scaffold only reminds you.</p>' +
       '<label class="check"><button type="button" class="switch' + (stOn ? ' on' : '') + '" data-a="toggleStrict"' + (stOn && running ? ' disabled' : '') + '><i></i></button> ' + (stOn ? 'On' : 'Off') + '</label>' +
       (stOn && running ? '<p class="muted">Can’t be turned off while a lock or mode is running. ⛔ Stop all still works.</p>' : '') + '</section>';
-    h += setGroup('Setup', setup);
+    setGroup('setup', '🔗', 'Setup', setupSum(L), setup);
     // ---- This device: start with the computer, permissions
     var dev = '';
     if (L.perms) dev += permsPanel(L);
@@ -1678,14 +1718,14 @@
       dev += '<section class="panel"><h3>💻 This computer</h3><label class="check"><input type="checkbox" data-change="autostart"' + (L.autostart ? ' checked' : '') + '> Start Scaffold when the computer starts</label>' +
         '<p class="muted">What gets blocked is set in 🛡️ Modes. Emergency stop shortcut: <b>Ctrl+Alt+Shift+K</b> (⌘ on Mac).</p></section>';
     }
-    h += setGroup('This device', dev);
+    setGroup('device', PLATFORM === 'desktop' ? '💻' : '📱', 'This device', PLATFORM === 'desktop' ? (L.autostart ? 'Starts with the computer' : 'Permissions and startup') : 'Permissions', dev);
     // ---- Updates: the update button + what the latest main version brought
     var U = L.update || {};
     var up = '<section class="panel"><h3>⬆️ Updates</h3><p>Version <b>' + esc(L.version || '?') + '</b>. ' + (PLATFORM === 'android' ? 'New versions download by themselves; Android may ask you to tap Install.' : 'New versions install by themselves, never during a lock.') + '</p>' +
       (U.status ? '<p class="muted">Last check: ' + esc(U.status) + (U.checked ? ' (' + new Date(U.checked).toLocaleString() + ')' : '') + '</p>' : '') +
       '<div class="row-btns" id="updBox">' + updBtn() + '</div></section>';
     up += whatsNewPanel();
-    h += setGroup('Updates', up);
+    setGroup('updates', '⬆️', 'Updates', 'Version ' + (L.version || '?') + (U.status ? ' · ' + U.status : ''), up);
     // ---- Developer (the dev's devices only): Firebase address, Obsidian, Apps Script
     if (isDev()) {
       var dv = '';
@@ -1714,8 +1754,11 @@
           '<div class="join"><input id="cal-url" placeholder="https://script.google.com/macros/s/…/exec"><button class="btn" data-a="saveCal">Connect</button></div>' +
           '<p class="muted">Do this on one computer only. The script only works with the secret key built into it.</p>') + '</section>';
       }
-      h += setGroup('Developer', dv);
+      setGroup('dev', '🛠️', 'Developer', 'Instant sync, Obsidian, Apps Script', dv);
     }
+    var open = secs.filter(function (x) { return x.id === S.setSec; })[0];
+    if (open) h = '<div class="sec-head"><button class="btn ghost sm" data-a="setSec" data-id="">‹ Settings</button><h2>' + open.icon + ' ' + open.title + '</h2></div><div class="panels">' + open.body + '</div>';
+    else h = '<div class="sec-head"><h2>Settings</h2></div><div class="set-list">' + secs.map(function (x) { return '<button type="button" class="set-row" data-a="setSec" data-id="' + x.id + '"><span class="set-ic">' + x.icon + '</span><span class="set-tx"><b>' + x.title + '</b><small>' + esc(x.sum || '') + '</small></span><span class="set-go">›</span></button>'; }).join('') + '</div>';
     h += '<p class="muted center">Scaffold ' + esc(L.version || '') + ' · ' + esc(PLATFORM) + ' · ' + esc(L.deviceId) + '</p>';
     return h;
   }
@@ -1753,7 +1796,11 @@
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select></label>' +
       '<div class="field f-remind">Every<div class="pair">' + unitPick('remindN', 'remindU', every) + '</div></div></div>' +
       '<div class="field">Reminder window' + (kind === 'todo' ? ' <small>(every day until it is done)</small>' : '') + '<div class="pair"><input type="time" name="rfrom" value="' + esc(rw.from) + '"><span>to</span><input type="time" name="rto" value="' + esc(rw.to) + '"></div></div></div>' +
-      '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
+      '';
+  }
+  // 🔒 Lock at deadline (only while Presence features are on)
+  function lockField(t) {
+    return '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
       '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>';
   }
   // Number + minutes / hours / days (stored in minutes). Unnamed fields when nm is '' (read through the DOM).
@@ -1768,6 +1815,37 @@
       '<label class="f-minutes"><input type="number" name="minutes" min="1" max="240" value="' + esc(t.minutes || 20) + '"> minutes <small>(done when it finishes)</small></label></div>';
   }
   function listApps() { if (PLATFORM !== 'android') return []; try { return JSON.parse(B.listApps()); } catch (e) { return []; } }
+  // Hold (0.5 s) a day / square of the habit tracking: A.histHold. The click that follows a hold is dropped.
+  function wireHold(root) {
+    var tm = null, fired = false, x0 = 0, y0 = 0;
+    root.addEventListener('pointerdown', function (e) {
+      var c = e.target.closest('[data-hold]'); if (!c) return;
+      fired = false; x0 = e.clientX; y0 = e.clientY; clearTimeout(tm);
+      tm = setTimeout(function () { fired = Date.now(); A.histHold(c.getAttribute('data-id'), c.getAttribute('data-hold')); }, 500);
+    });
+    root.addEventListener('pointermove', function (e) { if (tm && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) { clearTimeout(tm); tm = null; } });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { root.addEventListener(n, function () { clearTimeout(tm); tm = null; }); });
+    root.addEventListener('click', function (e) { if (fired && Date.now() - fired < 1500 && e.target.closest('[data-hold], .hx-grid')) { e.stopPropagation(); e.preventDefault(); } fired = false; }, true);   // the square is repainted by the hold, so its click may land on the grid
+    root.addEventListener('contextmenu', function (e) { if (e.target.closest('[data-hold]')) e.preventDefault(); });
+  }
+  // Tabs for the habit and task editors: every field stays in the one form (so saving reads them all); a tab only shows its own part.
+  function etabs(list) { return '<div class="seg etabs">' + list.map(function (x, i) { return '<button type="button" class="seg-b' + (i ? '' : ' on') + '" data-etab="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+  function epane(id, html, on) { return '<div class="etab" data-etab-pane="' + id + '"' + (on ? '' : ' style="display:none"') + '>' + html + '</div>'; }
+  function wireTabs(f, onTab) {
+    function show(id) {
+      f.querySelectorAll('[data-etab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-etab') === id); });
+      f.querySelectorAll('[data-etab-pane]').forEach(function (p) { p.style.display = p.getAttribute('data-etab-pane') === id ? '' : 'none'; });
+      var a = f.querySelector('.modal-actions'); if (a) a.style.display = id === 'track' ? 'none' : '';
+      if (onTab) onTab(id);
+    }
+    f.addEventListener('click', function (e) { var b = e.target.closest('[data-etab]'); if (b) show(b.getAttribute('data-etab')); });
+    f.addEventListener('invalid', function (e) { var p = e.target.closest && e.target.closest('[data-etab-pane]'); if (p) show(p.getAttribute('data-etab-pane')); }, true);   // a required field on another tab opens its tab
+  }
+  // "Deadline at": a fixed time, or the end of the event linked to the habit / task (the deadline then follows the event when it moves).
+  function dlModeField(t) {
+    return '<label class="field f-dlmode">Deadline at<select name="dueMode"><option value="time"' + sel('time', t.dueMode === 'event' ? 'event' : 'time') + '>A fixed time</option><option value="event"' + sel('event', t.dueMode === 'event' ? 'event' : 'time') + '>At the end of the event</option></select></label>' +
+      '<p class="muted f-dlevent">Uses the events linked to this item (link one from the event). If more than one is linked on a day, the last one counts.</p>';
+  }
   function modalShell(title, body, canDelete) {
     return '<div class="modal-bg"><form class="modal" id="editor"><div class="sec-head"><h2>' + title + '</h2><button type="button" class="x" data-close>✕</button></div>' + body +
       '<div class="modal-actions">' + (canDelete ? '<button type="button" class="btn danger sm" data-del>Delete</button>' : '') + '<span class="sp"></span><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div></form></div>';
@@ -1803,7 +1881,7 @@
   function pushVis(f) {
     var pv = f.querySelector('input[name="push"]:checked'), rem = f.querySelector('.f-rem'); if (!rem) return;
     rem.style.display = pv && pv.value !== 'off' ? '' : 'none';
-    var dl = f.dl || f.dueOn, has = !dl || (dl.checked && !!(f.due && f.due.value));   // "by the end of the day" can't lock
+    var dl = f.dl || f.dueOn, has = !dl || (dl.checked && (!!(f.due && f.due.value) || (f.dueMode && f.dueMode.value === 'event' && (!f.repeat || f.repeat.value === 'weekdays'))));   // "by the end of the day" can't lock
     if (f.lock) { f.lock.disabled = !has; f.querySelector('.f-lock').classList.toggle('off', !has); f.querySelector('.f-locknote').style.display = has ? 'none' : ''; f.querySelector('.f-lockmode').style.display = has && f.lock.checked ? '' : 'none'; }
   }
   function readDone(t, fd, apps) {
@@ -1814,7 +1892,7 @@
   }
 
   function habitWhen(t) {
-    var rep = t.repeat || 'weekdays', by = E.hasDue(t, 'habit') ? ' · by ' + (t.due && t.due !== '23:59' ? t.due : 'end of day') : '';
+    var rep = t.repeat || 'weekdays', by = E.hasDue(t, 'habit') ? ' · by ' + (t.dueMode === 'event' ? 'the end of the event' : t.due && t.due !== '23:59' ? t.due : 'end of day') : '';
     if (rep === 'week') return 'Every week' + (E.hasDue(t, 'habit') ? ' · by ' + WEEKDAYS[t.dueDay == null ? 5 : +t.dueDay] + ' ' + (t.due && t.due !== '23:59' ? t.due : '') : '');
     if (rep === 'month') return 'Every month' + (E.hasDue(t, 'habit') ? ' · by day ' + (t.dueDay || 'last') + ' ' + (t.due && t.due !== '23:59' ? t.due : '') : '');
     if (rep === 'every') return 'Every ' + (t.every || 2) + ' days' + by;
@@ -1832,43 +1910,45 @@
     var t = Object.assign({ title: '', emoji: '📖', color: COLORS[0], days: [], push: 'nag', remind: 30, kind: 'check', minutes: 20, allowApps: [], active: true }, task || {});
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
     $modal.innerHTML = modalShell(isNew ? 'New habit' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
-      (isNew ? '' : '<div class="seg htabs"><button type="button" class="seg-b on" data-htab="edit">Edit Habit</button><button type="button" class="seg-b" data-htab="track">Habit Tracking</button></div><div class="hab-track" style="display:none"></div><div class="hab-edit">') +
-      '<label class="field">What?<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + emojiField(t) + colorField(t) +
-      '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
-      '<div class="field f-days">Days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
-      '<div class="two"><label class="field f-dueday-w">By which day<select name="dueDayW">' + [6, 0, 1, 2, 3, 4, 5].map(function (i) { return '<option value="' + i + '"' + sel(i, t.dueDay == null ? 5 : t.dueDay) + '>' + WEEKDAYS[i] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field f-dueday-m">By which day of the month<input type="number" name="dueDayM" min="1" max="31" value="' + esc(r === 'month' ? t.dueDay || 28 : 28) + '"></label>' +
-      '<label class="field f-every">Every how many days<input type="number" name="every" min="2" max="365" value="' + esc(t.every || 2) + '"></label></div>' +
-      '<div class="field dl-row"><label class="check"><input type="checkbox" name="dueOn"' + (dueOn ? ' checked' : '') + '> ⏰ Deadline</label>' +
-      '<label class="f-dl">at <input type="time" name="due" value="' + esc(dueOn && t.due !== '23:59' ? t.due || '' : '') + '"> <small>(blank = end of the day)</small></label></div>' +
-      '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active (turn off to pause this habit)</label>' +
-      pushField(t, 'habit') + doneFields(t) + (isNew ? '' : '</div>'), !isNew);
+      etabs([['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']].concat(isNew ? [] : [['track', 'Tracking']])) +
+      epane('basics', '<label class="field">What?<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + emojiField(t) + colorField(t), true) +
+      epane('when',
+        '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
+        '<div class="field f-days">Days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
+        '<div class="two"><label class="field f-dueday-w">By which day<select name="dueDayW">' + [6, 0, 1, 2, 3, 4, 5].map(function (i) { return '<option value="' + i + '"' + sel(i, t.dueDay == null ? 5 : t.dueDay) + '>' + WEEKDAYS[i] + '</option>'; }).join('') + '</select></label>' +
+        '<label class="field f-dueday-m">By which day of the month<input type="number" name="dueDayM" min="1" max="31" value="' + esc(r === 'month' ? t.dueDay || 28 : 28) + '"></label>' +
+        '<label class="field f-every">Every how many days<input type="number" name="every" min="2" max="365" value="' + esc(t.every || 2) + '"></label></div>' +
+        '<div class="field dl-row"><label class="check"><input type="checkbox" name="dueOn"' + (dueOn ? ' checked' : '') + '> ⏰ Deadline</label></div>' +
+        '<div class="f-dl">' + dlModeField(t) + '<label class="field f-dltime">Time <input type="time" name="due" value="' + esc(dueOn && t.due !== '23:59' ? t.due || '' : '') + '"> <small>(blank = end of the day)</small></label></div>' +
+        '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active (turn off to pause this habit)</label>') +
+      epane('remind', pushField(t, 'habit')) +
+      epane('focus', lockField(t) + doneFields(t)) +
+      (isNew ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
     var drte = wireDesc();
-    if (!isNew) document.getElementById('editor').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-htab]'); if (!b) return;
-      var tr = b.getAttribute('data-htab') === 'track', f = document.getElementById('editor');
-      f.querySelectorAll('[data-htab]').forEach(function (x) { x.classList.toggle('on', x === b); });
-      f.querySelector('.hab-edit').style.display = tr ? 'none' : '';
-      f.querySelector('.hab-track').style.display = tr ? '' : 'none';
-      f.querySelector('.modal-actions').style.display = tr ? 'none' : '';
-      if (tr) paintTrack(t.id);
-    });
+    wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); });
+    if (!isNew) wireHold($modal);
     wire(t, function (fd) {
       t.title = fd.get('title').trim(); readDesc(t, drte); t.repeat = fd.get('repeat'); t.dueOn = !!fd.get('dueOn'); t.due = t.dueOn ? fd.get('due') || '' : '';
+      if (t.dueOn && t.repeat === 'weekdays' && fd.get('dueMode') === 'event') { t.dueMode = 'event'; t.due = ''; } else delete t.dueMode;
       if (t.repeat !== 'weekdays') t.days = [];
       if (t.repeat === 'week') t.dueDay = +fd.get('dueDayW');
       if (t.repeat === 'month') t.dueDay = Math.min(31, Math.max(1, +fd.get('dueDayM') || 28));
       if (t.repeat === 'every') { t.every = Math.max(2, +fd.get('every') || 2); if (!t.date) t.date = E.dateKey(now()); }
-      t.active = !!fd.get('active'); readDone(t, fd, apps); if (!t.dueOn || !t.due) t.lock = false;
+      t.active = !!fd.get('active'); readDone(t, fd, apps); if (!t.dueOn || (!t.due && t.dueMode !== 'event')) t.lock = false;
       apply(E.opPut('tasks', t, by(), now())); closeModal(); toast(isNew ? '✨ Habit added' : 'Saved');
     }, function () { confirmBox('Delete “' + t.title + '”?', 'Its history stays in the tracker until it ages out.', 'Delete', function () { apply(E.opDel('tasks', t, by(), now())); closeModal(); }); },
-    function (f) {
+    function (f, e) {
+      if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'habit')) return;
       var rep = f.repeat.value;
       f.querySelector('.f-days').style.display = rep === 'weekdays' ? '' : 'none';
       f.querySelector('.f-dueday-w').style.display = rep === 'week' ? '' : 'none';
       f.querySelector('.f-dueday-m').style.display = rep === 'month' ? '' : 'none';
       f.querySelector('.f-every').style.display = rep === 'every' ? '' : 'none';
       f.querySelector('.f-dl').style.display = f.dueOn.checked ? '' : 'none';
+      var ev = rep === 'weekdays' && f.dueMode.value === 'event';   // "end of the event" only for habits of set days (each day has its own event)
+      f.querySelector('.f-dlmode').style.display = rep === 'weekdays' ? '' : 'none';
+      f.querySelector('.f-dlevent').style.display = ev ? '' : 'none';
+      f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
     });
   }
 
@@ -1877,9 +1957,9 @@
   function habitTrackHtml(id) {
     var t = S.state.tasks[id]; if (!t) return '';
     var h = E.habitHistory(S.state, id, now()), byDay = {}, done = 0, counted = 0, today = E.dateKey(now());
-    h.forEach(function (x) { byDay[x.day] = x; if (x.s !== 'pending') { counted++; if (x.s !== 'miss') done++; } });
+    h.forEach(function (x) { byDay[x.day] = x; if (x.s !== 'pending' && x.s !== 'off') { counted++; if (x.s !== 'miss') done++; } });
     var from = t.from || (h.length ? h[h.length - 1].first : today), long = (t.repeat || 'weekdays') !== 'weekdays';
-    var names = { full: 'done', tiny: 'tiny win', miss: 'not done', pending: 'still open' };
+    var names = { full: 'done', tiny: 'tiny win', miss: 'not done', pending: 'still open', off: 'off day' };
     if (long) return instTrackHtml(id, t, h, from, done, counted, names, today);
     var m = new Date(E.fromKey(today)), stop = new Date(E.fromKey(from)), out = '';
     m = new Date(m.getFullYear(), m.getMonth(), 1, 12); stop = new Date(stop.getFullYear(), stop.getMonth(), 1, 12);
@@ -1888,14 +1968,14 @@
       for (var i = 0; i < m.getDay(); i++) cells += '<i></i>';
       for (var d = 1; d <= daysIn; d++) {
         var k = E.dateKey(new Date(m.getFullYear(), m.getMonth(), d, 12).getTime()), x = byDay[k], td = k === today ? ' today' : '';
-        if (x) cells += '<button type="button" class="hx hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" title="' + esc((long ? 'Period ' + x.first + ' → ' + x.deadline : k) + ': ' + names[x.s] + ' (tap to change)') + '">' + d + '</button>';
-        else cells += '<i class="hx hx-' + (k > today ? 'future' : k < from ? 'before' : 'off') + td + '">' + d + '</i>';
+        if (x) cells += '<button type="button" class="hx hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" title="' + esc((long ? 'Period ' + x.first + ' → ' + x.deadline : k) + ': ' + names[x.s] + (x.s === 'off' ? ' (hold to turn it on)' : ' (tap to change, hold to turn it off)')) + '">' + d + '</button>';
+        else cells += '<i class="hx hx-' + (k > today ? 'future' : k < from ? 'before' : 'off') + td + '"' + (k < from ? '' : ' data-id="' + esc(id) + '" data-hold="' + k + '" title="Hold to turn this day on"') + '>' + d + '</i>';
       }
       out += '<div class="hx-month"><b>' + MONTHS[m.getMonth()] + ' ' + m.getFullYear() + '</b><div class="hx-grid">' + DAYNAMES.map(function (w) { return '<i class="hx-h">' + w[0] + '</i>'; }).join('') + cells + '</div></div>';
       m = new Date(m.getFullYear(), m.getMonth() - 1, 1, 12);
     }
-    return '<p class="muted">' + done + ' of ' + counted + ' done since ' + esc(niceDay(from)) + (long ? ' · one square per ' + ((t.repeat === 'week') ? 'week' : t.repeat === 'month' ? 'month' : 'period') : '') + '. Tap a square to switch it between done and not done.</p>' +
-      '<div class="legend"><span><i class="h-full"></i>done</span><span><i class="h-miss"></i>not done</span><span><i class="hx-lg-open"></i>still open</span><span><i class="h-none"></i>off day</span></div>' + out;
+    return '<p class="muted">' + done + ' of ' + counted + ' done since ' + esc(niceDay(from)) + (long ? ' · one square per ' + ((t.repeat === 'week') ? 'week' : t.repeat === 'month' ? 'month' : 'period') : '') + '. Tap a square to switch it between done and not done. Hold a square to turn that day off (it stops counting) or back on.</p>' +
+      '<div class="legend"><span><i class="h-full"></i>done</span><span><i class="h-miss"></i>not done</span><span><i class="hx-lg-open"></i>still open</span><span><i class="h-none"></i>off day (doesn’t count)</span></div>' + out;
   }
 
   // Weekly, monthly and every-few-days habits: one square per instance (a week, a month, a run of days), not per day.
@@ -1914,13 +1994,13 @@
         var a = new Date(E.fromKey(x.first)), end = t.repeat === 'week' ? E.dateKey(E.addDays(E.fromKey(x.first), 6)) : x.deadline, b = new Date(E.fromKey(end));
         var label = monthly ? MONTHS[a.getMonth()].slice(0, 3) : a.getDate() + '–' + b.getDate();
         var td = x.first <= today && today <= end ? ' today' : '';
-        return '<button type="button" class="hx hx-r hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" title="' + esc(short(x.first) + ' → ' + short(end) + (end !== x.deadline ? ' (deadline ' + short(x.deadline) + ')' : '') + ': ' + names[x.s] + ' (tap to change)') + '">' + label + '</button>';
+        return '<button type="button" class="hx hx-r hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" title="' + esc(short(x.first) + ' → ' + short(end) + (end !== x.deadline ? ' (deadline ' + short(x.deadline) + ')' : '') + ': ' + names[x.s] + ' (tap to change)') + '">' + label + '</button>';
       }).join('');
       return '<div class="hx-month"><b>' + (g.length === 4 ? g : MONTHS[d.getMonth()] + ' ' + d.getFullYear()) + '</b><div class="hx-grid">' + cells + '</div></div>';
     }).join('');
     var per = t.repeat === 'week' ? 'week' : monthly ? 'month' : (t.every || 2) + ' days';
-    return '<p class="muted">' + done + ' of ' + counted + ' done since ' + esc(niceDay(from)) + ' · one square per ' + per + '. Tap a square to switch it between done and not done.</p>' +
-      '<div class="legend"><span><i class="h-full"></i>done</span><span><i class="h-miss"></i>not done</span><span><i class="hx-lg-open"></i>still open</span></div>' + out;
+    return '<p class="muted">' + done + ' of ' + counted + ' done since ' + esc(niceDay(from)) + ' · one square per ' + per + '. Tap a square to switch it between done and not done. Hold a square to turn it off (it stops counting) or back on.</p>' +
+      '<div class="legend"><span><i class="h-full"></i>done</span><span><i class="h-miss"></i>not done</span><span><i class="hx-lg-open"></i>still open</span><span><i class="h-none"></i>off (doesn’t count)</span></div>' + out;
   }
 
   function openTodoEditor(task) {
@@ -1928,30 +2008,39 @@
     var t = Object.assign({ title: '', emoji: '✅', color: COLORS[1], date: '', due: '', push: 'nudge', remind: 120, kind: 'check', minutes: 20, allowApps: [] }, task || {});
     var apps = listApps(), projects = live('projects'), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
-      '<label class="field">What?<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
-      (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
-      (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). It is being turned into a habit.</p>' : '') +
-      '<label class="field">Project<select name="project"><option value="">None</option>' + projects.map(function (p) { return '<option value="' + p.id + '"' + sel(p.id, t.project) + '>' + esc((p.emoji || '') + ' ' + p.name) + '</option>'; }).join('') + '</select></label>' +
-      (old ? '' : '<div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label>' +
-        '<span class="f-dl"><input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"> <input type="time" name="due" value="' + esc(t.due && t.due !== '23:59' ? t.due : '') + '"> <small>(time: blank = end of the day)</small></span></div>' +
+      etabs([['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']]) +
+      epane('basics', '<label class="field">What?<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
+        (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
+        (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). It is being turned into a habit.</p>' : '') +
+        '<label class="field">Project<select name="project"><option value="">None</option>' + projects.map(function (p) { return '<option value="' + p.id + '"' + sel(p.id, t.project) + '>' + esc((p.emoji || '') + ' ' + p.name) + '</option>'; }).join('') + '</select></label>' +
+        emojiField(t) + colorField(t), true) +
+      epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' :
+        '<div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' +
+        '<div class="f-dl"><label class="field">Day <input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"></label>' + dlModeField(t) +
+        '<label class="field f-dltime">Time <input type="time" name="due" value="' + esc(t.due && t.due !== '23:59' ? t.due : '') + '"> <small>(blank = end of the day)</small></label></div>' +
         '<label class="check f-monthly"><input type="checkbox" name="monthly"' + (t.monthly ? ' checked' : '') + '> Show in monthly <small>(marks the deadline day in the month view)</small></label>') +
-      emojiField(t) + colorField(t) + pushField(t, 'todo') + doneFields(t), !isNew);
+      epane('remind', pushField(t, 'todo')) +
+      epane('focus', lockField(t) + doneFields(t)), !isNew);
     var drte = wireDesc();
+    wireTabs(document.getElementById('editor'));
     wire(t, function (fd) {
       t.title = fd.get('title').trim(); readDesc(t, drte); t.project = fd.get('project') || '';
       if (!old) {
         var on = !!fd.get('dl');
         if (on && !fd.get('date')) return toast('Pick the deadline day');
         t.repeat = 'none'; t.date = on ? fd.get('date') : ''; t.due = on ? fd.get('due') || '' : ''; t.monthly = on && !!fd.get('monthly');
+        if (on && fd.get('dueMode') === 'event') { t.dueMode = 'event'; t.due = ''; } else delete t.dueMode;
         ['days', 'dueDay', 'every'].forEach(function (k) { delete t[k]; });
       }
-      readDone(t, fd, apps); if (!old && (!t.date || !t.due)) t.lock = false;
+      readDone(t, fd, apps); if (!old && (!t.date || (!t.due && t.dueMode !== 'event'))) t.lock = false;
       apply(E.opPut('todos', t, by(), now())); closeModal(); toast(isNew ? '✨ Task added' : 'Saved');
     }, function () { confirmBox('Delete “' + t.title + '”?', 'This removes the task from every device.', 'Delete', function () { apply(E.opDel('todos', t, by(), now())); closeModal(); }); },
-    function (f) {
+    function (f, e) {
       if (!f.dl) return;
+      if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'todo')) return;
       f.querySelector('.f-dl').style.display = f.dl.checked ? '' : 'none';
       f.querySelector('.f-monthly').style.display = f.dl.checked ? '' : 'none';
+      var ev = f.dueMode.value === 'event'; f.querySelector('.f-dlevent').style.display = ev ? '' : 'none'; f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
     });
   }
 

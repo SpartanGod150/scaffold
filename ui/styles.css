@@ -128,6 +128,16 @@ h3.mt { margin: 26px 0 10px; }
 .panel p { margin: 4px 0 12px; color: #c9cde0; }
 .panel.kill { border: 1px solid #4a2532; }
 .muted { color: var(--mute) !important; font-size: 14px; }
+.set-list { display: flex; flex-direction: column; gap: 10px; }
+.set-row { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; background: var(--bg2); border-radius: var(--r); padding: 16px; color: var(--txt); }
+.set-row:hover, .set-row:active { background: var(--card); }
+.set-ic { font-size: 24px; width: 34px; text-align: center; }
+.set-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.set-tx b { font-size: 16px; }
+.set-tx small { color: var(--mute); font-size: 13px; }
+.set-go { font-size: 24px; color: var(--mute); }
+.sec-head .btn.sm { margin-right: 10px; }
+.sec-head .btn.sm + h2 { flex: 1; }
 .set-group { margin: 26px 4px 10px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--mute); }
 .set-group:first-of-type { margin-top: 8px; }
 .whats-new { margin: 6px 0 0; padding-left: 20px; }
@@ -379,6 +389,7 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .cv-ev.tiny { padding: 0 4px; line-height: 1.05; gap: 4px; }
 /* never bigger than the normal size: min() keeps whichever is smaller */
 .cv-ev.tiny b { font-size: min(1em, var(--fs, 1em)); }
+.cv-ev.tiny .rs { height: 4px; }   /* a small box keeps most of its area for clicking and moving */
 .cv-ev.tiny small { font-size: min(10.5px, calc(var(--fs, 12px) * .875)); }
 .cv-ev.ev { background: var(--c); color: #0f1117; }
 .cv-ev.hb { background: color-mix(in srgb, var(--c) 14%, transparent); border: 1.5px dashed color-mix(in srgb, var(--c) 70%, transparent); color: var(--txt); opacity: .8; }
@@ -560,6 +571,10 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 /* v0.5.12: habit tabs + tracking history */
 .htabs { margin: 0 0 14px; }
 .htabs .seg-b { flex: 1; }
+/* tabs of the habit / task editors */
+.etabs { display: flex; width: 100%; margin: 0 0 14px; }
+.etabs .seg-b { flex: 1; padding: 7px 4px; text-align: center; white-space: nowrap; }
+.etab > .field:first-child, .etab > p.muted:first-child { margin-top: 0; }
 #toast.has-undo { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
 #toast { z-index: 300; }
 .t-undo { background: #0f1117; color: #fff; border: 0; border-radius: 999px; padding: 5px 12px; font-weight: 700; cursor: pointer; }
@@ -567,7 +582,7 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .hx-month > b { display: block; margin-bottom: 6px; }
 .hx-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 420px; }
 .hx-h { text-align: center; font-size: 11px; color: var(--mute); font-style: normal; }
-.hx { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 13px; font-style: normal; border: 0; padding: 0; color: var(--mute); }
+.hx { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 13px; font-style: normal; border: 0; padding: 0; color: var(--mute); }
 button.hx { cursor: pointer; color: #fff; font-weight: 700; }
 .hx-full, .hx-tiny { background: var(--c, var(--ok)); color: #0f1117 !important; }
 .hx-tiny { opacity: .65; }

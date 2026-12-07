@@ -15,6 +15,7 @@ public final class Store {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("scaffold", Context.MODE_PRIVATE); }
 
     static synchronized JSONObject state(Context c) {
+        gev(c);   // Engine reads the Google copy for "at the end of the event" deadlines
         if (state == null) {
             try { state = new JSONObject(prefs(c).getString("state", "")); }
             catch (Exception e) { state = Engine.emptyState(); }
@@ -117,6 +118,7 @@ public final class Store {
     static synchronized JSONObject gev(Context c) {
         String raw = prefs(c).getString("gev", "{}");
         if (!raw.equals(gevRaw)) { try { gevObj = new JSONObject(raw); } catch (Exception e) { gevObj = new JSONObject(); } gevRaw = raw; }
+        Engine.gevHint = gevObj;
         return gevObj;
     }
     /** The restriction mode running now (null = none). */

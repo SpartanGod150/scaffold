@@ -499,4 +499,46 @@ t('a change pushed to Google: its own copies show only once this device read Goo
   assert.ok(ev.g22 && !ev.g23 && !ev.g24 && !Object.values(ev).some((e) => e.title === 'New'), 'fresh copy: Google decides');
 });
 
+t('deadline "at the end of the event": follows the linked event, a day with no event does not count, "Off days" by hand', () => {
+  const D = (d, hhmm) => E.at(new Date(2026, 10, d).getTime(), hhmm);
+  const st = E.emptyState();
+  st.tasks.h = { id: 'h', title: 'Brush teeth', repeat: 'weekdays', days: [], dueOn: true, due: '', dueMode: 'event', push: 'nudge', remind: 30, from: '2026-11-01', ts: 1 };
+  // an event linked to the habit on Nov 9 (21:30-22:00); none on Nov 10
+  st.events.e1 = { id: 'e1', title: 'Bed', start: D(9, '21:30'), end: D(9, '22:00'), link: { k: 'habit', id: 'h', o: 'e1' }, ts: 5 };
+  let r = E.compute(st, D(9, '12:00')), it = r.items.find((x) => x.id === 'h');
+  assert.ok(it && it.hasDue && it.due === D(9, '22:00'), 'the deadline is the end of the event');
+  st.events.e1.start = D(9, '22:30'); st.events.e1.end = D(9, '23:00'); E.merge(st, {});   // moved 1 hour later
+  it = E.compute(st, D(9, '12:00')).items.find((x) => x.id === 'h');
+  assert.strictEqual(it.due, D(9, '23:00'), 'moving the event moves the deadline');
+  assert.strictEqual(E.compute(st, D(10, '12:00')).items.find((x) => x.id === 'h'), undefined, 'no linked event that day: the habit does not count');
+  st.events.e2 = { id: 'e2', title: 'Bed 2', start: D(9, '23:10'), end: D(9, '23:40'), link: { k: 'habit', id: 'h', o: 'e2' }, ts: 6 }; E.merge(st, {});
+  assert.strictEqual(E.compute(st, D(9, '12:00')).items.find((x) => x.id === 'h').due, D(9, '23:40'), 'two events that day: the last one counts');
+  const h = E.habitHistory(st, 'h', D(11, '12:00'));
+  assert.deepStrictEqual(h.map((x) => x.day + ':' + x.s).slice(0, 3), ['2026-11-11:off', '2026-11-10:off', '2026-11-09:miss'], 'event-less days show as off days');
+  // hold a day: off by hand, and again to bring it back (a day with no event is off by default, so holding turns it ON)
+  E.merge(st, E.opToggleOff(st, 'h', '2026-11-09', 'T', D(11, '12:00')));
+  assert.strictEqual(E.habitHistory(st, 'h', D(11, '12:00')).find((x) => x.key === '2026-11-09').s, 'off');
+  assert.strictEqual(E.compute(st, D(9, '12:00')).items.find((x) => x.id === 'h'), undefined, 'a day switched off by hand disappears from Today');
+  E.merge(st, E.opToggleOff(st, 'h', '2026-11-09', 'T', D(11, '12:01')));
+  assert.ok(E.habitHistory(st, 'h', D(11, '12:00')).find((x) => x.key === '2026-11-09').s !== 'off', 'held again: back on');
+  assert.ok(!st.offs['h@2026-11-09'] || st.offs['h@2026-11-09'].v === '', 'the default is stored as nothing');
+  E.merge(st, E.opToggleOff(st, 'h', '2026-11-10', 'T', D(11, '12:02')));
+  assert.strictEqual(E.habitHistory(st, 'h', D(11, '12:00')).find((x) => x.key === '2026-11-10').s, 'miss', 'an off day switched on counts (not done)');
+});
+
+t('off days by hand: a normal habit, a day not scheduled can be switched on; off days leave the percentage alone', () => {
+  const D = (d, hhmm) => E.at(new Date(2026, 10, d).getTime(), hhmm);
+  const st = E.emptyState();
+  st.tasks.g = { id: 'g', title: 'Gym', repeat: 'weekdays', days: [1], dueOn: false, push: 'nudge', from: '2026-11-01', ts: 1 };   // Mondays only
+  st.comps['g@2026-11-02'] = { kind: 'full', ts: D(2, '10:00') };
+  let hist = E.habitHistory(st, 'g', D(10, '12:00'));
+  assert.deepStrictEqual(hist.map((x) => x.s), ['miss', 'full'], 'Nov 9 missed, Nov 2 done');
+  E.merge(st, E.opToggleOff(st, 'g', '2026-11-09', 'T', D(10, '12:00')));   // skip Nov 9
+  hist = E.habitHistory(st, 'g', D(10, '12:00'));
+  assert.deepStrictEqual(hist.map((x) => x.s), ['off', 'full']);
+  assert.strictEqual(E.stats(st, D(10, '12:00'), 28).tasks.find((q) => q.id === 'g').week, 1, 'the skipped day does not drag the percentage down (it was 0.5)');
+  E.merge(st, E.opToggleOff(st, 'g', '2026-11-04', 'T', D(10, '12:01')));   // a Wednesday: not scheduled, switch it on
+  assert.strictEqual(E.compute(st, D(4, '12:00')).items.some((x) => x.id === 'g'), true, 'a day switched on shows in Today');
+});
+
 console.log(pass + ' tests passed' + (process.exitCode ? ', some FAILED' : ''));
