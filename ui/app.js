@@ -1238,6 +1238,7 @@
     var t = e.target; if (t && (/INPUT|TEXTAREA|SELECT/.test(t.nodeName) || t.isContentEditable)) return;
     var mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
     if (e.key === 'Escape' && selCount()) { S.calSel = {}; render(); return; }
+    if ((e.key === 'Backspace' || e.key === 'Delete') && selCount() && !mod) { e.preventDefault(); delSel(); return; }   // the same as "Delete all events" in the right-click menu
     if (mod && e.code === 'KeyC' && selCount()) { var ws = window.getSelection(); if (ws && String(ws).trim()) return; e.preventDefault(); copySel(); return; }
     if (mod && e.code === 'KeyV' && S.calClip && S.calClip.length) { e.preventDefault(); pasteClip(); }
   });
@@ -1838,7 +1839,7 @@
   // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
-    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]')); }, nb = null;
+    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track])')); }, nb = null;   // Tracking isn't a step of editing
     var cur = function () { var t = tabs(), i = 0; t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
     function sync() { if (nb) nb.style.display = cur() >= tabs().length - 1 ? 'none' : ''; }
     function show(id) {
@@ -1853,14 +1854,29 @@
       if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] select'); if (el) el.focus(); }
       return true;
     }
+    function prev() {
+      var t = tabs(), i = cur(); if (i <= 0) return false;
+      show(t[i - 1].getAttribute('data-etab')); return true;
+    }
     if (opts && opts.next) {
       var act = f.querySelector('.modal-actions'), save = act && act.querySelector('button.primary');
       if (save) { nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn'; nb.setAttribute('data-etab-next', ''); nb.textContent = 'Next ›'; act.insertBefore(nb, save); sync(); }
-      f.addEventListener('keydown', function (e) {
-        if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-        var t = e.target; if (!t || t.tagName !== 'INPUT' || t.type === 'submit' || t.type === 'button') return;
-        if (next()) e.preventDefault();
-      });
+      // Enter: next tab (not in a text area or a button). Backspace: back one tab when nothing is being typed in
+      // (nothing picked, or an empty text box). Both also work with nothing focused. Not while a picker or box is open.
+      var onKey = function (e) {
+        if (!f.isConnected) return document.removeEventListener('keydown', onKey, true);
+        if ((e.key !== 'Enter' && e.key !== 'Backspace') || e.shiftKey || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (document.querySelector('.modal-bg.top-layer')) return;
+        var t = e.target, inForm = t && f.contains(t), idle = !t || t === document.body || t === document.documentElement;
+        if (!inForm && !idle) return;
+        if (e.key === 'Enter') {
+          if (inForm && (t.tagName !== 'INPUT' || t.type === 'submit' || t.type === 'button')) return;
+          if (next()) e.preventDefault(); return;
+        }
+        if (inForm && (t.isContentEditable || t.tagName === 'SELECT' || (/^(INPUT|TEXTAREA)$/.test(t.tagName) && !/^(checkbox|radio|button|submit|range)$/.test(t.type) && t.value !== ''))) return;   // typing: Backspace edits the text
+        if (prev()) e.preventDefault();
+      };
+      document.addEventListener('keydown', onKey, true);
     }
     f.addEventListener('click', function (e) { var b = e.target.closest('[data-etab]'); if (b) show(b.getAttribute('data-etab')); if (e.target.closest('[data-etab-next]')) next(); });
     f.addEventListener('invalid', function (e) { var p = e.target.closest && e.target.closest('[data-etab-pane]'); if (p) show(p.getAttribute('data-etab-pane')); }, true);   // a required field on another tab opens its tab
@@ -1953,7 +1969,7 @@
       epane('focus', lockField(t) + doneFields(t)) +
       (isNew ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
     var drte = wireDesc();
-    wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); });
+    wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); }, { next: true });
     if (!isNew) wireHold($modal);
     wire(t, function (fd) {
       t.title = fd.get('title').trim(); readDesc(t, drte); t.repeat = fd.get('repeat'); t.dueOn = !!fd.get('dueOn'); t.due = t.dueOn ? fd.get('due') || '' : '';
@@ -2054,7 +2070,7 @@
       epane('remind', pushField(t, 'todo')) +
       epane('focus', lockField(t) + doneFields(t)), !isNew);
     var drte = wireDesc();
-    wireTabs(document.getElementById('editor'));
+    wireTabs(document.getElementById('editor'), null, { next: true });
     wire(t, function (fd) {
       t.title = fd.get('title').trim(); readDesc(t, drte); t.project = fd.get('project') || '';
       if (!old) {
