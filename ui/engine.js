@@ -89,6 +89,10 @@
       if (!inc[m]) return;
       into[m] = into[m] || {};
       Object.keys(inc[m]).forEach(function (k) {
+        if (m === 'events' && inc[m][k] && into[m][k]) {   // two devices that changed different fields of one event keep both
+          var r = combineEv(inc[m][k], into[m][k]);
+          if (r) { if (r !== into[m][k]) { into[m][k] = r; changed = true; } return; }
+        }
         if (newer(inc[m][k], into[m][k])) { into[m][k] = inc[m][k]; changed = true; }
       });
     });
@@ -498,7 +502,56 @@
   // until Google has the newer version. Edits of a repeating event carry scope ('one' | 'following' | 'all'), series and
   // ostart (the occurrence's original start); 'following' / 'all' edits show on the other occurrences right away.
   // A new repeating event (rrule) shows its occurrences locally until Google has it.
+  // ---------- an edit of one event says which fields it changed (user, 2026-12-08: stress test) ----------
+  // chg = ['title', 'desc', 'color', 'cal', 'time', 'rrule', 'link', 'mode', 'rem']. Only those go to Google (a change made in
+  // Google Calendar in the meantime stays), and two devices that changed different things of one event keep both changes.
+  var EV_FIELDS = { title: ['title'], desc: ['desc'], color: ['color', 'clr'], cal: ['cal', 'oldCal'], time: ['allDay', 'start', 'end'], rrule: ['rrule', 'keepRule'], link: ['link'], mode: ['mode'], rem: ['rem'] };
+  var EV_CMP = { title: ['title'], desc: ['desc'], color: ['color'], cal: ['cal'], time: ['allDay', 'start', 'end'], rrule: ['rrule'], link: ['link'], mode: ['mode'], rem: ['rem'] };
+  function evNorm(v) { return v == null || v === '' || v === false ? null : v; }
+  function sameField(x, y, f) { return EV_CMP[f].every(function (k) { return JSON.stringify(evNorm(x[k])) === JSON.stringify(evNorm(y[k])); }); }
+  function takeField(dst, src, f) { EV_FIELDS[f].forEach(function (k) { if (src[k] === undefined) delete dst[k]; else dst[k] = JSON.parse(JSON.stringify(src[k])); }); }
+  function evPending(r) { return !(r.synced && r.synced >= (r.ts || 0)); }
+  function evWide(r) { return !!(r.series && r.scope && r.scope !== 'one'); }
+  // rec = the record about to be saved; the version it was made from is the record already there, or the Google copy shown.
+  // Sets rec.chg for an edit of an event that is already on Google (a new event, a repeating-series change and a deletion are left alone).
+  function stampChg(state, rec) {
+    if (!rec || rec.del || evWide(rec)) return rec;
+    delete rec.fts;
+    var prev = (state.events || {})[rec.id] || (state.gev || {})[rec.id];
+    if (!prev || !(rec.gid || prev.gid) || prev.del || evWide(prev)) return rec;
+    var prevPending = (state.events || {})[rec.id] && evPending(prev);
+    if (prevPending && !Array.isArray(prev.chg)) { delete rec.chg; return rec; }   // an unsent full record: the next one is full too
+    var chg = Object.keys(EV_FIELDS).filter(function (f) { return !sameField(prev, rec, f); });
+    if (prevPending) (prev.chg || []).forEach(function (f) { if (chg.indexOf(f) < 0) chg.push(f); });
+    rec.chg = chg;
+    return rec;
+  }
+  // Two records of one event meet. null = no special handling (the newer record wins as always).
+  function combineEv(a, b) {
+    var n = newer(a, b) ? a : b, o = n === a ? b : a;
+    if (n.del || o.del || !Array.isArray(n.chg) || !Array.isArray(o.chg) || evWide(n) || evWide(o) || !evPending(o)) return null;
+    var R = JSON.parse(JSON.stringify(n)), nPend = evPending(n), take = [], fts = JSON.parse(JSON.stringify(n.fts || {}));
+    o.chg.forEach(function (f) {
+      var to = (o.fts && o.fts[f]) || o.ts || 0, tn = n.chg.indexOf(f) >= 0 ? ((n.fts && n.fts[f]) || n.ts || 0) : -1;
+      if (!(to > tn || (to === tn && tn >= 0 && (o.by || '') > (n.by || '')))) return;
+      if (sameField(n, o, f) && !(nPend && n.chg.indexOf(f) < 0)) return;
+      take.push(f); takeField(R, o, f); fts[f] = to;
+    });
+    if (!take.length) return n;
+    if (nPend) { take.forEach(function (f) { if (R.chg.indexOf(f) < 0) R.chg.push(f); }); R.fts = fts; }
+    else { R.chg = take; R.fts = fts; R.ts = (n.ts || 0) + 1; R.by = o.by; delete R.synced; delete R.pushed; }   // already on Google without these: they go up again
+    return R;
+  }
   function gkey(e) { return e.gid + '|' + (e.ro && e.v !== 2 ? e.start : ''); }   // old bridge: one id for every occurrence
+  // True when the last full read of Google covered this event's time and calendar, was made well after it was sent, and didn't have it.
+  function goneFromGoogle(m, e) {
+    if (!m || !m.win || (m.full || 0) < (e.pushed || 0) + 120000) return false;
+    if (!((e.start < m.win[1]) && ((e.end || e.start) > m.win[0]))) return false;
+    var cal = e.cal || '';
+    if (cal.indexOf('new:') === 0) return false;
+    if ((m.failed || []).length && (!cal || cal === 'primary' || m.failed.indexOf(cal) >= 0)) return false;
+    return true;
+  }
   function eventsFor(state) {
     var out = {}, gev = state.gev || {}, byGid = {}, spread = [], series = [];
     // pushed = when Google finished this change. Until this device has read Google after that, its copy is older than
@@ -508,8 +561,15 @@
     Object.keys(state.events || {}).forEach(function (id) {
       var e = state.events[id], wide = e.series && e.scope && e.scope !== 'one';
       if ((wide || e.rrule) && e.synced && e.synced >= (e.ts || 0) && fresh(e)) return;   // on Google now: its own copies show
-      var gid = e.gid ? byGid[gkey(e)] : null;
+      var gid = e.gid ? byGid[gkey(e)] : null, sent = !!(e.synced && e.synced >= (e.ts || 0));
+      // Sent to Google and nothing edited since: Google's copy is the truth whenever it is the version that was sent or a later
+      // one. Compared by Google's own "updated" time, never by this computer's clock, so an edit made in Google Calendar always
+      // shows (user, 2026-12-08: stress test; with a clock a few minutes off it used to hide Google's edits for good).
+      if (gid && sent && !e.del && e.gupd != null && (gev[gid].gupd || 0) >= e.gupd) return;
       if (gid && (gev[gid].gupd || 0) >= (e.ts || 0)) return;   // Google already has this version (or newer)
+      // Sent to Google, and a full read of Google made well after that doesn't have it (its calendar was readable and the time
+      // is inside what was read): it was deleted in Google Calendar, so it's gone here too.
+      if (!gid && e.gid && sent && !e.del && !(wide || e.rrule) && !(e.series && e.scope !== 'one') && goneFromGoogle(gev._meta, e)) { delete out[id]; return; }
       if (gid) delete out[gid];
       if (out[id] && (out[id].gupd || 0) >= (e.ts || 0)) return;
       if (wide) spread.push(e);
@@ -943,7 +1003,7 @@
   return {
     MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
     fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
-    newer: newer, merge: merge, eventsFor: eventsFor, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
+    newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     chunks: chunks, snapshot: snapshot,

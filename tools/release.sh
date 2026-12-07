@@ -29,6 +29,7 @@ node tests/gcal.mock.test.js >/dev/null
 node tests/gcal.v2.test.js >/dev/null
 node tests/gcal.v2.test.js api >/dev/null
 node tests/labels.test.js >/dev/null
+node tests/sync.stress.test.js >/dev/null
 node tests/relay.mock.test.js >/dev/null
 node tests/modes.guard.test.js >/dev/null
 

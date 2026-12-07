@@ -8,6 +8,7 @@
   'use strict';
   var API = 'https://www.googleapis.com/calendar/v3';
   var V = 3;   // same features as bridge v3
+  var SKEW_MARGIN = 20 * 60000;   // how far the computer's clock may be from Google's before an edit made in Google could be missed
 
   function iso(ms) { return new Date(ms).toISOString(); }
   function hash(s) {   // stands in for the script's md5: only "did the calendar list change?"
@@ -35,10 +36,18 @@
   }
 
   function create(o) {
-    async function api(method, path, query, body, retried) {
+    // A short hiccup from Google (too many requests, a 5xx) is tried again a few times; a creation that got a 5xx is not (it may
+    // have been made already: the next round finds it again through its Scaffold id).
+    var BACKOFF = o.backoff || [600, 1800, 4500];
+    function sleepMs(n) { return new Promise(function (res) { setTimeout(res, n); }); }
+    async function api(method, path, query, body, retried, tries) {
       var t = await o.token();
       var r = await o.http(method, API + path + qs(query), { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body === undefined ? null : JSON.stringify(body));
-      if (r.status === 401 && !retried && o.expire) { o.expire(); return api(method, path, query, body, true); }
+      if (r.status === 401 && !retried && o.expire) { o.expire(); return api(method, path, query, body, true, tries); }
+      var k = tries || 0;
+      if (k < BACKOFF.length && (r.status === 429 || (r.status >= 500 && !(method === 'POST' && !/\/(move|instances)$/.test(path))) || (r.status === 403 && /rateLimit|quotaExceeded/i.test(r.text || '')))) {
+        await sleepMs(BACKOFF[k]); return api(method, path, query, body, retried, k + 1);
+      }
       if (r.status === 204 || (r.status === 200 && !r.text)) return null;
       var j = null; try { j = JSON.parse(r.text); } catch (e) {}
       if (r.status >= 300) {
@@ -132,26 +141,33 @@
     async function pull(req) {
       var cs = await cals(), sig = hash(JSON.stringify(cs));
       if (req.since && req.sig === sig) {
-        // every calendar at once (one at a time was slow with several calendars)
+        // every calendar at once (one at a time was slow with several calendars). The margin is wide so that a computer clock
+        // a few minutes off from Google's doesn't hide an edit made in Google Calendar (user, 2026-12-08: stress test).
         var hits = await Promise.all(cs.map(function (c) {
-          return api('GET', '/calendars/' + enc(c.id) + '/events', { updatedMin: iso(req.since - 120000), showDeleted: true, maxResults: 1, fields: 'items(id)' });
+          return api('GET', '/calendars/' + enc(c.id) + '/events', { updatedMin: iso(req.since - SKEW_MARGIN), showDeleted: true, maxResults: 1, fields: 'items(id)' }).catch(function () { return null; });
         }));
         if (!hits.some(function (r) { return r && r.items && r.items.length; })) return { v: V, same: true, now: Date.now() };
       }
       // The colors and every calendar's two listings are read at once (one after another took several times longer).
       var FIELDS = 'nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties';
+      // A calendar that can't be read (its owner took the sharing away, Google refuses it) is left out and named in "failed";
+      // the others still come through. Only when none can be read is the round an error.
+      var failed = [], firstErr = null;
       var readAll = function (withLabels) {
+        failed = [];
         return Promise.all([api('GET', '/colors')].concat(cs.map(function (c) {
           var path = '/calendars/' + enc(c.id) + '/events';
           return Promise.all([
             pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: true, maxResults: 2500, eventLabelVersion: withLabels ? 1 : '',
               fields: FIELDS + (withLabels ? ',eventLabelId' : '') + ')' }),
-            pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: false, maxResults: 2500, fields: 'nextPageToken,items(id,recurrence)' })]);
+            pages(path, { timeMin: iso(req.from), timeMax: iso(req.to), singleEvents: false, maxResults: 2500, fields: 'nextPageToken,items(id,recurrence)' })])
+            .catch(function (e) { if (/ 400 /.test(String(e)) && withLabels) throw e; failed.push(c.id); firstErr = firstErr || e; return [[], []]; });
         })));
       };
       var got, useLabels = labelsOn();
       if (useLabels) { try { got = await readAll(true); } catch (e) { if (!/ 400 /.test(String(e))) throw e; lastLabelErr = String(e); labelsBad = Date.now(); useLabels = false; } }
       if (!got) got = await readAll(false);
+      if (cs.length && failed.length === cs.length) throw firstErr;
       var pal = {}, ec = (got[0] || {}).event || {};
       Object.keys(ec).forEach(function (k) { pal[k] = ec[k].background; });
       var events = [], rules = {};
@@ -164,7 +180,7 @@
       var calIds = Object.keys(colored), maps = {};
       await Promise.all(calIds.map(async function (id) { try { var m = {}; (await calLabels(id)).forEach(function (l) { m[l.id] = String(l.backgroundColor || '').toLowerCase(); }); maps[id] = m; } catch (e) { maps[id] = {}; } }));
       events.forEach(function (ev) { if (ev.lab && maps[ev.cal] && maps[ev.cal][ev.lab]) ev.color = maps[ev.cal][ev.lab]; delete ev.lab; });
-      return { v: V, events: events, cals: cs, colors: pal, rules: rules, sig: sig, now: Date.now() };
+      return { v: V, events: events, cals: cs, colors: pal, rules: rules, sig: sig, now: Date.now(), failed: failed, from: req.from, to: req.to };
     }
 
     function body(req) {
@@ -188,7 +204,7 @@
       var cal = calOf(req), b = body(req), gid = gidOf(req.gid);
       // req.chg = the fields this edit really changed (user, 2026-12-06): only those go to the other events of a series. Without
       // it (older records) every field goes, as before.
-      var only = req.series && req.scope && req.scope !== 'one' && Array.isArray(req.chg) ? req.chg : null, ch = function (f) { return !only || only.indexOf(f) >= 0; };
+      var only = Array.isArray(req.chg) && (req.series ? req.scope && req.scope !== 'one' : gid) ? req.chg : null, ch = function (f) { return !only || only.indexOf(f) >= 0; };
       // The link / restriction mode / reminders are also stored on the Google event (private extended properties): its own
       // copy then keeps them whatever happens to Scaffold's records. Only what the record says is written; null removes.
       var withSettings = function (body, forInsert) {
@@ -271,6 +287,16 @@
       }
       if (req.oldCal && req.oldCal !== cal && !req.series) await api('POST', evPath(req.oldCal, gid) + '/move', { destination: cal });
       if (req.rrule && !req.series) b.recurrence = [req.rrule];
+      // An edit of a single event sends only what it changed: anything changed in Google Calendar in the meantime stays
+      // (user, 2026-12-08: stress test). Records without the list send every field, as before.
+      var one = Array.isArray(req.chg) && !req.series ? req.chg : null;
+      if (one) {
+        if (one.indexOf('title') < 0) delete b.summary;
+        if (one.indexOf('desc') < 0) delete b.description;
+        if (one.indexOf('time') < 0) { delete b.start; delete b.end; }
+        if (one.indexOf('color') < 0) { delete b.colorId; delete b.eventLabelId; hex = ''; }
+        if (one.indexOf('rrule') < 0) delete b.recurrence;
+      }
       return done(await put('PATCH', evPath(cal, gid), withSettings(b), hex));
     }
 

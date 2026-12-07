@@ -50,7 +50,8 @@
   function clock(ms) { ms = Math.max(0, ms); var s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + E.pad(s % 60); }
   function now() { return Date.now(); }
   function by() { return S.local.deviceId; }
-  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); celebrateHook(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); }
+  function stampEvents(patch) { if (patch.events) Object.keys(patch.events).forEach(function (id) { E.stampChg(S.state, patch.events[id]); }); }   // which fields an edit of an event changed: only those go to Google
+  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); stampEvents(patch); celebrateHook(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } else stampEvents(patch); B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); }
 
   // An event's link (to a habit / task / project), restriction mode and reminders live in Scaffold's own records: Google knows
   // none of them. A drag, resize or group move builds its record from the Google copy, which has none, so the new record

@@ -23,14 +23,16 @@ final class GApi {
     private static final int V = 3;
 
     private static JSONObject get(Context c, String path, String query) throws Exception {
-        for (int attempt = 0; attempt < 2; attempt++) {
+        boolean refreshed = false; int waits = 0; long[] backoff = { 600, 1800, 4500 };
+        while (true) {
             Object[] r = GAuth.http("GET", API + path + (query.isEmpty() ? "" : "?" + query), null, "Bearer " + GAuth.token(c), null);
             int rc = (int) r[0];
-            if (rc == 401 && attempt == 0) { GAuth.expire(); continue; }
+            if (rc == 401 && !refreshed) { refreshed = true; GAuth.expire(); continue; }
+            // A short hiccup from Google (too many requests, a 5xx) is tried again a few times.
+            if ((rc == 429 || rc >= 500) && waits < backoff.length) { Thread.sleep(backoff[waits++]); continue; }
             if (rc != 200) throw new Exception("Google " + rc);
             return new JSONObject((String) r[1]);
         }
-        throw new Exception("Google 401");
     }
     private static String enc(String s) throws Exception { return URLEncoder.encode(s, "UTF-8").replace("+", "%20"); }
     private static String iso(long ms) { java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US); f.setTimeZone(java.util.TimeZone.getTimeZone("UTC")); return f.format(new java.util.Date(ms)); }
@@ -60,9 +62,10 @@ final class GApi {
         String sig = sig(cs.toString());
         long now = System.currentTimeMillis();
         if (req.optLong("since", 0) > 0 && sig.equals(req.optString("sig"))) {
-            final String upd = enc(iso(req.optLong("since") - 120000));
+            // The margin is wide so that a computer clock a few minutes off from Google's doesn't hide an edit made in Google Calendar.
+            final String upd = enc(iso(req.optLong("since") - 20 * 60000L));
             List<Callable<JSONObject>> checks = new ArrayList<>();
-            for (int i = 0; i < cs.length(); i++) { final String id = cs.getJSONObject(i).optString("id"); checks.add(() -> get(c, "/calendars/" + enc(id) + "/events", "updatedMin=" + upd + "&showDeleted=true&maxResults=1&fields=items(id)")); }
+            for (int i = 0; i < cs.length(); i++) { final String id = cs.getJSONObject(i).optString("id"); checks.add(() -> { try { return get(c, "/calendars/" + enc(id) + "/events", "updatedMin=" + upd + "&showDeleted=true&maxResults=1&fields=items(id)"); } catch (Exception e) { return new JSONObject(); } }); }
             boolean changed = false;
             for (JSONObject r : all(checks)) { JSONArray it = r.optJSONArray("items"); if (it != null && it.length() > 0) changed = true; }
             if (!changed) return new JSONObject().put("v", V).put("same", true).put("now", now);
@@ -74,12 +77,16 @@ final class GApi {
         // Every calendar's two listings are read at the same time (one after another took several times longer).
         // Custom event colors (Google's "labels"): read with the label too; if Google answers 400, again without, for a while.
         boolean useLab = labelsBad == 0 || System.currentTimeMillis() - labelsBad > 30 * 60000L;
+        // A calendar that can't be read (its owner took the sharing away, Google refuses it) is left out and named in "failed"; the
+        // others still come through. Only when none can be read is the round an error.
+        final java.util.Set<String> failed = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<String>());
         List<JSONArray> got;
-        try { got = all(reads(c, cs, range, useLab)); }
+        try { got = all(reads(c, cs, range, useLab, failed)); }
         catch (Exception e) {
             if (!useLab || !String.valueOf(e.getMessage()).contains("400")) throw e;
-            labelsBad = System.currentTimeMillis(); got = all(reads(c, cs, range, false));
+            labelsBad = System.currentTimeMillis(); failed.clear(); got = all(reads(c, cs, range, false, failed));
         }
+        if (cs.length() > 0 && failed.size() >= cs.length()) throw new Exception("Google can't be read for any calendar");
         for (int i = 0; i < cs.length(); i++) {
             JSONObject cal = cs.getJSONObject(i);
             JSONArray evs = got.get(i * 2);
@@ -109,19 +116,29 @@ final class GApi {
                 rules.put(ev.optString("id"), sb.toString());
             }
         }
-        return new JSONObject().put("v", V).put("events", events).put("cals", cs).put("colors", pal).put("rules", rules).put("sig", sig).put("now", now);
+        return new JSONObject().put("v", V).put("events", events).put("cals", cs).put("colors", pal).put("rules", rules).put("sig", sig).put("now", now)
+                .put("failed", new JSONArray(failed)).put("from", req.optLong("from")).put("to", req.optLong("to"));
     }
 
     private static volatile long labelsBad = 0;
-    private static List<Callable<JSONArray>> reads(Context c, JSONArray cs, String range, boolean lab) throws Exception {
+    private static List<Callable<JSONArray>> reads(Context c, JSONArray cs, String range, boolean lab, java.util.Set<String> failed) throws Exception {
         List<Callable<JSONArray>> reads = new ArrayList<>();
         for (int i = 0; i < cs.length(); i++) {
-            final String path = "/calendars/" + enc(cs.getJSONObject(i).optString("id")) + "/events";
+            final String calId = cs.getJSONObject(i).optString("id");
+            final String path = "/calendars/" + enc(calId) + "/events";
             final String f1 = "nextPageToken,items(id,status,summary,description,start,end,colorId,recurringEventId,originalStartTime,updated,extendedProperties" + (lab ? ",eventLabelId" : "") + ")";
-            reads.add(() -> pages(c, path, range + "&singleEvents=true" + (lab ? "&eventLabelVersion=1" : "") + "&fields=" + enc(f1)));
-            reads.add(() -> pages(c, path, range + "&singleEvents=false&fields=" + enc("nextPageToken,items(id,recurrence)")));
+            reads.add(() -> quiet(failed, calId, lab, () -> pages(c, path, range + "&singleEvents=true" + (lab ? "&eventLabelVersion=1" : "") + "&fields=" + enc(f1))));
+            reads.add(() -> quiet(failed, calId, lab, () -> pages(c, path, range + "&singleEvents=false&fields=" + enc("nextPageToken,items(id,recurrence)"))));
         }
         return reads;
+    }
+    /** One calendar's listing; if Google refuses it (other than the label feature answering 400) the calendar is noted as failed and gives nothing. */
+    private static JSONArray quiet(java.util.Set<String> failed, String calId, boolean lab, Callable<JSONArray> job) throws Exception {
+        try { return job.call(); }
+        catch (Exception e) {
+            if (lab && String.valueOf(e.getMessage()).contains("400")) throw e;
+            failed.add(calId); return new JSONArray();
+        }
     }
 
     /** Runs the reads at once (up to 6 at a time) and returns their answers in order; the first failure is thrown. */

@@ -44,8 +44,12 @@ function toGev(res, todos, prev) {
     if (g.md) gev[id].gmode = g.md;
     if (Array.isArray(jr) && jr.length) gev[id].grem = jr;
   }
+  // A calendar Google couldn't be asked for this time keeps what this device last saw of it.
+  const failed = res.failed || [];
+  if (v2 && failed.length && prev) for (const k of Object.keys(prev)) if (k[0] !== '_' && prev[k] && failed.indexOf(prev[k].cal) >= 0 && !gev[k]) { gev[k] = prev[k]; n++; }
   if (v2) gev._cals = { list: res.cals || [], colors: res.colors || {} };
-  gev._meta = { v: res.v || 1, sig: res.sig || '', at: res.now || Date.now(), full: res.now || Date.now(), n };
+  // win = the stretch of time this read covered; failed = calendars that couldn't be read (an event of theirs can't be called deleted)
+  gev._meta = { v: res.v || 1, sig: res.sig || '', at: res.now || Date.now(), full: res.now || Date.now(), n, win: res.from ? [res.from, res.to] : null, failed };
   return gev;
 }
 // prev: the last copy; asks the bridge "anything new?" unless the last full read is over 6 h old.
@@ -169,7 +173,8 @@ async function syncOnce(ctx) {
   if (changed) res = await pull(url, secret, null);   // so this device shows Google's new version right away
   const gev = toGev(res, state.todos || {}, prevGev);
   return { gev, v: gev._meta.v, status: `synced ${new Date().toTimeString().slice(0, 5)} · ${evCount(gev)} Google events` + (pulled || pushed ? ` · ${pulled} in, ${pushed} out` : '') +
-    (fails.length ? ` · ⚠️ ${fails.length} couldn't go to Google: ${fails.slice(0, 2).join(' · ')}` : ''), fails };
+    (fails.length ? ` · ⚠️ ${fails.length} couldn't go to Google: ${fails.slice(0, 2).join(' · ')}` : '') +
+    ((gev._meta.failed || []).length ? ` · ⚠️ couldn't read ${gev._meta.failed.map((id) => ((gev._cals.list.find((c) => c.id === id) || {}).name) || id).slice(0, 2).join(', ')}` : ''), fails };
 }
 
   return { syncOnce, todoSlot, pull, toGev, hashId, evCount };
