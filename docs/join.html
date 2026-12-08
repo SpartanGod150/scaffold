@@ -21,6 +21,7 @@
     <p class="lead">Open Scaffold on this device, go to <b>Settings → Setup</b>, and type this code:</p>
     <p class="code" id="code"></p>
     <p class="alt">No Scaffold here yet? <a href="./">Download it</a>, then type the code (it works for 10 minutes).</p>
+    <p class="alt">On an iPhone, or want to skip installing? <a id="web" href="app/">Open Scaffold on the web</a>: the code is filled in for you.</p>
   </div>
   <div id="bad" hidden>
     <p class="lead">This link has no code. On your other device, open Scaffold → Settings → Setup → <b>＋ Add a device</b>, and scan the new QR code.</p>
@@ -37,6 +38,7 @@
   } else {
     document.getElementById('other').hidden = false;
     document.getElementById('code').textContent = c.slice(0, 3) + '-' + c.slice(3);
+    document.getElementById('web').href = 'app/#join=' + c;
   }
 })();
 </script>

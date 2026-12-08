@@ -6,3 +6,4 @@ android/debug.keystore
 release/
 .DS_Store
 .secrets/
+docs/app/

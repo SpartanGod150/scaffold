@@ -1,7 +1,7 @@
 {
   "name": "scaffold",
   "productName": "Scaffold",
-  "version": "0.7.27",
+  "version": "0.7.28",
   "description": "ADHD scaffolding: reminders, pop-ups and locks across all your devices",
   "main": "main.js",
   "author": "Ariel",
@@ -20,6 +20,7 @@
       "vault.js",
       "calendar.js",
       "gauth.js",
+      "webpush.js",
       "updater.js",
       "keepalive.js",
       "main.js",

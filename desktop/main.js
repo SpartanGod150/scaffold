@@ -9,6 +9,7 @@ const Modes = require('./modes.js');
 const Vault = require('./vault.js');
 const Calendar = require('./calendar.js');
 const Gauth = require('./gauth.js');
+const WebPush = require('./webpush.js');
 let GBridge; try { GBridge = require('../shared/gbridge.js'); } catch (e) { GBridge = require('./ui/gbridge.js'); }   // packaged app: copied into ui/
 const Updater = require('./updater.js');
 const KeepAlive = require('./keepalive.js');
@@ -78,7 +79,7 @@ function applyPatch(patch, publish) {
   const tests = Object.keys(patch.log || {}).filter((k) => patch.log[k].type === 'test-remind' && !(state.log || {})[k] && patch.log[k].ts > Date.now() - 120000);
   const changed = Engine.merge(state, patch);
   if (changed) Engine.dropPulledCopies(state, Date.now());   // old Google copies from devices on older versions
-  if (tests.length) testRemind();
+  if (tests.length) { testRemind(); pushWeb('🧪 Test reminder', 'Notifications work on this device.', 'test:' + tests[0]); }
   const rel = Object.keys(patch.log || {}).some((k) => patch.log[k].type === 'release' && !(state.log || {})[k] && patch.log[k].ts > Date.now() - 3600e3 && Updater.newer(patch.log[k].v || '0', app.getVersion()));
   if (rel) setTimeout(runUpdate, 5000 + Math.random() * 20000);   // a new version was just released
   if (changed) saveState();
@@ -158,13 +159,17 @@ function evaluate() {
   rem.forEach((x) => {
     const it = x.item;
     const when = !it.hasDue ? 'no deadline' : it.status === 'late' ? (it.dueToday ? 'late since ' + hm(it.due) : 'overdue since ' + it.deadlineDay) : it.future ? 'due ' + it.deadlineDay + ' ' + hm(it.due) : 'due ' + hm(it.due);
-    notify(`${it.task.emoji || '⏰'} ${it.task.title}`, (it.task.desc ? Engine.plainNote(it.task.desc).trim() + '\n' : '') + `Time for this · ${when}`);
+    const body = (it.task.desc ? Engine.plainNote(it.task.desc).trim() + '\n' : '') + `Time for this · ${when}`;
+    notify(`${it.task.emoji || '⏰'} ${it.task.title}`, body);
+    pushWeb(`${it.task.emoji || '⏰'} ${it.task.title}`, body, `r:${it.id}:${Math.floor(x.at / 60000)}`);
     if (x.popup && !r.lock) showPopup(it.id);
   });
   // event reminders (Nudge = notification, Nag = pop-up too)
   Engine.eventReminders(Object.assign({}, state, { gev }), local.lastCheckEv || now - 60000, now).forEach((h) => {
     const e = (state.events || {})[h.id] || gev[h.id] || {};
-    notify(`📅 ${h.title}`, (e.desc ? Engine.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + Engine.remWhen(h));
+    const ebody = (e.desc ? Engine.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + Engine.remWhen(h);
+    notify(`📅 ${h.title}`, ebody);
+    pushWeb(`📅 ${h.title}`, ebody, `e:${h.key}:${h.m}`);
     if (h.popup && !r.lock) showPopup(h.key, 'evremind');
   });
   local.lastCheckEv = now;
@@ -190,6 +195,26 @@ function keepAlive(on) {
     if (kaChild) { try { process.kill(kaChild.pid); } catch (e) {} kaChild = null; }
     if (app.isPackaged) safe('keepalive-os', () => KeepAlive.removeOsJob());
   }
+}
+// Reminders for the web version (an iPhone with Scaffold on its Home Screen…) while its page is closed: sent as Web Push.
+// Computers that are on take turns: the first one sends at once and marks it in the shared acks; the next waits 15 s per place
+// and only sends if nobody marked it (so there is one buzz, and still one if the first computer is off).
+function pushWeb(title, body, tag) {
+  const t = WebPush.targets(state);
+  if (!t) return;
+  const now = Date.now(), seen = {}, plat = {};
+  Object.keys(state.devs || {}).forEach((k) => { const r = state.devs[k]; if (!r || r.del) return; const b = k.split('#')[0]; seen[b] = Math.max(seen[b] || 0, r.ts || 0); if (r.platform) plat[b] = r.platform; });
+  const live = Object.keys(seen).filter((id) => now - seen[id] < 3 * 864e5 && (plat[id] === 'mac' || plat[id] === 'win')).sort();
+  const rank = Math.max(0, live.indexOf(local.deviceId));
+  const go = () => {
+    if ((state.acks || {})['wp:' + tag]) return;
+    applyPatch(Engine.opAck('wp:' + tag, local.deviceId, Date.now()), true);
+    t.subs.forEach((s) => WebPush.send(s.sub, t.vapid, { title, body, tag }).then((r) => {
+      if (r.gone) applyPatch(Engine.opDel('cfg', s, local.deviceId, Date.now()), true);   // the browser dropped it: forget the address
+      else if (r.status >= 300) console.error('web push', r.status, r.text);
+    }).catch((e) => console.error('web push', e.message)));
+  };
+  if (rank === 0) go(); else setTimeout(go, rank * 15000);
 }
 function hm(t) { const d = new Date(t); return Engine.pad(d.getHours()) + ':' + Engine.pad(d.getMinutes()); }
 

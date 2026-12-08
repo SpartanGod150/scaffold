@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scaffold</title>
-<meta name="description" content="Scaffold: reminders, pop-ups and focus locks for people with ADHD, on Android, Windows and Mac.">
+<meta name="description" content="Scaffold: reminders, pop-ups and focus locks for people with ADHD, on Android, Windows, Mac and iPhone (web).">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -17,6 +17,7 @@
     <a class="btn off" data-asset="Scaffold.apk" href="#">Android<small>phone or tablet</small></a>
     <a class="btn off" data-asset="Scaffold-win-x64.zip" href="#">Windows<small>Windows 10 or 11</small></a>
     <a class="btn off" data-asset="Scaffold-mac-arm64.zip" href="#">Mac<small>Apple chip (M1 or newer)</small></a>
+    <a class="btn off" data-web="app/" href="#">iPhone<small>web version, nothing to download</small></a>
   </div>
   <p class="alt">Older Mac with an Intel chip? <a class="off" data-asset="Scaffold-mac-x64.zip" href="#">Download the Intel version</a></p>
   <p class="alt" id="ver">Checking the current version…</p>
@@ -33,6 +34,11 @@
       <li>Unzip it, then open <b>Scaffold.exe</b>. If Windows warns you, click <b>More info → Run anyway</b>.</li>
       <li>Follow the setup.</li>
     </ol></div>
+    <div class="card"><h3>📲 iPhone (web version)</h3><ol>
+      <li>Open this page in <b>Safari</b> on your iPhone and tap <b>iPhone</b> above.</li>
+      <li>Tap <b>Share</b> (the square with an arrow), then <b>Add to Home Screen</b>. Open Scaffold from the Home Screen.</li>
+      <li>Follow the setup. To get reminders, open <b>Settings → This device</b> and turn on notifications (iOS 16.4 or newer).</li>
+    </ol><p class="alt" style="text-align:left">The web version has your habits, tasks, notes, calendar and reminders. It can’t lock the phone or block apps. It also works in any computer browser.</p></div>
     <div class="card"><h3>🍎 Mac</h3><ol>
       <li>Click <b>Mac</b> above and download the file.</li>
       <li>Unzip it and drag <b>Scaffold</b> into Applications. Open it. If macOS blocks it, go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</li>
@@ -54,6 +60,7 @@
     .then(function (t) {
       var v = (t || '').trim().replace(/^v/, '');
       if (!/^\d+\.\d+\.\d+$/.test(v)) { ver.textContent = 'Coming soon: the first test version isn’t out yet.'; return; }
+      document.querySelectorAll('[data-web]').forEach(function (a) { a.href = a.getAttribute('data-web'); a.classList.remove('off'); });
       document.querySelectorAll('[data-asset]').forEach(function (a) {
         a.href = 'https://github.com/' + repo + '/releases/download/v' + v + '/' + a.getAttribute('data-asset');
         a.classList.remove('off');

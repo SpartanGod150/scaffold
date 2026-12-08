@@ -390,9 +390,13 @@
     celebrate: function (el) { B.setLocal('celebrate', JSON.stringify(el.checked)); if (el.checked && B.celebrate) B.celebrate(); },
     saveVault: function () { B.setLocal('vaultPath', JSON.stringify(document.getElementById('vault-path').value.trim())); toast('Looking for your projects…'); },
     gSignIn: function () { if (!B.google) return toast('Update Scaffold to sign in with Google'); B.google('signin'); S.local.gsign = { busy: true }; render(); },
+    webReload: function () { B.reloadApp(); },
+    webPushOn: function () { B.enablePush().then(function (e) { toast(e ? '⚠️ ' + e : '✅ Reminders will arrive while Scaffold is closed'); render(); }); },
+    webPushOff: function () { B.disablePush().then(function () { toast('Turned off'); render(); }); },
+    webNotif: function () { B.askNotifications().then(function (p) { toast(p === 'granted' ? '🔔 Notifications are on' : p === 'denied' ? 'Notifications are blocked: allow them in your browser or phone settings' : 'Notifications aren’t available here'); render(); }); },
     gCancel: function () { B.google('cancel'); S.local.gsign = {}; render(); },
     gSignOut: function () {
-      confirmBox('Disconnect Google Calendar?', 'On every device: Google events leave Scaffold, and Scaffold stops sending events to Google. Nothing is deleted from Google.', 'Disconnect', function () { B.google('signout'); toast('Disconnected'); });
+      confirmBox('Disconnect Google Calendar?', PLATFORM === 'web' ? 'On this device: Google events leave Scaffold. Nothing is deleted from Google.' : 'On every device: Google events leave Scaffold, and Scaffold stops sending events to Google. Nothing is deleted from Google.', 'Disconnect', function () { B.google('signout'); toast('Disconnected'); });
     },
     copyScript: function () { copy(window.GCAL_SCRIPT.replace('__SECRET__', S.local.calSecret || '')); },
     saveFb: function () {
@@ -439,11 +443,11 @@
     document.body.className = 'p-' + PLATFORM + ' m-' + S.mode;
     var notes = S.r.notes;
     popIdle(PLATFORM === 'android' && !!(notes.length || ((S.mode === 'remind' || S.mode === 'evremind') && !(S.r.lock && !S.r.paused))));
-    if (notes.length && (S.mode === 'note' || PLATFORM === 'android')) return paint(noteView(notes[0], notes.length));
+    if (notes.length && (S.mode === 'note' || PLATFORM === 'android' || PLATFORM === 'web')) return paint(noteView(notes[0], notes.length));
     if (S.mode === 'note') return B.closeWindow();
     var timer = S.local.timer;
     if (timer && timer.endsAt > now()) return paint(timerView(timer));
-    var lockHere = S.r.lock && !S.r.paused;
+    var lockHere = S.r.lock && !S.r.paused && PLATFORM !== 'web';   // a browser can't lock anything
     if (lockHere) return paint(blockView(S.r.lock));
     if (S.mode === 'closeprog') return paint(closeProgView());
     if (S.mode === 'block') { S.mode = 'main'; if (PLATFORM === 'desktop') return B.closeWindow(); }
@@ -483,7 +487,7 @@
       '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" title="Settings">⚙️</button></div>' +
       '</header>' +
       (S.r.lock && !S.r.paused ? '<div class="banner lockb">🔒 <b>' + esc(S.r.lock.task.title) + '</b> is overdue: ' + 'every device is in ' + esc(lockModeName(S.r.lock.task)) + ' Mode' + ' until it is done.</div>' : '') +
-      (S.r.notes.length && PLATFORM !== 'android' ? '<div class="banner noteb">📌 ' + S.r.notes.length + ' note' + (S.r.notes.length > 1 ? 's' : '') + ' waiting: ' + esc(E.plainNote(S.r.notes[0].note.text).split('\n')[0].slice(0, 60)) + '</div>' : '') +
+      (S.r.notes.length && PLATFORM !== 'android' && PLATFORM !== 'web' ? '<div class="banner noteb">📌 ' + S.r.notes.length + ' note' + (S.r.notes.length > 1 ? 's' : '') + ' waiting: ' + esc(E.plainNote(S.r.notes[0].note.text).split('\n')[0].slice(0, 60)) + '</div>' : '') +
       (S.r.paused ? '<div class="banner">Scaffold is <b>OFF on every device</b>. Nothing will lock or pop up until you press Resume.</div>' : '') +
       '<main class="view">' + views[S.view]() + '</main>' +
       '<nav class="tabs">' + nav + '</nav>';
@@ -1496,10 +1500,10 @@
       x.apps = [].concat.apply([], x.parts.map(function (r) { return r.apps || []; })); delete x.parts;
       x.inactive = x.id !== myDev() && now() - x.seen > DEV_IDLE; return x;
     }).filter(function (x) { return x.name; });
-    if (myDev() && !by[myDev()]) out.push({ id: myDev(), name: S.local.deviceName || 'This device', platform: PLATFORM === 'android' ? 'android' : /mac/i.test(navigator.platform) ? 'mac' : 'win', apps: PLATFORM === 'android' ? listApps().map(function (a) { return { id: a.pkg, label: a.label }; }) : [] });
+    if (myDev() && !by[myDev()] && PLATFORM !== 'web') out.push({ id: myDev(), name: S.local.deviceName || 'This device', platform: PLATFORM === 'android' ? 'android' : /mac/i.test(navigator.platform) ? 'mac' : 'win', apps: PLATFORM === 'android' ? listApps().map(function (a) { return { id: a.pkg, label: a.label }; }) : [] });
     return out.sort(function (a, b) { return (a.id === myDev() ? -1 : 0) - (b.id === myDev() ? -1 : 0) || (a.inactive ? 1 : 0) - (b.inactive ? 1 : 0) || a.name.localeCompare(b.name); });
   }
-  var DEV_ICON = { android: '📱', mac: '💻', win: '🖥️' };
+  var DEV_ICON = { android: '📱', mac: '💻', win: '🖥️', web: '🌐' };
   // A device that hasn't checked in for 3 days (uninstalled, or off) shows as inactive. Each running Scaffold checks in every 6 h.
   var DEV_IDLE = 3 * 864e5;
   function devTag(d) { return d.inactive ? ' <small class="dev-off" title="Not seen since ' + esc(niceDay(E.dateKey(d.seen))) + '. It comes back by itself if Scaffold runs there again.">· inactive</small>' : ''; }
@@ -1712,7 +1716,7 @@
     setup += '<label class="field">This device<input id="dev-name" value="' + esc(L.deviceName) + '"></label><button class="btn ghost sm" data-a="saveName">Save name</button></section>';
     setup += googlePanel();
     var stOn = strict(), running = !!((S.r.lock && !S.r.paused) || E.activeMode(S.state, now(), S.r));
-    setup += '<section class="panel"><h3>🔒 Presence features</h3><p>Let Scaffold lock your devices until a task is done, and block apps and websites during events. When off, Scaffold only reminds you.</p>' +
+    if (PLATFORM !== 'web') setup += '<section class="panel"><h3>🔒 Presence features</h3><p>Let Scaffold lock your devices until a task is done, and block apps and websites during events. When off, Scaffold only reminds you.</p>' +
       '<label class="check"><button type="button" class="switch' + (stOn ? ' on' : '') + '" data-a="toggleStrict"' + (stOn && running ? ' disabled' : '') + '><i></i></button> ' + (stOn ? 'On' : 'Off') + '</label>' +
       (stOn && running ? '<p class="muted">Can’t be turned off while a lock or mode is running. ⛔ Stop all still works.</p>' : '') + '</section>';
     setGroup('setup', '🔗', 'Setup', setupSum(L), setup);
@@ -1724,13 +1728,14 @@
       dev += '<section class="panel"><h3>💻 This computer</h3><label class="check"><input type="checkbox" data-change="autostart"' + (L.autostart ? ' checked' : '') + '> Start Scaffold when the computer starts</label>' +
         '<p class="muted">What gets blocked is set in 🛡️ Modes. Emergency stop shortcut: <b>Ctrl+Alt+Shift+K</b> (⌘ on Mac).</p></section>';
     }
+    if (PLATFORM === 'web') dev += webNotifPanel(L);
     if (PLATFORM === 'android') dev += '<section class="panel"><h3>📳 Vibration</h3><label class="check"><input type="checkbox" data-change="celebrate"' + (L.celebrate !== false ? ' checked' : '') + '> Vibrate when I mark something done</label></section>';
-    setGroup('device', PLATFORM === 'desktop' ? '💻' : '📱', 'This device', PLATFORM === 'desktop' ? (L.autostart ? 'Starts with the computer' : 'Permissions and startup') : 'Permissions', dev);
+    setGroup('device', PLATFORM === 'desktop' ? '💻' : '📱', 'This device', PLATFORM === 'desktop' ? (L.autostart ? 'Starts with the computer' : 'Permissions and startup') : PLATFORM === 'web' ? 'Notifications' : 'Permissions', dev);
     // ---- Updates: the update button + what the latest main version brought
     var U = L.update || {};
-    var up = '<section class="panel"><h3>⬆️ Updates</h3><p>Version <b>' + esc(L.version || '?') + '</b>. ' + (PLATFORM === 'android' ? 'New versions download by themselves; Android may ask you to tap Install.' : 'New versions install by themselves, never during a lock.') + '</p>' +
+    var up = '<section class="panel"><h3>⬆️ Updates</h3><p>Version <b>' + esc(L.version || '?') + '</b>. ' + (PLATFORM === 'web' ? 'The web version is always the newest one each time you open it.' : PLATFORM === 'android' ? 'New versions download by themselves; Android may ask you to tap Install.' : 'New versions install by themselves, never during a lock.') + '</p>' +
       (U.status ? '<p class="muted">Last check: ' + esc(U.status) + (U.checked ? ' (' + new Date(U.checked).toLocaleString() + ')' : '') + '</p>' : '') +
-      '<div class="row-btns" id="updBox">' + updBtn() + '</div></section>';
+      (PLATFORM === 'web' ? '<div class="row-btns"><button class="btn" data-a="webReload">Reload now</button></div>' : '<div class="row-btns" id="updBox">' + updBtn() + '</div>') + '</section>';
     up += whatsNewPanel();
     setGroup('updates', '⬆️', 'Updates', 'Version ' + (L.version || '?') + (U.status ? ' · ' + U.status : ''), up);
     // ---- Developer (the dev's devices only): Firebase address, Obsidian, Apps Script
@@ -1771,8 +1776,41 @@
   }
 
 
+  // Web version: what notifications need on this device (iPhone: the app must be on the Home Screen first).
+  function webNotifPanel(L) {
+    var W = L.web || {}, h = '<section class="panel"><h3>🔔 Notifications</h3>';
+    if (!W.supported) return h + '<p>' + (W.ios && !W.standalone ? 'On iPhone, first add Scaffold to your Home Screen: tap <b>Share</b> (the square with an arrow), then <b>Add to Home Screen</b>. Open it from there.' : 'This browser can’t show notifications.') + '</p></section>';
+    if (W.permission === 'granted') h += '<p>✅ Notifications are on. They show while Scaffold is open or in the background.</p>';
+    else if (W.permission === 'denied') h += '<p>⚠️ Notifications are blocked for Scaffold. Turn them on in your ' + (W.ios ? 'iPhone’s Settings → Notifications → Scaffold' : 'browser’s site settings') + '.</p>';
+    else h += '<p>Let Scaffold remind you.' + (W.ios && !W.standalone ? ' On iPhone this works once Scaffold is on your Home Screen (Share → Add to Home Screen).' : '') + '</p><button class="btn primary" data-a="webNotif">Turn on notifications</button>';
+    if (W.permission === 'granted' && W.push) h += W.pushOn ? '<p>✅ Reminders also arrive while Scaffold is closed (a computer that is on sends them).</p><button class="btn ghost sm" data-a="webPushOff">Turn off</button>'
+      : '<p>Get reminders even when Scaffold is closed? A computer that is on has to be connected to your devices to send them.</p><button class="btn primary" data-a="webPushOn">Turn on reminders while closed</button>';
+    if (W.pushErr) h += '<p class="muted">⚠️ ' + esc(W.pushErr) + '</p>';
+    return h + '<p class="muted">Pop-ups appear inside Scaffold while it is open. A browser can’t lock your device or block apps, so those features aren’t here.</p>' +
+      '<button class="btn ghost sm" data-a="test" data-id="remind">Send a test reminder</button></section>';
+  }
+  // The web version signs in to Google on its own (Google gives a browser one hour of access at a time) and only reads:
+  // edits made here reach Google through a computer or an Android phone that is signed in.
+  function webGooglePanel() {
+    var L = S.local, G = L.gsign || {}, C = L.cal || {}, on = !!L.gtok, live = !!(L.gtok && L.gtok.ok), shared = E.google(S.state);
+    var h = '<section class="panel"><h3>📅 Google Calendar</h3>';
+    if (!L.webClient) return h + '<p class="muted">Google Calendar on the web version isn’t available yet.</p></section>';
+    if (on) {
+      h += '<p>' + (live ? '✅ Your Google events show on this device.' : '⏳ Google access ended (it lasts one hour). Tap Reconnect.') + '</p>';
+      if (C.status) h += '<p class="muted">Status: <span class="dot ' + (/read/.test(C.status) ? 'ok' : '') + '"></span>' + esc(C.status) + '</p>';
+      h += '<div class="row-btns"><button class="btn' + (live ? ' ghost sm' : ' primary') + '" data-a="gSignIn">Reconnect</button><button class="btn ghost sm" data-a="gSignOut">Disconnect</button></div>';
+    } else {
+      h += '<p>Your Google Calendar events show up here. Events you make in Scaffold reach Google through your computer or Android phone' + (shared ? ' (they’re signed in)' : ' once one of them is signed in') + '.</p>';
+      if (G.busy) return h + '<p>⏳ <b>Finish signing in on Google’s page.</b></p><button class="btn ghost sm" data-a="gCancel">Cancel</button></section>';
+      if (G.err) h += '<p class="muted">⚠️ ' + esc(G.err) + '</p>';
+      h += '<button class="btn" data-a="gSignIn">Sign in with Google</button><p class="muted">Google may say it hasn’t verified Scaffold yet. Tap <b>Advanced → Go to Scaffold</b> to continue.</p>';
+    }
+    return h + '</section>';
+  }
+
   /* "Sign in with Google": one sign-in covers every device (shared through the encrypted sync). */
   function googlePanel() {
+    if (PLATFORM === 'web') return webGooglePanel();
     var L = S.local, g = E.google(S.state), G = L.gsign || {}, C = L.cal || {};
     var h = '<section class="panel"><h3>📅 Google Calendar</h3>';
     if (g) {
@@ -2940,9 +2978,9 @@
     if (!v) { if (S.local.syncCode) { try { localStorage.setItem('scaffold-setup', 'done'); } catch (e) {} return 0; } return 1; }
     return +v || 0;
   }
-  function setupNext(from) { var n = from + 1; if (n === 4 && PLATFORM !== 'android') n = 5; setupSet(n > 5 ? 'done' : String(n)); }
+  function setupNext(from) { var n = from + 1; if (PLATFORM === 'web' && n > 3) n = 6; else if (n === 4 && PLATFORM !== 'android') n = 5; setupSet(n > 5 ? 'done' : String(n)); }
   function setupView() {
-    var st = setupStep(), L = S.local, steps = PLATFORM === 'android' ? [1, 2, 3, 4, 5] : [1, 2, 3, 5], h = '<section class="setup"><div class="setup-dots">';
+    var st = setupStep(), L = S.local, steps = PLATFORM === 'android' ? [1, 2, 3, 4, 5] : PLATFORM === 'web' ? [1, 2, 3] : [1, 2, 3, 5], h = '<section class="setup"><div class="setup-dots">';
     steps.forEach(function (i) { h += '<i class="' + (i === st ? 'on' : i < st ? 'done' : '') + '"></i>'; });
     h += '</div>';
     if (st === 1) h += '<h1>Welcome to Scaffold 👋</h1><p class="lead">Reminders, pop-ups and focus help, on all your devices.</p>' +
@@ -2957,7 +2995,7 @@
       else h += '<p class="lead">Do you use Scaffold on another device?</p><div class="setup-btns col"><button class="btn primary" data-a="setupJoin" data-id="1">Yes</button>' +
         '<button class="btn" data-a="setupFirst">No, this is my first</button></div>';
     } else if (st === 3) {
-      var g = E.google(S.state);
+      var g = PLATFORM === 'web' ? (S.local.gtok && S.local.gtok.ok) : E.google(S.state);
       h += '<h1>Google Calendar</h1>' + (g ? '<p>✅ Already connected' + (g.email ? ' as <b>' + esc(g.email) + '</b>' : '') + '.</p><div class="setup-btns"><button class="btn primary" data-a="setupGo" data-id="3">Next</button></div>'
         : '<p class="lead">Show your Google Calendar in Scaffold?</p><p>Events you make in Scaffold go to Google too.</p>' + googlePanel() +
           '<div class="setup-btns"><button class="btn ghost" data-a="setupGo" data-id="3">Skip</button></div>');
@@ -3091,6 +3129,12 @@
   function gSoon() { if (PLATFORM !== 'android') return; clearTimeout(gT); gT = setTimeout(gSync, 3000); }
   setTimeout(gSync, 8000); setInterval(gSync, 3 * 60000);
 
+  // Web version: a reminder pop-up (or "back to the app") drawn inside this page; says no while the user is editing something.
+  window.__webMode = function (mode, task) {
+    if (mode !== 'main' && (S.modalOpen || S.dragging || S.noteEdit || document.querySelector('.top-layer'))) return false;
+    S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; render(); return true;
+  };
+  window.__webModeNow = function () { return S.mode; };
   window.onNative = function () { if (S.dragging || S.noteEdit) { load(); return; } if (!S.modalOpen) render(); else load(); paintUpd(); };
   if (B.onNative) B.onNative(function () { window.onNative(); });   // desktop: the main process says something changed
   // "Check for updates now" button: live state while a check runs, then the result right away.

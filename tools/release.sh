@@ -32,6 +32,8 @@ node tests/labels.test.js >/dev/null
 node tests/sync.stress.test.js >/dev/null
 node tests/relay.mock.test.js >/dev/null
 node tests/modes.guard.test.js >/dev/null
+node tests/websync.test.js >/dev/null
+node tests/webpush.test.js >/dev/null
 
 echo "== build"
 REL=release; rm -rf "$REL" desktop/dist; mkdir -p "$REL"
