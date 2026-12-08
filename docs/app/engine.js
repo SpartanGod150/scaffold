@@ -1,0 +1,1012 @@
+/* Scaffold engine: the rules every device follows.
+   Used by the UI, the desktop app and the Claude command. android/src/.../Engine.java mirrors it: keep both in sync.
+
+   State is a set of last-writer-wins records, so any two copies merge the same way on every device:
+   tasks    habits (kept under the old name so existing data still works)
+   todos    tasks: done once, optional deadline, optional project (old repeating ones are turned into habits)
+   projects user projects, optionally linked to a vault project
+   events   calendar events (two-way with Google Calendar through the desktop bridge)
+   notes    reminder notes that pop up every N minutes until dismissed
+   acks     note dismissals { noteId: { at } }
+   vault    catalog of active Obsidian projects, published by the desktops
+   comps    completions { id@period }, snoozes { id@day }, log { id: event }, pause { on }
+   offs     habit days switched on or off by hand { id@day (or id@period): { v: 'off' | 'on' | '' } }; an off day doesn't count
+   sess     sessions of designated periods (events linked to a task, habit or project)
+   modes    restriction modes; devs: each device's name, platform and installed apps (for editing its lists from anywhere) */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Engine = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  var MIN = 60000, DAY = 1440 * MIN;
+  var NAG_STOP = '23:30';
+  var MAX_SNOOZES = 2;
+  var SNOOZE_MIN = 10;
+  // Built-in instant sync (Firebase), used unless the shared settings name another one (cfg.fb). Every user's messages are
+  // encrypted with their own sync code, under a topic made from it, so users never see each other's data.
+  var FB_DEFAULT = 'https://scaffold-sync-default-rtdb.firebaseio.com';
+  function fbUrl(state) { var f = state && state.cfg && state.cfg.fb; return f && !f.del && f.url ? f.url : FB_DEFAULT; }
+  // The dev's own devices (cfg.dev, set only in the dev's sync data) get every small update and the dev-only tools.
+  // Everyone else (testers) only gets the versions promoted in the repo's stable.txt, and never sees the dev tools.
+  function devMode(state) { var d = state && state.cfg && state.cfg.dev; return !!(d && !d.del && d.on); }
+  // Strict features (0.7, user's picks): one switch for every device. Off: no deadline locks and no restriction modes (the
+  // settings stay, they just do nothing). Starts on for the dev's devices, off for everyone else until they turn it on.
+  function strictOn(state) { var r = state && state.cfg && state.cfg.strict; return r && !r.del ? !!r.on : devMode(state); }
+  // "Sign in with Google": cfg.google = { rt (refresh key), email, by (the device that signed in) }, shared by all devices.
+  function google(state) { var g = state && state.cfg && state.cfg.google; return g && !g.del && g.rt ? g : null; }
+  /* The one device that sends Scaffold's calendar edits to Google (every device reads Google itself). A computer that
+     checked in within 3 days if there is one (they run all the time; the lowest id, so all devices agree), else the
+     device that signed in, else any recently seen device. */
+  function gPusher(state, now) {
+    var g = google(state); if (!g) return '';
+    var d = (state && state.devs) || {}, seen = {}, plat = {}, IDLE = 3 * 864e5;
+    Object.keys(d).forEach(function (k) {
+      var r = d[k]; if (!r || r.del) return;
+      var base = k.split('#')[0]; seen[base] = Math.max(seen[base] || 0, r.ts || 0);
+      if (r.platform) plat[base] = r.platform;
+    });
+    var live = Object.keys(seen).filter(function (id) { return now - seen[id] < IDLE; }).sort();
+    var pcs = live.filter(function (id) { return plat[id] === 'mac' || plat[id] === 'win'; });
+    if (pcs.length) return pcs[0];
+    if (g.by && (live.indexOf(g.by) >= 0 || !live.length)) return g.by;
+    return live[0] || g.by || '';
+  }
+  var MAPS = ['tasks', 'todos', 'projects', 'events', 'notes', 'acks', 'vault', 'comps', 'snoozes', 'log', 'cfg', 'marks', 'sess', 'modes', 'devs', 'offs'];   // cfg.relay = Google backup mailbox {url, secret}; marks = "Show in monthly" per event (key: event id, or 'gid:'+gid for repeating Google events)
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dateKey(t) { var d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function at(t, hhmm) {
+    var d = new Date(t), p = String(hhmm || '00:00').split(':');
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), +p[0] || 0, +p[1] || 0, 0, 0).getTime();
+  }
+  function fromKey(key) { var p = String(key).split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12).getTime(); }
+  function addDays(t, n) { var d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).getTime(); }
+  function daysBetween(a, b) { return Math.round((fromKey(dateKey(b)) - fromKey(dateKey(a))) / DAY); }
+  function midnightAfter(t) { var d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime(); }
+  function compKey(taskId, day) { return taskId + '@' + day; }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function hhmm(t) { var d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+
+  function emptyState() {
+    var s = { v: 2, pause: { on: false, ts: 0, by: '' } };
+    MAPS.forEach(function (m) { s[m] = {}; });
+    return s;
+  }
+
+  function newer(a, b) {
+    if (!a) return false;
+    if (!b) return true;
+    var ta = a.ts || 0, tb = b.ts || 0;
+    if (ta !== tb) return ta > tb;
+    return (a.by || '') > (b.by || '');
+  }
+
+  function merge(into, inc) {
+    var changed = false;
+    if (!inc) return false;
+    _evEnd.s = null;   // the event ends below were read from the old state
+    MAPS.forEach(function (m) {
+      if (!inc[m]) return;
+      into[m] = into[m] || {};
+      Object.keys(inc[m]).forEach(function (k) {
+        if (m === 'events' && inc[m][k] && into[m][k]) {   // two devices that changed different fields of one event keep both
+          var r = combineEv(inc[m][k], into[m][k]);
+          if (r) { if (r !== into[m][k]) { into[m][k] = r; changed = true; } return; }
+        }
+        if (newer(inc[m][k], into[m][k])) { into[m][k] = inc[m][k]; changed = true; }
+      });
+    });
+    if (inc.pause && newer(inc.pause, into.pause)) { into.pause = inc.pause; changed = true; }
+    return changed;
+  }
+
+  // ---------- habits ----------
+  // Habits repeat forever and keep a record of each period. repeat: 'weekdays' (the default: on the picked weekdays,
+  // none = every day; each day is a period), 'week' (dueDay 0=Mon..6=Sun; weeks Sun → Sat), 'month' (dueDay 1..31), 'every' (every N days from date).
+  function weekdayOk(task, t) {
+    var wd = new Date(t).getDay();
+    return !task.days || !task.days.length || task.days.indexOf(wd) >= 0;
+  }
+  function schedPeriod(task, t) {
+    if (!task || task.del || task.active === false) return null;
+    var today = dateKey(t), rep = task.repeat || 'weekdays';
+    if (today < (task.from || '0000-00-00')) return null;
+    if (rep === 'week' || rep === 'month') return periodOf({ repeat: rep, dueDay: task.dueDay }, t);
+    if (rep === 'every') return periodOf({ repeat: 'days', every: task.every, date: task.date || task.from }, t);
+    if (!weekdayOk(task, t)) return null;
+    return { key: today, first: today, deadline: today };
+  }
+  // ---------- "At the end of the event": the deadline is when the event linked to the habit / task ends ----------
+  // Looked up per state for a few seconds (merge() clears it): { 'YYYY-MM-DD' (the day a linked block starts): when the last one that day ends }.
+  var _evEnd = { s: null, t: 0, m: {} };
+  function eventEnd(state, k, id, day) {
+    var c = _evEnd, now = Date.now();
+    if (c.s !== state || now - c.t > 3000) c = _evEnd = { s: state, t: now, m: {} };
+    var key = k + ':' + id, map = c.m[key];
+    if (!map) {
+      map = c.m[key] = {};
+      var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, pid = k === 'todo' && state.todos && state.todos[id] ? state.todos[id].project : '';
+      Object.keys(evs).forEach(function (eid) {
+        var e = evs[eid]; if (!e || e.del) return;
+        var L = linkOf(ix, e); if (!L) return;
+        if (L.link.k !== k || L.link.id !== id) {
+          var s = sess[sessKey(L, e)];
+          if (!(k === 'todo' && L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
+        }
+        var d = dateKey(e.start), en = e.end || e.start;
+        if (!map[d] || en > map[d]) map[d] = en;
+      });
+    }
+    return map[day] || 0;
+  }
+  // One day of a habit: its period (null = nothing scheduled), whether it counts by default, any by-hand switch, and whether it counts now.
+  // By default a day counts when it is scheduled, and (with the deadline at the end of the event) when an event is linked that day.
+  // A by-hand switch (state.offs) turns a day off, or on (even one that isn't scheduled).
+  function habitDay(task, t, state) {
+    var p = schedPeriod(task, t), day = dateKey(t), rep = task && (task.repeat || 'weekdays');
+    if (!task) return { p: null, def: false, v: '', on: false };
+    var def = !!p;
+    if (p && state && task.id && task.dueMode === 'event' && rep === 'weekdays' && task.dueOn !== false && !eventEnd(state, 'habit', task.id, day)) def = false;
+    var o = state && task.id && !task.del && task.active !== false ? (state.offs || {})[compKey(task.id, p ? p.key : day)] : null, v = (o && o.v) || '';
+    if (!p && v === 'on' && rep === 'weekdays' && !task.del && task.active !== false && day >= (task.from || '0000-00-00')) p = { key: day, first: day, deadline: day };
+    return { p: p, def: def, v: v, on: !p ? false : v === 'on' ? true : v === 'off' ? false : def };
+  }
+  function habitPeriod(task, t, state) { var d = habitDay(task, t, state); return d.on ? d.p : null; }
+  function scheduledOn(task, t) { return !!habitPeriod(task, t); }
+
+  // ---------- how hard Scaffold pushes (habits and tasks alike) ----------
+  // push: 'off' | 'nudge' (notifications) | 'nag' (pop-ups), every `remind` minutes inside the reminder window rfrom–rto,
+  // every day until it is done. lock: every device locks at the deadline until it is done (needs a deadline).
+  // Habit deadline: dueOn + due (a time each day of the period's deadline day; blank = end of day). Task deadline: date + due.
+  // Older records had level 1–4 (3 = lock at deadline, 4 = lock from start) and a start–due window: read the same way here.
+  function pushOf(task, kind) {
+    if (task.push) return task.push;
+    if (kind === 'todo' && !task.date && (task.repeat || 'none') === 'none') return 'off';   // old someday tasks never reminded
+    return (task.level || 1) === 1 ? 'nudge' : 'nag';
+  }
+  function lockOf(task) { return task.lock != null ? !!task.lock : (task.level || 1) >= 3; }
+  function hasDue(task, kind) {
+    if (kind === 'todo') return !!task.date || (task.repeat || 'none') !== 'none';
+    return task.dueOn != null ? !!task.dueOn : !!task.due;
+  }
+  function remindWindow(task) { return { from: task.rfrom || task.start || '09:00', to: task.rto || task.due || '21:00' }; }
+
+  // Timing of one item on the day of `now`, for a period p ({key, first, deadline}; deadline null = none).
+  function timing(task, kind, p, now, state) {
+    var push = pushOf(task, kind), rw = remindWindow(task), day = dateKey(now), end = midnightAfter(now) - MIN;
+    var evDue = state && task.dueMode === 'event' && p.deadline && task.id && hasDue(task, kind) ? eventEnd(state, kind, task.id, p.deadline) : 0;   // no linked event that day: a task falls back to the end of the day
+    var due = p.deadline && hasDue(task, kind) ? (evDue || at(fromKey(p.deadline), task.dueMode === 'event' ? '23:59' : task.due || '23:59')) : 0, dueToday = !!due && p.deadline === day;
+    var start = push === 'off' ? at(now, '00:00') : at(now, rw.from), rEnd = rw.to <= rw.from ? end : Math.min(end, at(now, rw.to));
+    var stop = dueToday ? Math.min(Math.max(at(now, NAG_STOP), due + 30 * MIN), end) : rEnd;
+    return { start: start, due: due || end, hasDue: !!due, dueToday: dueToday, rEnd: rEnd, stop: stop, push: push, lock: lockOf(task) && dueToday, future: !!due && p.deadline > day };
+  }
+
+  // When to remind: every `remind` minutes inside the window (every 10 min in the last hour before a deadline that day),
+  // exactly at the deadline, then every 20 min while late. No reminders when push is off.
+  function reminderTimes(task, w) {
+    if (w.push === 'off') return [];
+    var out = [], every = Math.max(1, task.remind || 30), lastHour = w.dueToday ? w.due - 60 * MIN : Infinity;
+    var end = w.dueToday ? Math.min(w.rEnd, w.due) : w.rEnd, t = w.start;
+    // Every N days (N > 1): reminders only on every Nth day, counted from the day the item was last saved.
+    var nd = every >= 1440 ? Math.round(every / 1440) : 1;
+    if (nd > 1 && ((daysBetween(task.ts || 0, w.start) % nd) + nd) % nd !== 0) end = t;
+    while (t < end && out.length < 1500) {
+      out.push(t);
+      var nt = t + (t >= lastHour ? Math.min(10, every) : every) * MIN;
+      if (t < lastHour && nt > lastHour) nt = lastHour;
+      t = nt;
+    }
+    if (w.dueToday) for (t = w.due; t < w.stop && out.length < 1500; t += 20 * MIN) out.push(t);
+    return out;
+  }
+
+  // ---------- tasks (todos) ----------
+  // A task is done once and then it is gone. date = its deadline day (none = no deadline), due = the deadline time.
+  // periodOf also serves habit periods, and old repeating tasks until they are turned into habits.
+  // repeat: 'none', 'custom' (picked weekdays), 'week' (dueDay 0=Mon..6=Sun), 'month' (dueDay 1..31), 'days' (every N days from date)
+  function periodOf(todo, t) {
+    var rep = todo.repeat || 'none', today = dateKey(t);
+    if (rep === 'week') {
+      // Weeks run Sunday → Saturday (dueDay stays 0=Mon..6=Sun; Sunday is the week's first day). No dueDay = Saturday.
+      var sun = addDays(t, -new Date(t).getDay()), dd = todo.dueDay == null ? 5 : +todo.dueDay;
+      return { key: 'W' + dateKey(sun), first: dateKey(sun), deadline: dateKey(addDays(sun, (dd + 1) % 7)) };
+    }
+    if (rep === 'month') {
+      var m = new Date(t), last = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+      var day = Math.min(todo.dueDay ? +todo.dueDay : last, last);
+      return { key: today.slice(0, 7), first: today.slice(0, 8) + '01', deadline: today.slice(0, 8) + pad(day) };
+    }
+    if (rep === 'custom') {   // on the picked weekdays (days: 0=Sun..6=Sat; none = every day), each day is its own period
+      var wd = new Date(t).getDay();
+      if (todo.days && todo.days.length && todo.days.indexOf(wd) < 0) return null;
+      return { key: 'C' + today, first: today, deadline: today };
+    }
+    if (rep === 'days') {
+      var n = Math.max(1, +todo.every || 2), anchor = todo.date || todo.from || today;
+      if (today < anchor) return null;
+      var idx = Math.floor(daysBetween(fromKey(anchor), t) / n), first = addDays(fromKey(anchor), idx * n);
+      return { key: 'D' + dateKey(first), first: dateKey(first), deadline: dateKey(addDays(first, n - 1)) };
+    }
+    if (!todo.date) return null;
+    return { key: 'once', first: todo.date, deadline: todo.date };
+  }
+
+  function todoActive(todo) { return todo && !todo.del && todo.active !== false; }
+
+  // ---------- today ----------
+  // Habits show on their days (every day of a longer period until it is done). A task shows on its deadline day and after it
+  // until done; before it (or with no deadline) only while it has reminders. A finished task stays on the day it was finished.
+  function compute(state, now) {
+    var day = dateKey(now), paused = !!(state.pause && state.pause.on), items = [];
+    var comps = state.comps || {}, snoozes = state.snoozes || {};
+    function push(id, task, kind, key, p) {
+      var c = comps[key], done = !!(c && !c.undone), w = timing(task, kind, p, now, state);
+      var sKey = compKey(id, day), s = snoozes[sKey], snoozedUntil = s && s.until > now ? s.until : 0;
+      var status = done ? 'done' : w.hasDue && now >= w.due ? 'late' : now < w.start ? 'upcoming' : 'open';
+      var it = {
+        id: id, type: kind, task: task, key: key, sKey: sKey, start: w.start, due: w.due, stop: w.stop, rEnd: w.rEnd,
+        hasDue: w.hasDue, dueToday: w.dueToday, future: w.future, push: w.push, deadlineDay: w.hasDue ? p.deadline : null,
+        status: status, done: done, doneKind: done ? (c.kind || 'full') : null,
+        snoozedUntil: snoozedUntil, snoozesLeft: MAX_SNOOZES - (s ? s.n || 0 : 0),
+        locked: !paused && !done && w.lock && now >= w.due && now < w.stop && !snoozedUntil
+      };
+      items.push(it);
+    }
+    Object.keys(state.tasks || {}).forEach(function (id) {
+      var task = state.tasks[id], p = habitPeriod(task, now, state);
+      if (p) push(id, task, 'habit', compKey(id, p.key), p);
+    });
+    Object.keys(state.todos || {}).forEach(function (id) {
+      var todo = state.todos[id];
+      if (!todoActive(todo)) return;
+      if ((todo.repeat || 'none') !== 'none') {   // old repeating task
+        if (day < (todo.from || '0000-00-00')) return;
+        var rp = periodOf(todo, now);
+        if (rp) push(id, todo, 'todo', compKey(id, rp.key), rp);
+        return;
+      }
+      var key = compKey(id, 'once'), c = comps[key];
+      if (c && !c.undone) { if (dateKey(c.ts || 0) === day) push(id, todo, 'todo', key, { key: 'once', deadline: todo.date || null }); return; }
+      if (todo.date ? todo.date > day && pushOf(todo, 'todo') === 'off' : pushOf(todo, 'todo') === 'off') return;
+      push(id, todo, 'todo', key, { key: 'once', deadline: todo.date || null });
+    });
+    items.sort(function (a, b) { return (a.due - b.due) || (a.start - b.start) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+    var lock = null, done = 0;
+    var strict = strictOn(state);
+    items.forEach(function (it) { if (strict && it.locked && !lock) lock = it; if (it.done) done++; });
+    var notes = pendingNotes(state, now);
+    return { day: day, paused: paused, items: items, lock: lock, done: done, total: items.length, notes: notes, next: nextEvent(state, items, now, paused) };
+  }
+
+  function nextEvent(state, items, now, paused) {
+    var best = midnightAfter(now) + 1000;
+    if (paused) return best;
+    items.forEach(function (it) {
+      if (it.done) return;
+      var cands = reminderTimes(it.task, it).concat([it.start], it.dueToday ? [it.due, it.stop] : []);
+      if (it.snoozedUntil) cands.push(it.snoozedUntil);
+      cands.forEach(function (t) { if (t > now && t < best) best = t; });
+    });
+    Object.keys(state.notes || {}).forEach(function (id) {
+      var n = notePops(state.notes[id], now);
+      if (n.next && n.next > now && n.next < best) best = n.next;
+    });
+    return best;
+  }
+
+  // Reminders that fall in (from, to]. At most one per item; stale ones (over 30 min old) are skipped.
+  // Nag reminders pop up; nudges are notifications, except at and after a deadline.
+  function dueReminders(state, from, to) {
+    var r = compute(state, to);
+    if (r.paused) return [];
+    from = Math.max(from, to - 30 * MIN);
+    var out = [];
+    r.items.forEach(function (it) {
+      if (it.done || it.snoozedUntil) return;
+      var hit = 0;
+      reminderTimes(it.task, it).forEach(function (t) { if (t > from && t <= to) hit = t; });
+      var s = (state.snoozes || {})[it.sKey];
+      if (s && s.until > from && s.until <= to) hit = Math.max(hit, s.until);
+      if (hit) out.push({ id: it.id, item: it, at: hit, popup: it.push === 'nag' || (it.dueToday && hit >= it.due) });
+    });
+    return out;
+  }
+
+  // ---------- reminder notes ----------
+  // days: weekdays (0=Sun..6=Sat) the note is active; none = every day. A window that crosses midnight belongs to the day it starts.
+  function dayOk(note, t) { var ds = note.days; return !ds || !ds.length || ds.indexOf(new Date(t).getDay()) >= 0; }
+  function inHours(note, t) {
+    var from = note.from || '00:00', to = note.to || '24:00', x = hhmm(t);
+    if (from === to) return dayOk(note, t);
+    if (from < to) return x >= from && x < to && dayOk(note, t);
+    return (x >= from && dayOk(note, t)) || (x < to && dayOk(note, addDays(t, -1)));
+  }
+  // First moment after t when the note's window opens (0 = never).
+  function nextOpen(note, t) {
+    var from = note.from || '00:00', to = note.to || '24:00', s = from === to ? '00:00' : from;
+    for (var d = 0; d <= 8; d++) { var w = at(addDays(t, d), s); if (w > t && inHours(note, w)) return w; }
+    return 0;
+  }
+  // Latest window end (exclusive) at or before t (0 = none in the last 9 days).
+  function prevClose(note, t) {
+    var from = note.from || '00:00', to = note.to || '24:00', best = 0;
+    for (var d = 0; d <= 9; d++) {
+      var D = addDays(t, -d); if (!dayOk(note, D)) continue;
+      var e = from === to ? at(addDays(D, 1), '00:00') : from < to ? at(D, to) : at(addDays(D, 1), to);
+      if (e <= t && e > best) best = e;
+    }
+    return best;
+  }
+  // Pops at anchor + k*every, only inside the note's active hours and days. last = latest pop at or before now.
+  function notePops(note, now) {
+    if (!note || note.del || note.active === false) return { last: 0, next: 0 };
+    var every = Math.max(1, +note.every || 60) * MIN, anchor = note.anchor || note.ts || 0;
+    if (now < anchor) return { last: 0, next: anchor };
+    var k = Math.floor((now - anchor) / every), last = anchor + k * every, next = last + every;
+    for (var j = 0; j < 500 && last >= anchor && !inHours(note, last); j++) {
+      var e = prevClose(note, last); if (!e) { last = 0; break; }
+      last -= Math.max(1, Math.ceil((last - e + 1) / every)) * every;
+    }
+    if (last < anchor || !inHours(note, last)) last = 0;
+    for (var i = 0; i < 500 && !inHours(note, next); i++) {
+      var w = nextOpen(note, next); if (!w) { next = 0; break; }
+      next += Math.max(1, Math.ceil((w - next) / every)) * every;
+    }
+    if (next && !inHours(note, next)) next = 0;
+    return { last: last, next: next };
+  }
+  // Note text is light Markdown (a tab per indent level; # heading, - bullet, 1. numbered, - [ ] checklist, **bold** *italic* ~~strike~~ ++underline++).
+  // plainNote: the same text without the marks, for notifications.
+  function plainNote(text) {
+    return String(text || '').split('\n').map(function (l) {
+      var ind = /^\t*/.exec(l)[0]; l = l.slice(ind.length);
+      return ind.replace(/\t/g, '  ') + l.replace(/^(#{1,2} |- \[[ xX]\] |- |\d+\. )/, function (m) { return /\[[xX]\]/.test(m) ? '☑ ' : /\[ \]/.test(m) ? '☐ ' : /^- /.test(m) ? '• ' : /^\d/.test(m) ? m : ''; })
+        .replace(/\\(.)|\*\*|~~|\+\+|\*/g, function (m, c) { return c || ''; });
+    }).join('\n');
+  }
+  function pendingNotes(state, now) {
+    if (state.pause && state.pause.on) return [];
+    var out = [];
+    Object.keys(state.notes || {}).forEach(function (id) {
+      var note = state.notes[id], p = notePops(note, now), ack = (state.acks || {})[id];
+      if (p.last && (!ack || ack.at < p.last)) out.push({ id: id, note: note, since: p.last });
+    });
+    out.sort(function (a, b) { return a.since - b.since || (a.id < b.id ? -1 : 1); });
+    return out;
+  }
+
+  // ---------- operations: each returns a patch to merge locally and broadcast ----------
+  function one(map, key, val) { var p = {}; p[map] = {}; p[map][key] = val; return p; }
+  function opPut(map, rec, by, now) {
+    var t = JSON.parse(JSON.stringify(rec));
+    if (!t.id) t.id = uid();
+    if (!t.from && (map === 'tasks' || map === 'todos')) t.from = dateKey(now);
+    if (map === 'notes' && !t.anchor) t.anchor = now;
+    t.ts = now; t.by = by;
+    return one(map, t.id, t);
+  }
+  function opDel(map, rec, by, now) {
+    var t = JSON.parse(JSON.stringify(rec)); t.del = true; t.ts = now; t.by = by;
+    return one(map, t.id, t);
+  }
+  function opTask(task, by, now) { return opPut('tasks', task, by, now); }
+  function opDelete(task, by, now) { return opDel('tasks', task, by, now); }
+  function itemKey(state, id, now) {
+    var todo = (state.todos || {})[id], habit = (state.tasks || {})[id];
+    if (todo) { var p = (todo.repeat || 'none') !== 'none' ? periodOf(todo, now) : null; return compKey(id, p ? p.key : 'once'); }
+    var hp = habit && habitPeriod(habit, now);
+    return compKey(id, hp ? hp.key : dateKey(now));
+  }
+  function opComplete(id, kind, by, now, state) { return one('comps', state ? itemKey(state, id, now) : compKey(id, dateKey(now)), { kind: kind || 'full', ts: now, by: by }); }
+  function opUndo(id, by, now, state) { return one('comps', state ? itemKey(state, id, now) : compKey(id, dateKey(now)), { undone: true, ts: now, by: by }); }
+  function opSnooze(state, id, by, now) {
+    var key = compKey(id, dateKey(now)), s = (state.snoozes || {})[key], n = s ? s.n || 0 : 0;
+    if (n >= MAX_SNOOZES) return null;
+    return one('snoozes', key, { n: n + 1, until: now + SNOOZE_MIN * MIN, ts: now, by: by });
+  }
+  function opPause(on, by, now) {
+    var p = one('log', uid(), { type: on ? 'stop' : 'resume', ts: now, by: by });
+    p.pause = { on: !!on, ts: now, by: by };
+    return p;
+  }
+  function opAck(noteId, by, now) { return one('acks', noteId, { at: now, ts: now, by: by }); }
+
+  // ---------- stats (habit tracker) ----------
+  // The day a completion shows on: when it was done (on = set by hand in the history), kept inside its period.
+  function compDay(c, p) { var d = c.on || dateKey(c.ts || 0); return d < p.first ? p.first : d > p.deadline ? p.deadline : d; }
+  // Every instance of a habit from its first day (from) to today, newest first: { key, first, deadline, day (shown on), s }.
+  // s: 'full' | 'tiny' | 'miss' | 'pending' (still open). Paused habits keep their history; it follows the current schedule.
+  function habitHistory(state, id, now) {
+    var task = (state.tasks || {})[id]; if (!task) return [];
+    var tk = {}; for (var f in task) tk[f] = task[f]; tk.active = true; tk.del = false;
+    var out = [], seen = {}, comps = state.comps || {}, today = dateKey(now), from = task.from || dateKey(task.ts || now);
+    for (var t = at(now, '12:00'), n = 0; dateKey(t) >= from && n < 1500; t = addDays(t, -1), n++) {
+      var hd = habitDay(tk, t, state), p = hd.p;
+      if (!p || seen[p.key]) continue; seen[p.key] = 1;
+      var c = comps[compKey(id, p.key)], done = !!(c && !c.undone), s;
+      if (!hd.on) s = 'off';   // switched off by hand, or no event linked that day: it doesn't count
+      else if (done) s = c.kind === 'tiny' ? 'tiny' : 'full';
+      else if (p.deadline > today || (p.deadline === today && now < timing(tk, 'habit', p, now, state).due)) s = 'pending';
+      else s = 'miss';
+      out.push({ key: p.key, first: p.first, deadline: p.deadline, day: done && s !== 'off' ? compDay(c, p) : p.deadline > today ? today : p.deadline, s: s, off: !hd.on, defOff: !hd.def });
+    }
+    return out;
+  }
+  // Mark one instance (period key) done or not done by hand: fixing a misclick, or something done but never marked.
+  function opSetDone(id, key, done, by, now, state) {
+    var p = null; ((state && habitHistory(state, id, now)) || []).forEach(function (x) { if (x.key === key) p = x; });
+    var on = p ? (p.deadline < dateKey(now) ? p.deadline : dateKey(now)) : undefined;
+    return one('comps', compKey(id, key), done ? { kind: 'full', ts: now, by: by, on: on } : { undone: true, ts: now, by: by });
+  }
+
+  // Hold a day (or a week / month square) in the habit tracking: it stops counting, or counts again. A by-hand switch that
+  // just restores the default is cleared. A day with no square (not scheduled) is switched on.
+  function opToggleOff(state, id, key, by, now) {
+    var e = null; habitHistory(state, id, now).forEach(function (x) { if (x.key === key) e = x; });
+    var off = e ? e.off : true, defOff = e ? e.defOff : true, want = off ? 'on' : 'off';
+    return one('offs', compKey(id, key), { v: want === (defOff ? 'off' : 'on') ? '' : want, ts: now, by: by });
+  }
+
+  function stats(state, now, days) {
+    days = days || 28;
+    var today = dateKey(now), d0 = new Date(now), tasks = [], sum = 0, count = 0;
+    Object.keys(state.tasks || {}).forEach(function (id) {
+      var task = state.tasks[id];
+      if (task.del) return;
+      var cells = [], tSum = 0, tCount = 0, streak = 0;
+      for (var i = days - 1; i >= 0; i--) {
+        var t = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - i, 12).getTime(), day = dateKey(t);
+        var p = habitPeriod(task, t, state);
+        if (!p) { cells.push({ day: day, s: 'none' }); continue; }
+        var c = (state.comps || {})[compKey(id, p.key)], done = c && !c.undone, s;
+        if (p.key !== day && (done ? compDay(c, p) !== day : day !== p.deadline)) { cells.push({ day: day, s: 'none' }); continue; }   // a longer period shows once: the day it was done, or its deadline day
+        if (done) s = c.kind === 'tiny' ? 'tiny' : 'full';
+        else if (day === today && now < timing(task, 'habit', p, now, state).due) s = 'pending';
+        else s = 'miss';
+        cells.push({ day: day, s: s });
+      }
+      // The % comes from the habit's last 10 times (done or missed; still-open ones don't count), not from a window of days.
+      habitHistory(state, id, now).filter(function (h) { return h.s !== 'pending' && h.s !== 'off'; }).slice(0, 10).forEach(function (h) {
+        tCount++; tSum += h.s === 'full' ? 1 : h.s === 'tiny' ? 0.5 : 0;
+      });
+      for (var j = cells.length - 1; j >= 0; j--) {
+        var cs = cells[j].s;
+        if (cs === 'none' || cs === 'pending') continue;
+        if (cs === 'miss') break;
+        streak++;
+      }
+      if (task.active !== false && !task.test) { sum += tSum; count += tCount; }   // the big ring: active habits' last 10 times together
+      tasks.push({ id: id, task: task, cells: cells, week: tCount ? tSum / tCount : null, streak: streak });
+    });
+    var stops = 0, weekAgo = now - 7 * DAY;
+    Object.keys(state.log || {}).forEach(function (k) { var e = state.log[k]; if (e.type === 'stop' && e.ts > weekAgo) stops++; });
+    return { week: count ? sum / count : null, tasks: tasks, stops: stops };
+  }
+
+  // Project progress: share of its tasks done (current period for recurring ones).
+  function projectProgress(state, pid, now) {
+    var total = 0, done = 0;
+    Object.keys(state.todos || {}).forEach(function (id) {
+      var t = state.todos[id];
+      if (!todoActive(t) || t.project !== pid) return;
+      total++;
+      var c = (state.comps || {})[itemKey(state, id, now)];
+      if (c && !c.undone) done++;
+    });
+    return { total: total, done: done };
+  }
+
+  // ---------- calendar events ----------
+  // Google events are pulled by each device into state.gev (local only, never synced; keys starting with "_" hold the
+  // calendar list and colors). state.events holds what was made or edited in Scaffold; an edit wins over the Google copy
+  // until Google has the newer version. Edits of a repeating event carry scope ('one' | 'following' | 'all'), series and
+  // ostart (the occurrence's original start); 'following' / 'all' edits show on the other occurrences right away.
+  // A new repeating event (rrule) shows its occurrences locally until Google has it.
+  // ---------- an edit of one event says which fields it changed (user, 2026-12-08: stress test) ----------
+  // chg = ['title', 'desc', 'color', 'cal', 'time', 'rrule', 'link', 'mode', 'rem']. Only those go to Google (a change made in
+  // Google Calendar in the meantime stays), and two devices that changed different things of one event keep both changes.
+  var EV_FIELDS = { title: ['title'], desc: ['desc'], color: ['color', 'clr'], cal: ['cal', 'oldCal'], time: ['allDay', 'start', 'end'], rrule: ['rrule', 'keepRule'], link: ['link'], mode: ['mode'], rem: ['rem'] };
+  var EV_CMP = { title: ['title'], desc: ['desc'], color: ['color'], cal: ['cal'], time: ['allDay', 'start', 'end'], rrule: ['rrule'], link: ['link'], mode: ['mode'], rem: ['rem'] };
+  function evNorm(v) { return v == null || v === '' || v === false ? null : v; }
+  function sameField(x, y, f) { return EV_CMP[f].every(function (k) { return JSON.stringify(evNorm(x[k])) === JSON.stringify(evNorm(y[k])); }); }
+  function takeField(dst, src, f) { EV_FIELDS[f].forEach(function (k) { if (src[k] === undefined) delete dst[k]; else dst[k] = JSON.parse(JSON.stringify(src[k])); }); }
+  function evPending(r) { return !(r.synced && r.synced >= (r.ts || 0)); }
+  function evWide(r) { return !!(r.series && r.scope && r.scope !== 'one'); }
+  // rec = the record about to be saved; the version it was made from is the record already there, or the Google copy shown.
+  // Sets rec.chg for an edit of an event that is already on Google (a new event, a repeating-series change and a deletion are left alone).
+  function stampChg(state, rec) {
+    if (!rec || rec.del || evWide(rec)) return rec;
+    delete rec.fts;
+    var prev = (state.events || {})[rec.id] || (state.gev || {})[rec.id];
+    if (!prev || !(rec.gid || prev.gid) || prev.del || evWide(prev)) return rec;
+    var prevPending = (state.events || {})[rec.id] && evPending(prev);
+    if (prevPending && !Array.isArray(prev.chg)) { delete rec.chg; return rec; }   // an unsent full record: the next one is full too
+    var chg = Object.keys(EV_FIELDS).filter(function (f) { return !sameField(prev, rec, f); });
+    if (prevPending) (prev.chg || []).forEach(function (f) { if (chg.indexOf(f) < 0) chg.push(f); });
+    rec.chg = chg;
+    return rec;
+  }
+  // Two records of one event meet. null = no special handling (the newer record wins as always).
+  function combineEv(a, b) {
+    var n = newer(a, b) ? a : b, o = n === a ? b : a;
+    if (n.del || o.del || !Array.isArray(n.chg) || !Array.isArray(o.chg) || evWide(n) || evWide(o) || !evPending(o)) return null;
+    var R = JSON.parse(JSON.stringify(n)), nPend = evPending(n), take = [], fts = JSON.parse(JSON.stringify(n.fts || {}));
+    o.chg.forEach(function (f) {
+      var to = (o.fts && o.fts[f]) || o.ts || 0, tn = n.chg.indexOf(f) >= 0 ? ((n.fts && n.fts[f]) || n.ts || 0) : -1;
+      if (!(to > tn || (to === tn && tn >= 0 && (o.by || '') > (n.by || '')))) return;
+      if (sameField(n, o, f) && !(nPend && n.chg.indexOf(f) < 0)) return;
+      take.push(f); takeField(R, o, f); fts[f] = to;
+    });
+    if (!take.length) return n;
+    if (nPend) { take.forEach(function (f) { if (R.chg.indexOf(f) < 0) R.chg.push(f); }); R.fts = fts; }
+    else { R.chg = take; R.fts = fts; R.ts = (n.ts || 0) + 1; R.by = o.by; delete R.synced; delete R.pushed; }   // already on Google without these: they go up again
+    return R;
+  }
+  function gkey(e) { return e.gid + '|' + (e.ro && e.v !== 2 ? e.start : ''); }   // old bridge: one id for every occurrence
+  // True when the last full read of Google covered this event's time and calendar, was made well after it was sent, and didn't have it.
+  function goneFromGoogle(m, e) {
+    if (!m || !m.win || (m.full || 0) < (e.pushed || 0) + 120000) return false;
+    if (!((e.start < m.win[1]) && ((e.end || e.start) > m.win[0]))) return false;
+    var cal = e.cal || '';
+    if (cal.indexOf('new:') === 0) return false;
+    if ((m.failed || []).length && (!cal || cal === 'primary' || m.failed.indexOf(cal) >= 0)) return false;
+    return true;
+  }
+  function eventsFor(state) {
+    var out = {}, gev = state.gev || {}, byGid = {}, spread = [], series = [];
+    // pushed = when Google finished this change. Until this device has read Google after that, its copy is older than
+    // the change (it may still hold deleted or moved occurrences, or miss new ones), so Scaffold's version still shows.
+    var gat = (gev._meta && gev._meta.at) || 0, fresh = function (e) { return !e.pushed || gat >= e.pushed; };
+    Object.keys(gev).forEach(function (id) { if (id.charAt(0) === '_') return; out[id] = gev[id]; byGid[gkey(gev[id])] = id; });
+    Object.keys(state.events || {}).forEach(function (id) {
+      var e = state.events[id], wide = e.series && e.scope && e.scope !== 'one';
+      if ((wide || e.rrule) && e.synced && e.synced >= (e.ts || 0) && fresh(e)) return;   // on Google now: its own copies show
+      var gid = e.gid ? byGid[gkey(e)] : null, sent = !!(e.synced && e.synced >= (e.ts || 0));
+      // Sent to Google and nothing edited since: Google's copy is the truth whenever it is the version that was sent or a later
+      // one. Compared by Google's own "updated" time, never by this computer's clock, so an edit made in Google Calendar always
+      // shows (user, 2026-12-08: stress test; with a clock a few minutes off it used to hide Google's edits for good).
+      if (gid && sent && !e.del && e.gupd != null && (gev[gid].gupd || 0) >= e.gupd) return;
+      if (gid && (gev[gid].gupd || 0) >= (e.ts || 0)) return;   // Google already has this version (or newer)
+      // Sent to Google, and a full read of Google made well after that doesn't have it (its calendar was readable and the time
+      // is inside what was read): it was deleted in Google Calendar, so it's gone here too.
+      if (!gid && e.gid && sent && !e.del && !(wide || e.rrule) && !(e.series && e.scope !== 'one') && goneFromGoogle(gev._meta, e)) { delete out[id]; return; }
+      if (gid) delete out[gid];
+      if (out[id] && (out[id].gupd || 0) >= (e.ts || 0)) return;
+      if (wide) spread.push(e);
+      if (e.del) { delete out[id]; return; }
+      out[id] = e;
+      if (e.rrule && !e.series) series.push(e);
+    });
+    spread.forEach(function (e) {
+      // e.chg = the fields that edit really changed: only those reach the other events (no chg = every field, as before)
+      var has = function (f) { return !e.chg || e.chg.indexOf(f) >= 0; };
+      Object.keys(out).forEach(function (k) {
+        var g = out[k], os = g.ostart || g.start;
+        if (g === e || g.series !== e.series || (g.gupd || 0) >= (e.ts || 0) || (e.scope === 'following' && os < e.ostart)) return;
+        if (e.del) { delete out[k]; return; }
+        var c = {}; for (var f in g) c[f] = g[f];
+        if (has('title')) c.title = e.title;
+        if (has('desc')) c.desc = e.desc;
+        if (has('color')) c.color = e.color;
+        if (has('cal')) c.cal = e.cal;
+        if (has('time') && !e.allDay && !g.allDay) { c.start = os + (e.start - e.ostart); c.end = c.start + (e.end - e.start); }
+        out[k] = c;
+      });
+    });
+    series.forEach(function (e) {
+      expandRule(e, 400).slice(1).forEach(function (t, i) {
+        var c = {}; for (var f in e) c[f] = e[f];
+        c.id = e.id + '~' + (i + 1); c.virt = e.id; c.start = t; c.end = t + (e.end - e.start);
+        out[c.id] = c;
+      });
+    });
+    return out;
+  }
+
+  // ---------- designated periods: events linked to a task, a habit or a project ----------
+  // A Scaffold event carries link { k: 'todo' | 'habit' | 'project' | '' (unlinked), id, o (the first linked event's id) }.
+  // Google's copies have no link: they find it through the Scaffold record by id, gid or series (the newest record wins).
+  // sess holds each session (one occurrence): key o@YYYY-MM-DD → { done: when "End Session" was pressed, tasks: [task ids] (project sessions) }.
+  function linkIndex(state) {
+    var ix = {}, ev = state.events || {};
+    // Oldest change first, so a later change that only touched the link doesn't undo an earlier one of the mode.
+    Object.keys(ev).sort(function (a, b) { return ((ev[a] && ev[a].ts) || 0) - ((ev[b] && ev[b].ts) || 0); }).forEach(function (id) {
+      var e = ev[id];
+      if (!e || e.del || (!e.link && e.mode == null)) return;
+      var ownL = !e.chg || e.chg.indexOf('link') >= 0, ownM = !e.chg || e.chg.indexOf('mode') >= 0;
+      var ent = { link: e.link || null, o: (e.link && e.link.o) || id, mode: e.mode, ts: e.ts || 0 };
+      ix['i:' + id] = ent;
+      // series-wide keys: only what this change really set (the rest stays what the series already had)
+      function wide(key, base) {
+        if (!ownL && !ownM) return;
+        var b = base || { link: null, o: id, mode: undefined };
+        ix[key] = { link: ownL ? ent.link : b.link, o: ownL ? ent.o : b.o, mode: ownM ? e.mode : b.mode, ts: ent.ts };
+      }
+      if (e.gid) ix['g:' + e.gid] = ent;   // for a split ("this and following") this is the new series: it has what its record has
+      if (e.series && e.scope && e.scope !== 'one') wide('g:' + e.series, ix['g:' + e.series]);
+    });
+    carrySplits(state, ix, function (e) { return e.chg ? (e.chg.indexOf('link') >= 0 || e.chg.indexOf('mode') >= 0) : !!(e.link || e.mode != null); });
+    return ix;
+  }
+  // A "this and following" change splits a repeating event: Google gives the new part its own id (e.gid), different from
+  // the series it came from (e.series). When that change didn't carry its own link / mode / reminders (a drag doesn't),
+  // the new part inherits the old part's, so it doesn't lose them from that day on (user, 2026-12-05). Splits of splits too.
+  function carrySplits(state, ix, own) {
+    var ev = state.events || {}, ids = Object.keys(ev);
+    for (var pass = 0, moved = true; moved && pass < 10; pass++) {
+      moved = false;
+      ids.forEach(function (id) {
+        var e = ev[id];
+        if (!e || e.del || e.scope !== 'following' || !e.series || !e.gid || e.gid === e.series || own(e)) return;
+        var from = ix['g:' + e.series];
+        if (from && !ix['g:' + e.gid]) { ix['g:' + e.gid] = from; moved = true; }
+      });
+    }
+  }
+  // The settings entry (link / mode) of an event: its own record, its own Google id, or its repeating series.
+  function entryOf(ix, e) { return ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]) || null; }
+  function linkOf(ix, e) {
+    var L = entryOf(ix, e);
+    if (L && L.link && L.link.k) return L;
+    // Last resort: the link stored on the Google event itself (extendedProperties), so it survives any loss of Scaffold's
+    // own records (a series split, a record cleaned up, a new device) (user, 2026-12-06: events keep unlinking).
+    if (!(L && L.link && L.link.k === '') && e.glink && e.glink.k) return { link: e.glink, o: e.glink.o || e.series || e.id, mode: e.gmode != null ? e.gmode : (L ? L.mode : undefined), ts: 0 };
+    return null;
+  }
+  function sessKey(L, e) { return L.o + '@' + dateKey(e.ostart || e.start); }
+  // A time block counts as done once its task / habit is done for the cycle the block falls in (undoing that undoes this too).
+  function linkDone(state, link, t) {
+    if (!link || !link.id || (link.k !== 'todo' && link.k !== 'habit')) return false;
+    var c = (state.comps || {})[itemKey(state, link.id, t)]; return !!(c && !c.undone);
+  }
+  // The time blocks of one task / habit / project between from and to, soonest first. A task also gets the project
+  // sessions it was given. Each: { e (the event), key (its session key), start, end, done (session ended), via ('project' or '') }.
+  function blocksFor(state, k, id, from, to) {
+    var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, out = [], pid = k === 'todo' && state.todos && state.todos[id] ? state.todos[id].project : '';
+    Object.keys(evs).forEach(function (eid) {
+      var e = evs[eid];
+      if (!e || e.del || e.start >= to || (e.end || e.start) <= from) return;
+      var L = linkOf(ix, e); if (!L) return;
+      var key = sessKey(L, e), s = sess[key], via = '';
+      if (L.link.k !== k || L.link.id !== id) {
+        if (!(k === 'todo' && L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
+        via = 'project';
+      }
+      out.push({ e: e, link: L.link, key: key, start: e.start, end: e.end || e.start, done: !!(s && s.done) || linkDone(state, L.link, e.start), via: via });
+    });
+    out.sort(function (a, b) { return a.start - b.start; });
+    return out;
+  }
+  // Every linked block between from and to (for the calendar and the Today session card).
+  function linkedBlocks(state, from, to) {
+    var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, out = [];
+    Object.keys(evs).forEach(function (eid) {
+      var e = evs[eid];
+      if (!e || e.del || e.start >= to || (e.end || e.start) <= from) return;
+      var L = linkOf(ix, e); if (!L) return;
+      var key = sessKey(L, e), s = sess[key];
+      out.push({ e: e, link: L.link, key: key, start: e.start, end: e.end || e.start, done: !!(s && s.done) || linkDone(state, L.link, e.start), tasks: (s && s.tasks) || [] });
+    });
+    out.sort(function (a, b) { return a.start - b.start; });
+    return out;
+  }
+
+  // ---------- restriction modes ----------
+  // modes: { name, emoji, color, list: 'black' (block the listed) | 'white' (block all but the listed), dev: { deviceId: { apps: [ids], sites: [domains] } } }.
+  // Full Lock is built in: a white list with nothing on it. Only one mode runs at a time: a deadline lock's mode (lockMode, Full Lock
+  // by default) wins; otherwise the newest of the hand-picked mode (cfg.modeOn { mode, at, until (0 = until turned off) }) and the
+  // running events with a mode. When the newest ends, the one it replaced comes back. Unblockable apps / sites per device: cfg.unblock.
+  var FULL_LOCK = { id: 'full', name: 'Full Lock', emoji: '🔒', color: '#ff7a90', list: 'white', dev: {}, builtin: true };
+  function modeById(state, id) { if (id === 'full') return FULL_LOCK; var m = id && (state.modes || {})[id]; return m && !m.del ? m : null; }
+  function modeOfRec(ix, e) {
+    if (e.mode != null) return e.mode;
+    var L = entryOf(ix, e);
+    if (L && L.mode != null) return L.mode || '';
+    return e.gmode || '';   // stored on the Google event itself
+  }
+  // Events running at `now` that turn on a mode. Scaffold's own records count until Google has them; Google's copies find their
+  // mode through those records (by id, gid or series), like links do.
+  function modeEvents(state, now) {
+    var ix = linkIndex(state), out = [], gev = state.gev || {}, local = state.events || {}, mine = {};
+    Object.keys(local).forEach(function (id) {
+      var e = local[id];
+      if (!e || (e.synced && e.synced >= (e.ts || 0))) return;
+      mine['i:' + id] = 1; if (e.gid) mine['g:' + e.gid] = 1;
+      if (e.del) return;
+      var len = (e.end || e.start) - e.start, m = modeOfRec(ix, e);
+      if (!m) return;
+      (e.rrule && !e.series ? expandRule(e, 400) : [e.start]).forEach(function (t) { if (t <= now && now < t + len) out.push({ id: id, start: t, end: t + len, mode: m, title: e.title || '' }); });
+    });
+    Object.keys(gev).forEach(function (id) {
+      var g = gev[id];
+      if (id.charAt(0) === '_' || !g || mine['i:' + id] || (g.gid && mine['g:' + g.gid])) return;
+      if (g.start <= now && now < (g.end || g.start)) { var m = modeOfRec(ix, g); if (m) out.push({ id: id, start: g.start, end: g.end, mode: m, title: g.title || '' }); }
+    });
+    return out;
+  }
+  // ---------- event reminders ----------
+  // rem: [{ m: minutes before the start (0 = when it starts), push: 'nudge' (notification) | 'nag' (pop-up) }] on Scaffold's own
+  // event record; never sent to Google. Google's copies find them through the newest record that has rem (by id, gid or series),
+  // like modes do; repeating events get them on every occurrence. rem: [] = reminders removed.
+  function remIndex(state) {
+    var ix = {}, ev = state.events || {};
+    function put(k, e) { if (!ix[k] || (ix[k].ts || 0) < (e.ts || 0)) ix[k] = e; }
+    Object.keys(ev).forEach(function (id) {
+      var e = ev[id];
+      if (!e || e.del || !e.rem) return;
+      var own = !e.chg || e.chg.indexOf('rem') >= 0;
+      put('i:' + id, e);
+      if (e.gid) put('g:' + e.gid, e);
+      if (own && e.series && e.scope && e.scope !== 'one') put('g:' + e.series, e);
+    });
+    carrySplits(state, ix, function (e) { return e.chg ? e.chg.indexOf('rem') >= 0 : !!e.rem; });
+    return ix;
+  }
+  function remOf(ix, e, id) {
+    if (e.rem) return e.rem;
+    var L = ix['i:' + (e.virt || id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]);
+    return L ? L.rem : (e.grem || []);   // grem: stored on the Google event itself
+  }
+  // Every reminder moment in (lo, hi]: { id, start, end, at, m, popup, title, allDay }. Scaffold's records count until this
+  // device has read Google after they were pushed; Google's copies count otherwise.
+  function remHits(state, lo, hi) {
+    var ix = remIndex(state), out = [], gev = state.gev || {}, local = state.events || {}, mine = {};
+    var gat = (gev._meta && gev._meta.at) || 0;
+    function add(id, e, starts) {
+      var rs = remOf(ix, e, id), len = (e.end || e.start) - e.start;
+      if (!rs || !rs.length) return;
+      starts.forEach(function (st) {
+        rs.forEach(function (r) {
+          var m = Math.max(0, +r.m || 0), t = st - m * MIN;
+          if (t > lo && t <= hi) out.push({ id: id, start: st, end: st + len, at: t, m: m, popup: r.push === 'nag', title: e.title || '', allDay: !!e.allDay });
+        });
+      });
+    }
+    Object.keys(local).forEach(function (id) {
+      var e = local[id];
+      if (!e || (e.synced && e.synced >= (e.ts || 0) && (!e.pushed || gat >= e.pushed))) return;
+      mine['i:' + id] = 1; if (e.gid) mine['g:' + e.gid] = 1;
+      if (e.del) return;
+      add(id, e, e.rrule && !e.series ? expandRule(e, 400) : [e.start]);
+    });
+    Object.keys(gev).forEach(function (id) {
+      var g = gev[id];
+      if (id.charAt(0) === '_' || !g || mine['i:' + id] || (g.gid && mine['g:' + g.gid])) return;
+      add(id, g, [g.start]);
+    });
+    return out;
+  }
+  // Event reminders due in (from, to]: one per occurrence (a pop-up if any of its due reminders is a Nag). Stale ones
+  // (over 30 min old) are skipped; nothing while Scaffold is stopped. key = id@start (the pop-up's address).
+  function eventReminders(state, from, to) {
+    if (state.pause && state.pause.on) return [];
+    var by = {}, out = [];
+    remHits(state, Math.max(from, to - 30 * MIN), to).forEach(function (h) {
+      var k = h.id + '@' + h.start, o = by[k];
+      if (!o) { h.key = k; by[k] = h; out.push(h); return; }
+      if (h.popup) o.popup = true;
+      if (h.at > o.at) { o.at = h.at; o.m = h.m; }
+    });
+    out.sort(function (a, b) { return a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0); });
+    return out;
+  }
+  // The next event reminder after now (within a day; 0 = none), for devices that sleep until their next alarm.
+  function nextEventReminder(state, now) {
+    if (state.pause && state.pause.on) return 0;
+    var best = 0;
+    remHits(state, now, now + DAY).forEach(function (h) { if (!best || h.at < best) best = h.at; });
+    return best;
+  }
+  function remLead(m) {
+    m = +m || 0;
+    if (!m) return '';
+    if (m % 1440 === 0) return m / 1440 + (m === 1440 ? ' day' : ' days');
+    if (m % 60 === 0) return m / 60 + (m === 60 ? ' hour' : ' hours');
+    return m + ' min';
+  }
+  // "Starts in 15 min · 10:00–11:00", "Starting now · 10:00–11:00", "Starts in 1 day · All day".
+  function remWhen(h) {
+    var span = h.allDay ? 'All day' : hhmm(h.start) + '–' + hhmm(h.end);
+    return (h.m ? 'Starts in ' + remLead(h.m) : h.allDay ? 'Today' : 'Starting now') + ' · ' + span;
+  }
+
+  // The mode running now: { mode, src: 'lock' | 'event' | 'manual', start, until (0 = no set end), item / event, title } or null.
+  function activeMode(state, now, r) {
+    if ((state.pause && state.pause.on) || !strictOn(state)) return null;
+    r = r || compute(state, now);
+    if (r.lock) return { mode: modeById(state, r.lock.task.lockMode || 'full') || FULL_LOCK, src: 'lock', start: r.lock.due, until: 0, item: r.lock.id, title: r.lock.task.title || '' };
+    var best = null;
+    function cand(c) { if (!best || c.start > best.start || (c.start === best.start && (c.src === 'event' && best.src !== 'event' || (c.src === best.src && (c.event || '') > (best.event || ''))))) best = c; }
+    var mo = (state.cfg || {}).modeOn;
+    if (mo && !mo.del && mo.mode && (!mo.until || mo.until > now) && (mo.at || 0) <= now) { var mm = modeById(state, mo.mode); if (mm) cand({ mode: mm, src: 'manual', start: mo.at || 0, until: mo.until || 0, title: '' }); }
+    modeEvents(state, now).forEach(function (e) { var m = modeById(state, e.mode); if (m) cand({ mode: m, src: 'event', start: e.start, until: e.end, event: e.id, title: e.title }); });
+    return best;
+  }
+  function unblockOf(state, dev) { var u = (state.cfg || {}).unblock; return u && !u.del && u.dev && u.dev[dev] ? u.dev[dev] : null; }   // null: not set yet, the device's preset applies
+  function modeList(mode, dev) { var d = (mode && mode.dev || {})[dev] || {}; return { apps: d.apps || [], sites: d.sites || [] }; }
+  // preset: this device's default unblockables { apps, sites }, used until the user sets the list.
+  function appBlocked(state, act, dev, app, preset) {
+    if (!act || !app) return false;
+    var u = unblockOf(state, dev) || preset || {};
+    if ((u.apps || []).indexOf(app) >= 0) return false;
+    var listed = modeList(act.mode, dev).apps.indexOf(app) >= 0;
+    return act.mode.list === 'white' ? !listed : listed;
+  }
+  // Websites (computers): new tabs, the browser's own pages and search always work; only actual websites are blocked.
+  function parseUrl(text) {
+    var t = String(text || '').trim();
+    if (!t) return { host: '', path: '/' };
+    var m = /^([a-z][a-z0-9+.-]*):\/\/([^\/?#]*)([^?#]*)/i.exec(t);
+    if (!m) { if (/^[a-z]+:/i.test(t) && !/^[\w.-]+:\d/.test(t)) return { host: '', path: '/', internal: true }; m = /^()([^\/?#\s]*)([^?#\s]*)/.exec(t); if (!m || m[2].indexOf('.') < 0) return { host: '', path: '/', internal: true }; }
+    var scheme = (m[1] || 'https').toLowerCase();
+    if (scheme !== 'http' && scheme !== 'https') return { host: '', path: '/', internal: true };
+    return { host: m[2].toLowerCase().replace(/^.*@/, '').replace(/:\d+$/, '').replace(/^www\./, ''), path: m[3] || '/' };
+  }
+  function isSearch(u) {
+    var h = u.host, p = u.path;
+    if (/^google\.[a-z.]+$/.test(h)) return /^\/(search|webhp)?\/?$/.test(p);
+    if (h === 'bing.com' || h === 'ecosia.org' || h === 'yandex.com' || h === 'yandex.ru') return /^\/(search)?\/?$/.test(p);
+    return h === 'duckduckgo.com' || h === 'search.brave.com' || h === 'search.yahoo.com' || h === 'startpage.com';
+  }
+  function siteMatch(host, list) {
+    return list.some(function (s) { var x = parseUrl(s).host || String(s).toLowerCase().trim(); return x && (host === x || host.slice(-x.length - 1) === '.' + x); });
+  }
+  function siteBlocked(state, act, dev, url, preset) {
+    if (!act) return false;
+    var u = parseUrl(url);
+    if (!u.host || isSearch(u)) return false;
+    var ub = unblockOf(state, dev) || preset || {};
+    if (siteMatch(u.host, ub.sites || [])) return false;
+    var listed = siteMatch(u.host, modeList(act.mode, dev).sites);
+    return act.mode.list === 'white' ? !listed : listed;
+  }
+
+  // Repeat rules (Google's RRULE). The simple ones Scaffold can edit: daily, weekly on days, monthly, yearly; ends by count or date.
+  var RDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  function parseRule(text) {
+    var m = /(?:^|\n)RRULE:([^\n]*)/.exec(text || ''); if (!m) return null;
+    var o = {}; m[1].split(';').forEach(function (p) { var kv = p.split('='); o[kv[0]] = kv[1] || ''; });
+    var r = { freq: (o.FREQ || '').toLowerCase(), days: o.BYDAY ? o.BYDAY.split(',').map(function (d) { return RDAYS.indexOf(d); }) : [], count: o.COUNT ? +o.COUNT : 0, until: '' };
+    if (o.UNTIL) {
+      var u = o.UNTIL;
+      if (u.length > 8) { r.untilMs = Date.UTC(+u.slice(0, 4), +u.slice(4, 6) - 1, +u.slice(6, 8), +u.slice(9, 11), +u.slice(11, 13), +u.slice(13, 15)); r.until = dateKey(r.untilMs); }
+      else r.until = u.slice(0, 4) + '-' + u.slice(4, 6) + '-' + u.slice(6, 8);
+    }
+    r.simple = ['daily', 'weekly', 'monthly', 'yearly'].indexOf(r.freq) >= 0 && (!o.INTERVAL || o.INTERVAL === '1') && (r.freq === 'weekly' || !o.BYDAY) &&
+      r.days.every(function (d) { return d >= 0; }) && Object.keys(o).every(function (k) { return ['FREQ', 'BYDAY', 'COUNT', 'UNTIL', 'INTERVAL', 'WKST'].indexOf(k) >= 0; });
+    return r;
+  }
+  // r: { freq, days (weekly, 0=Sun), count, until (YYYY-MM-DD, last day included) }
+  function buildRule(r, allDay) {
+    if (!r || !r.freq) return '';
+    var s = 'RRULE:FREQ=' + r.freq.toUpperCase();
+    if (r.freq === 'weekly' && r.days && r.days.length) s += ';BYDAY=' + r.days.slice().sort().map(function (d) { return RDAYS[d]; }).join(',');
+    if (r.count) s += ';COUNT=' + r.count;
+    else if (r.until) {
+      if (allDay) s += ';UNTIL=' + r.until.replace(/-/g, '');
+      else { var u = new Date(at(fromKey(r.until), '23:59') + 59000); s += ';UNTIL=' + u.getUTCFullYear() + pad(u.getUTCMonth() + 1) + pad(u.getUTCDate()) + 'T' + pad(u.getUTCHours()) + pad(u.getUTCMinutes()) + pad(u.getUTCSeconds()) + 'Z'; }
+    }
+    return s;
+  }
+  // Start times of the first occurrences (at most max) of event e with e.rrule.
+  function expandRule(e, max) {
+    var r = parseRule(e.rrule), out = [], hm = hhmm(e.start), d0 = new Date(e.start);
+    if (!r || !r.simple) return [e.start];
+    for (var i = 0; i < 800 && out.length < max; i++) {
+      var day = addDays(e.start, i), dd = new Date(day), ok;
+      if (r.freq === 'daily') ok = true;
+      else if (r.freq === 'weekly') ok = r.days.length ? r.days.indexOf(dd.getDay()) >= 0 : dd.getDay() === d0.getDay();
+      else if (r.freq === 'monthly') ok = dd.getDate() === d0.getDate();
+      else ok = dd.getDate() === d0.getDate() && dd.getMonth() === d0.getMonth();
+      if (!ok) continue;
+      var t = e.allDay ? at(day, '00:00') : at(day, hm);
+      if (r.untilMs ? t > r.untilMs : r.until && dateKey(day) > r.until) break;
+      out.push(t);
+      if (r.count && out.length >= r.count) break;
+    }
+    return out;
+  }
+  // Old pulled copies (unchanged since they came from Google, or deletions Google already has) are dropped: each device now pulls Google itself.
+  // Kept for good: a record with a link, restriction mode or reminders (Google knows none of these), and a record of a
+  // "this and following" / "all events" change (it says how a repeating event was split: the links of the new part depend on it).
+  // Cleaning those up was why events kept losing their habit (user, 2026-12-06).
+  function isPulledCopy(e, now) { return !!(e && e.gid && !e.link && e.mode == null && !e.rem && !(e.series && e.scope && e.scope !== 'one') && e.synced && e.synced >= (e.ts || 0) && (e.ts || 0) < now - 3600000); }   // older than 1 h: every device has pulled the Google version by then   // older than 1 h: every device has pulled the Google version by then
+  function dropPulledCopies(state, now) {
+    var n = 0;
+    Object.keys(state.events || {}).forEach(function (k) { if (isPulledCopy(state.events[k], now)) { delete state.events[k]; n++; } });
+    return n;
+  }
+
+  // Everything that falls on a given day, for the calendar.
+  function dayAgenda(state, t) {
+    var day = dateKey(t), start = at(t, '00:00'), end = midnightAfter(t), out = [], evs = eventsFor(state);
+    Object.keys(evs).forEach(function (id) {
+      var e = evs[id];
+      if (e.del || e.task) return;
+      if (e.start < end && (e.end || e.start) > start) out.push({ kind: 'event', id: id, rec: e, t: e.allDay ? start : e.start });
+    });
+    Object.keys(state.todos || {}).forEach(function (id) {   // task deadlines (habits and tasks themselves show through their designated events)
+      var td = state.todos[id];
+      if (!todoActive(td) || (td.repeat || 'none') !== 'none' || td.date !== day) return;
+      var c = (state.comps || {})[compKey(id, 'once')];
+      out.push({ kind: 'todo', id: id, rec: td, t: at(t, td.due || '23:59'), done: !!(c && !c.undone) });
+    });
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+
+  // Vault catalog records may be split in parts (key#n); join them back per project.
+  function vaultProjects(state) {
+    var by = {};
+    Object.keys(state.vault || {}).forEach(function (k) {
+      var r = state.vault[k];
+      if (r.del) return;
+      var base = k.split('#')[0];
+      var p = by[base] || (by[base] = { key: base, items: [], parts: [] });
+      p.parts.push(r);
+      if (r.name) { p.name = r.name; p.path = r.path; p.desc = r.desc || ''; p.total = r.total; }
+    });
+    return Object.keys(by).map(function (k) {
+      var p = by[k];
+      p.parts.sort(function (a, b) { return (a.part || 0) - (b.part || 0); });
+      p.parts.forEach(function (r) { p.items = p.items.concat(r.items || []); });
+      delete p.parts;
+      return p;
+    }).filter(function (p) { return p.name; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
+  // ---------- sync helpers: split a patch into pieces small enough for one relay message ----------
+  function chunks(patch, maxRaw) {
+    maxRaw = maxRaw || 2600;
+    var out = [], cur = {}, size = 2;
+    function flush() { if (Object.keys(cur).length) out.push(cur); cur = {}; size = 2; }
+    if (patch.pause) { cur.pause = patch.pause; size += JSON.stringify(patch.pause).length + 10; }
+    MAPS.forEach(function (m) {
+      if (!patch[m]) return;
+      Object.keys(patch[m]).forEach(function (k) {
+        var len = JSON.stringify(patch[m][k]).length + k.length + 8;
+        if (size + len > maxRaw && size > 2) flush();
+        cur[m] = cur[m] || {};
+        cur[m][k] = patch[m][k];
+        size += len + m.length;
+      });
+    });
+    flush();
+    return out;
+  }
+
+  // When an event record's last occurrence ends (Infinity: a repeating event with no end).
+  function lastEnd(e) {
+    var base = e.end || e.start || 0;
+    if (!e.rrule) return base;
+    var r = parseRule(e.rrule);
+    if (!r || !r.simple) return Infinity;
+    if (r.untilMs) return r.untilMs;
+    if (r.until) return at(fromKey(r.until), '23:59');
+    if (r.count) { var l = expandRule(e, r.count); return l.length ? l[l.length - 1] + ((e.end || e.start) - e.start) : base; }
+    return Infinity;
+  }
+  // Full state minus old completions and events, for snapshots.
+  function snapshot(state, now) {
+    var cut = dateKey(now - 40 * DAY), s = JSON.parse(JSON.stringify(state));
+    Object.keys(s.comps || {}).forEach(function (k) { var p = k.split('@')[1] || ''; if (/^\d{4}-\d\d-\d\d$/.test(p) && p < cut) delete s.comps[k]; });
+    Object.keys(s.snoozes || {}).forEach(function (k) { if ((k.split('@')[1] || '') < cut) delete s.snoozes[k]; });
+    Object.keys(s.events || {}).forEach(function (k) {
+      var e = s.events[k];
+      // A repeating event started long ago is still running: its record (and its link) is kept, only ended ones go.
+      if (lastEnd(e) < now - 40 * DAY || isPulledCopy(e, now)) delete s.events[k];
+    });
+    delete s.gev;
+    return s;
+  }
+
+  return {
+    MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
+    fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
+    newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
+    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
+    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
+    chunks: chunks, snapshot: snapshot,
+    opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
+  };
+});
