@@ -235,4 +235,4 @@ function Guard(o) {
   return g;
 }
 
-module.exports = { Guard, catalog, listOpen, PRESET, ALWAYS };
+module.exports = { Guard, catalog, listOpen, PRESET, ALWAYS, stopWinWatch };

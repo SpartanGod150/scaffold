@@ -289,7 +289,7 @@ function showNoteWin(notes) {
   noteWin.noteKey = key;
   noteWin.setAlwaysOnTop(true, 'screen-saver');
   noteWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  noteWin.on('close', (e) => { if (!noteWin.allowClose && Engine.pendingNotes(state, Date.now()).length) e.preventDefault(); });
+  noteWin.on('close', (e) => { if (!noteWin.allowClose && !quitting && !app.allowQuit && Engine.pendingNotes(state, Date.now()).length) e.preventDefault(); });
   loadUI(noteWin, 'note');
   noteWin.once('ready-to-show', () => { noteWin.show(); noteWin.focus(); });
   noteWin.on('closed', () => { noteWin = null; });
@@ -493,12 +493,30 @@ function updateTray(r) {
 
 function emergencyStop() { applyPatch(Engine.opPause(true, local.deviceId, Date.now()), true); notify('⛔ Scaffold stopped', 'Every device is back to normal until you resume.'); }
 
+// Quitting must be instant (user, 2026-12-09: on the PC it asked, then lagged, and only Task Manager ended it). The old way
+// (a blocking question + app.quit()) froze the whole app while the box was open, and app.quit() could be refused by a window
+// that wouldn't close (a note still waiting) or undone by the crashed-window reload. Now: the question doesn't block anything,
+// and after it everything is put back (frozen programs let go, windows and the website watcher closed) and the app exits.
+let quitting = false, quitAsking = false;
+function quitNow() {
+  if (quitting) return; quitting = true; app.allowQuit = true;
+  const frozen = Object.keys(local.frozen || {}).length;
+  try { hideOverlay(); guardUI.hideAsk(); guardUI.cover(null); } catch (e) {}
+  try { if (guard) guard.release(); } catch (e) {}   // programs frozen by a mode go free again
+  try { Modes.stopWinWatch(); } catch (e) {}
+  try { saveState(); saveLocal(); } catch (e) {}
+  setTimeout(() => app.exit(0), frozen ? 1500 : 0);   // freed programs need a moment to be told; otherwise leave at once
+}
+if (process.env.SCAFFOLD_DEV) global.__scaffoldDev = { quitNow: () => quitNow(), quitApp: () => quitApp() };   // for tests
 function quitApp() {
-  const choice = dialog.showMessageBoxSync({ type: 'question', buttons: ['Quit', 'Cancel'], defaultId: 1, message: 'Quit Scaffold on this computer?', detail: 'This computer stops reminding and locking. Other devices keep going. To free every device, use Emergency stop instead.' });
-  if (choice !== 0) return;
-  try { fs.writeFileSync(KA.quit, new Date().toISOString()); } catch (e) {}   // stays off until opened by hand
-  if (!process.env.SCAFFOLD_DEV) try { app.setLoginItemSettings({ openAtLogin: false }); } catch (e) {}
-  app.allowQuit = true; hideOverlay(); app.quit();
+  if (quitAsking || quitting) return; quitAsking = true;
+  dialog.showMessageBox({ type: 'question', buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, message: 'Quit Scaffold on this computer?', detail: 'This computer stops reminding and locking. Other devices keep going. To free every device, use Emergency stop instead.' }).then((r) => {
+    quitAsking = false;
+    if (r.response !== 0) return;
+    try { fs.writeFileSync(KA.quit, new Date().toISOString()); } catch (e) {}   // stays off until opened by hand
+    if (!process.env.SCAFFOLD_DEV) try { app.setLoginItemSettings({ openAtLogin: false }); } catch (e) {}
+    quitNow();
+  }, () => { quitAsking = false; });
 }
 
 function trayIcon() {
@@ -596,7 +614,7 @@ function applyPendingUpdate() {
   notify('⬆️ Updating Scaffold', 'Version ' + u.version + ' installs now. Back in a few seconds.');
   try { fs.writeFileSync(KA.updating, u.version); } catch (e) {}   // keep-alive: don't reopen while files are swapped
   Updater.install(u.file);
-  setTimeout(() => { app.allowQuit = true; hideOverlay(); app.quit(); }, 1500);
+  setTimeout(quitNow, 1500);
 }
 let updRun = 0;
 const UPD_LIMIT = 20 * 60000;   // hard cap on a whole check with download (stalls are already cut after 30 s)
@@ -629,7 +647,7 @@ function setAutostart(on) {
 
 // ---------- app lifecycle ----------
 app.on('second-instance', (e, argv) => { if (!(argv || []).includes('--background')) showMain(); });
-app.on('render-process-gone', (e, wc) => { setTimeout(() => { try { if (!wc.isDestroyed()) wc.reload(); } catch (x) {} }, 1000); });   // a crashed window reloads itself
+app.on('render-process-gone', (e, wc) => { if (quitting) return; setTimeout(() => { try { if (!quitting && !wc.isDestroyed()) wc.reload(); } catch (x) {} }, 1000); });   // a crashed window reloads itself
 process.on('uncaughtException', (e) => { console.error('uncaught', e); });   // never die on a stray error
 app.on('window-all-closed', (e) => { /* stay in the tray */ });
 app.on('before-quit', () => { app.allowQuit = true; hideLockWin(); guardUI.hideAsk(); if (guard) guard.release(); });
