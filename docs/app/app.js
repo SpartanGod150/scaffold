@@ -156,12 +156,20 @@
     else t = E.addDays(t, v === 'week' ? 7 * dir : dir);
     S.calDay = E.dateKey(t); render();
   }
+  // Every event (Google's copy + Scaffold's own), built once per state: it is big (thousands of events) and used by most views.
+  function evAll() { return S.ev || (S.ev = E.eventsFor(S.state)); }
   function projectOf(t) { return t && t.project ? (S.state.projects || {})[t.project] : null; }
 
+  // The whole state (with this device's 2 MB copy of Google Calendar) is only fetched and parsed again when it changed: the
+  // bridge's rev() changes with every write. Without rev() (older bridges) it is fetched on every call, as before.
   function load() {
-    S.state = JSON.parse(B.getState());
+    var rev = B.rev ? String(B.rev()) : null;
+    if (!S.state || rev === null || rev !== S.rev) {
+      S.state = JSON.parse(B.getState()); S.rev = rev;
+      E.MAPS.forEach(function (m) { S.state[m] = S.state[m] || {}; });
+      S.ev = null; S.evIx = null;
+    }
     S.local = JSON.parse(B.getLocal());
-    E.MAPS.forEach(function (m) { S.state[m] = S.state[m] || {}; });
     S.r = E.compute(S.state, now());
     S.lb = null; S.gc = null;
     S.act = E.activeMode(S.state, now(), S.r);
@@ -294,7 +302,7 @@
     editEvent: function (id) {
       if (S.clickEv && S.clickEv.shiftKey && PLATFORM === 'desktop' && S.view === 'calendar') return toggleSel(id);   // Shift+click: add to / drop from the selection
       if (selCount()) S.calSel = {};
-      var all = E.eventsFor(S.state), e = id && all[id] ? JSON.parse(JSON.stringify(all[id])) : null;
+      var all = evAll(), e = id && all[id] ? JSON.parse(JSON.stringify(all[id])) : null;
       if (e && e.virt) e = JSON.parse(JSON.stringify(S.state.events[e.virt]));   // not on Google yet: edit the whole series
       if (e) { delete e.synced; delete e.gupd; }
       openEventEditor(e);
@@ -334,7 +342,7 @@
       var x = E.habitHistory(S.state, id, now()).filter(function (i) { return i.key === key; })[0]; if (!x) return;
       if (x.s === 'off') return toast('Off day. Hold it to turn it on.');
       var was = x.s === 'full' || x.s === 'tiny';
-      var put = function (v) { var p = E.opSetDone(id, key, v, by(), now(), S.state); apply(p); E.merge(S.state, p); paintTrack(id); };
+      var put = function (v) { var p = E.opSetDone(id, key, v, by(), now(), S.state); apply(p); E.merge(S.state, p); S.ev = null; S.evIx = null; paintTrack(id); };
       put(!was);
       toastUndo(was ? 'Marked as not done' : '✅ Marked as done', function () { put(was); });
     },
@@ -826,7 +834,7 @@
   }
   function calOwned(c) { return c.owner != null ? !!c.owner : !c.ro; }
   var CAL_PAL = Object.keys(CAL_COLORS);   // Google's calendar colors (the API's names for them; shown as CAL_COLORS)
-  function applyNow(p) { apply(p); E.merge(S.state, p); S.gc = null; }
+  function applyNow(p) { apply(p); E.merge(S.state, p); S.gc = null; S.ev = null; S.evIx = null; }
   function calOp(op, f) { var o = Object.assign({ id: 'calop:' + E.uid(), op: op, at: now() }, f); applyNow(E.opPut('cfg', o, by(), now())); return o; }
   function calOpErr() { var c = S.state.cfg || {}; return Object.keys(c).some(function (k) { return k.indexOf('calop:') === 0 && c[k] && c[k].err === 'old-script' && !c[k].del; }); }
   function gcal(id) { var l = gcals(); for (var i = 0; i < l.length; i++) if (l[i].id === id || (!id && l[i].primary)) return l[i]; return null; }
@@ -834,7 +842,23 @@
   function calHidden(id) { var c = id || (gcal('') || {}).id; var r = (S.state.marks || {})['cal:' + c]; return !!(r && !r.del && r.hidden); }
   function evColor(e) { if (e.color && GCOLORS[e.color]) return GCOLORS[e.color]; if (/^#[0-9a-f]{6}$/i.test(e.color || '')) return e.color; var c = gcal(e.cal || ''); return c ? calColor(c) : EV_COLOR; }
   function inkOn(hex) { var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex || ''); if (!m) return '#0f1117'; var l = (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255; return l > 0.6 ? '#0f1117' : '#ffffff'; }
-  function shownAgenda(t) { return E.dayAgenda(S.state, t).filter(function (a) { return a.kind !== 'event' || !calHidden(a.rec.cal); }); }
+  // Which events may touch each day (built once per state): the month view asks for every day, and looking through all the
+  // events for each one made it slow on a phone. dayAgenda still checks the exact times.
+  function evDayIx() {
+    if (S.evIx) return S.evIx;
+    var all = evAll(), ix = { wide: [] };
+    Object.keys(all).forEach(function (id) {
+      var e = all[id]; if (!e || e.del || e.task) return;
+      var d = E.fromKey(E.dateKey(e.start)), last = E.dateKey(e.end || e.start), k = E.dateKey(d), n = 0;
+      while (k <= last && n < 400) { (ix[k] || (ix[k] = [])).push(id); d = E.addDays(d, 1); k = E.dateKey(d); n++; }
+      if (k <= last) ix.wide.push(id);
+    });
+    return (S.evIx = ix);
+  }
+  function shownAgenda(t) {
+    var all = evAll(), ix = evDayIx(), ids = (ix[E.dateKey(t)] || []).concat(ix.wide), c = {};
+    ids.forEach(function (id) { c[id] = all[id]; });
+    return E.dayAgenda(S.state, t, c).filter(function (a) { return a.kind !== 'event' || !calHidden(a.rec.cal); }); }
   function monthlyOn(e) { var m = S.state.marks || {}, r = m[markKey(e)]; return !!(r && !r.del && r.monthly); }
 
   function calendarView() {
@@ -1097,7 +1121,7 @@
   // Moves every picked event by whole days and minutes. Each keeps its length; crossing midnight carries it into the next day.
   // Read-only calendars and repeats not on Google yet stay put. Repeating ones share one "This / following / all" question.
   function moveSel(days, mins) {
-    var all = E.eventsFor(S.state), list = [];
+    var all = evAll(), list = [];
     Object.keys(S.calSel || {}).forEach(function (id) {
       var ev = all[id]; if (!ev || ev.ro || ev.virt || ev.del) return;
       var c = JSON.parse(JSON.stringify(ev)), len = (ev.end || ev.start) - ev.start; delete c.synced; delete c.gupd;
@@ -1140,7 +1164,7 @@
   }
   // The picked events that can be changed: read-only calendars and repeats not on Google yet stay as they are.
   function selEditable() {
-    var all = E.eventsFor(S.state), out = [];
+    var all = evAll(), out = [];
     Object.keys(S.calSel || {}).forEach(function (id) { var ev = all[id]; if (ev && !ev.ro && !ev.virt && !ev.del) out.push(ev); });
     return out;
   }
@@ -1177,7 +1201,7 @@
     el.addEventListener('click', function (e) { if (e.target.closest('[data-no]') || e.target === el) el.remove(); });
   }
   function copySel() {
-    var all = E.eventsFor(S.state), ix = E.linkIndex(S.state), rix = E.remIndex(S.state), out = [];
+    var all = evAll(), ix = E.linkIndex(S.state), rix = E.remIndex(S.state), out = [];
     Object.keys(S.calSel || {}).forEach(function (id) {
       var ev = all[id]; if (!ev || ev.del) return;
       var L = E.linkOf(ix, ev), Lm = ix['i:' + (ev.virt || ev.id)] || (ev.gid && ix['g:' + ev.gid]) || (ev.series && ix['g:' + ev.series]);
@@ -1288,7 +1312,7 @@
       var dd = to ? E.daysBetween(E.fromKey(was.from), E.fromKey(to)) : 0;
       if (!dd) return render();
       if (was.group) return moveSel(dd, 0);
-      var ev = E.eventsFor(S.state)[was.id]; if (!ev) return render();
+      var ev = evAll()[was.id]; if (!ev) return render();
       var c = JSON.parse(JSON.stringify(ev)); delete c.synced; delete c.gupd;
       c.start = E.at(E.addDays(ev.start, dd), hm(ev.start)); c.end = E.at(E.addDays(ev.end || ev.start, dd), hm(ev.end || ev.start));
       if (c.series) return scopeBox('Change repeating event', false, function (scope) { delete c.chg; c.scope = scope; c.keepRule = true; if (scope !== 'one') c.chg = ['time']; apply(E.opPut('events', c, by(), now())); }, render);
@@ -1362,7 +1386,7 @@
       S.dragging = false; S.dragEnded = Date.now();
       if (!was.dm && !was.dc) return render();
       if (was.group) return moveSel(was.dc, was.dm);
-      var ev = E.eventsFor(S.state)[was.id]; if (!ev) return render();
+      var ev = evAll()[was.id]; if (!ev) return render();
       var c = JSON.parse(JSON.stringify(ev)); delete c.synced; delete c.gupd;
       if (was.mode === 'move') { var ds = was.dm * E.MIN; c.start = E.at(E.addDays(c.start, was.dc), hm(c.start)) + ds; c.end = c.start + (ev.end - ev.start); }
       else c.end = ev.end + was.dm * E.MIN;
@@ -2789,7 +2813,7 @@
         '<p class="muted">Tap the picked card again to unlink it.</p></div><div class="field f-stasks"></div>';
     };
     var pal = palette(), evUse = {};
-    Object.keys(E.eventsFor(S.state)).forEach(function (id) { var c = (E.eventsFor(S.state)[id] || {}).color; if (c) { c = String(c).toLowerCase(); evUse[c] = (evUse[c] || 0) + 1; } });
+    var allEv = evAll(); Object.keys(allEv).forEach(function (id) { var c = (allEv[id] || {}).color; if (c) { c = String(c).toLowerCase(); evUse[c] = (evUse[c] || 0) + 1; } });
     // Calendar color first; then the 11 standard colors and your own, the ones used most first.
     var colorBtns = function (cur) {
       var cands = Object.keys(pal).concat(savedColors().map(function (c) { return c.toLowerCase(); })).concat(Object.keys(evUse).filter(function (c) { return c.charAt(0) === '#'; }));
@@ -3121,8 +3145,8 @@
     var local = {}; try { local = JSON.parse(localStorage.getItem('scaffold-calmap') || '{}'); } catch (e) {}
     gBusy = true;
     gRun.syncOnce({ url: 'google', secret: '', state: S.state, gev: S.state.gev, local: local, Engine: E, by: myDev(),
-      apply: function (p) { B.apply(JSON.stringify(p)); try { E.merge(S.state, JSON.parse(JSON.stringify(p))); } catch (e) {} } })
-      .then(function (r) { S.state.gev = r.gev; B.setGev(JSON.stringify(r.gev)); try { localStorage.setItem('scaffold-calmap', JSON.stringify(local)); } catch (e) {} if (!S.modalOpen && !S.dragging) render(); })
+      apply: function (p) { B.apply(JSON.stringify(p)); try { E.merge(S.state, JSON.parse(JSON.stringify(p))); S.ev = null; S.evIx = null; } catch (e) {} } })
+      .then(function (r) { S.state.gev = r.gev; S.ev = null; S.evIx = null; B.setGev(JSON.stringify(r.gev)); try { localStorage.setItem('scaffold-calmap', JSON.stringify(local)); } catch (e) {} if (!S.modalOpen && !S.dragging) render(); })
       .catch(function (e) { console.error('calendar', e); })
       .then(function () { gBusy = false; if (gAgain) { gAgain = false; gSoon(); } });
   }
