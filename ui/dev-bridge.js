@@ -9,7 +9,8 @@
   var state = load('state', Engine.emptyState());
   var local = load('local', { deviceId: 'web-' + Math.random().toString(36).slice(2, 7), deviceName: 'Browser', syncCode: '', timer: null, blocklist: ['steam', 'discord'], autostart: true });
   save('local', local);
-  function changed() { save('state', state); save('local', local); setTimeout(function () { window.onNative && window.onNative(); }, 0); }
+  var rev = 0;
+  function changed() { rev++; save('state', state); save('local', local); setTimeout(function () { window.onNative && window.onNative(); }, 0); }
   setInterval(function () {
     if (local.timer && Date.now() >= local.timer.endsAt) {
       Engine.merge(state, Engine.opComplete(local.timer.taskId, 'full', local.deviceId, Date.now(), state));
@@ -19,6 +20,7 @@
   window.DevBridge = {
     platform: function () { return q.get('platform') || 'desktop'; },
     getState: function () { return JSON.stringify(state); },
+    rev: function () { return String(rev); },
     getLocal: function () {
       var l = Object.assign({}, local, { sync: { status: local.syncCode ? 'offline (browser preview)' : 'off' } });
       if (q.get('platform') !== 'android') { l.vault = { status: 'browser preview: no vault' }; l.calSecret = 'dev-secret'; }

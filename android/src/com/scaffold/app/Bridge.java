@@ -27,6 +27,8 @@ public class Bridge {
 
     @JavascriptInterface public String platform() { return "android"; }
     @JavascriptInterface public String getState() { return Store.stateJson(a); }
+    /** Changes when the state (or Google's copy) changes: lets the interface skip fetching 2 MB again. */
+    @JavascriptInterface public String rev() { return Store.rev(a); }
 
     @JavascriptInterface public String getLaunch() {
         try { JSONObject o = new JSONObject(); o.put("mode", a.mode); o.put("task", a.task); return o.toString(); } catch (Exception e) { return "{}"; }
@@ -93,7 +95,7 @@ public class Bridge {
     }
     /** This device's copy of Google Calendar, after the WebView synced it. */
     @JavascriptInterface public void setGev(String json) {
-        try { new JSONObject(json); Store.prefs(a).edit().putString("gev", json).apply(); Store.put(a, "calStatus", "synced " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date())); MainActivity.notifyState(); } catch (Exception ignored) {}
+        try { if (json == null || !json.startsWith("{") || !json.endsWith("}")) throw new IllegalArgumentException(); Store.prefs(a).edit().putString("gev", json).apply(); Store.put(a, "calStatus", "synced " + new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(new java.util.Date())); MainActivity.notifyState(); } catch (Exception ignored) {}
     }
 
     @JavascriptInterface public void apply(String patch) {

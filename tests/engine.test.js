@@ -390,6 +390,16 @@ t('calendar agenda', () => {
   assert.deepStrictEqual(a.map(x => x.kind + ':' + x.id), ['todo:buy', 'event:e1'], 'habits and tasks show through their events; task deadlines show');
 });
 
+t('calendar agenda: a ready-made event list gives the same day', () => {
+  const s = base();
+  Object.assign(s.events, E.opPut('events', { id: 'e1', title: 'Dentist', start: at('15:00'), end: at('16:00') }, 'A', at('06:00')).events);
+  Object.assign(s.events, E.opPut('events', { id: 'e2', title: 'Other day', start: at('15:00') + E.DAY, end: at('16:00') + E.DAY }, 'A', at('06:00')).events);
+  const ids = (l) => l.map(x => x.kind + ':' + x.id);
+  const all = E.eventsFor(s);
+  assert.deepStrictEqual(ids(E.dayAgenda(s, at('12:00'), all)), ids(E.dayAgenda(s, at('12:00'))), 'same answer with the events given');
+  assert.deepStrictEqual(ids(E.dayAgenda(s, at('12:00'), { e1: all.e1 })), ['event:e1'], 'only the given events are looked through');
+});
+
 t('vault catalog parts join back', () => {
   const s = base();
   s.vault = { 'v1': { name: 'Game', path: 'a/Game.md', items: ['x', 'y'], part: 0, ts: 1, by: 'A' }, 'v1#1': { items: ['z'], part: 1, ts: 1, by: 'A' } };

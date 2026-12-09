@@ -24,10 +24,32 @@ public final class Store {
         return state;
     }
 
-    /** The state for the interface, plus this device's own copy of Google Calendar (gev, never synced). */
+    private static String sjState, sjGev, sjOut;
+
+    /** The state for the interface, plus this device's own copy of Google Calendar (gev, never synced).
+     *  Built from the two stored texts without parsing the big one (Google's copy is thousands of events: parsing it and writing
+     *  it out again took seconds on a phone, on every tab change), and kept until either text changes. */
     static synchronized String stateJson(Context c) {
-        try { return new JSONObject(state(c).toString()).put("gev", new JSONObject(prefs(c).getString("gev", "{}"))).toString(); }
-        catch (Exception e) { return state(c).toString(); }
+        state(c);
+        String rs = prefs(c).getString("state", ""), rg = prefs(c).getString("gev", "{}");
+        if (sjOut != null && rs.equals(sjState) && rg.equals(sjGev)) return sjOut;
+        String out;
+        try {
+            if (state.has("gev")) throw new IllegalStateException();
+            String t = state.toString();
+            out = t.length() <= 2 ? "{\"gev\":" + rg + "}" : t.substring(0, t.length() - 1) + ",\"gev\":" + rg + "}";
+        } catch (Exception e) {
+            try { out = new JSONObject(state.toString()).put("gev", new JSONObject(rg)).toString(); }
+            catch (Exception e2) { return state.toString(); }
+        }
+        sjState = rs; sjGev = rg; sjOut = out;
+        return out;
+    }
+
+    /** Changes whenever the state or the Google copy changes, so the interface can skip reading them again. */
+    static String rev(Context c) {
+        String rs = prefs(c).getString("state", ""), rg = prefs(c).getString("gev", "{}");
+        return rs.length() + "." + rs.hashCode() + "/" + rg.length() + "." + rg.hashCode();
     }
 
     static String deviceId(Context c) {

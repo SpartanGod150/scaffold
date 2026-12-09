@@ -9,7 +9,7 @@
   var VERSION = window.SCAFFOLD_WEB_VERSION || '0.0.0';
   var CLIENT_ID = window.SCAFFOLD_WEB_CLIENT_ID || '';   // Google sign-in for the web (a "Web application" client; the id is public)
   var SCOPE = 'https://www.googleapis.com/auth/calendar';
-  var state, local, gev = {}, db = null, ui = null, sync = null, reg = null;
+  var rev = 0, sjRev = -1, sjOut = '', state, local, gev = {}, db = null, ui = null, sync = null, reg = null;
   var launch = { mode: 'main', task: '' };
 
   // ---------- storage: IndexedDB (a lot of room), localStorage as a fallback ----------
@@ -27,7 +27,7 @@
     try { db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) { console.error('save', e); }
   }
   var dirty = {}, saveT = null;
-  function saveSoon(what) { dirty[what] = 1; if (!saveT) saveT = setTimeout(flush, 800); }
+  function saveSoon(what) { if (what !== 'local') rev++; dirty[what] = 1; if (!saveT) saveT = setTimeout(flush, 800); }
   function flush() {
     saveT = null;
     if (dirty.state) kvSet('state', JSON.stringify(state));
@@ -282,7 +282,9 @@
   // ---------- the bridge the page uses ----------
   var Bridge = {
     platform: function () { return 'web'; },
-    getState: function () { return JSON.stringify(Object.assign({}, state, { gev: gev })); },
+    // the whole state with this device's Google copy is big: written out again only after it changed (rev)
+    getState: function () { if (sjRev !== rev) { sjOut = JSON.stringify(Object.assign({}, state, { gev: gev })); sjRev = rev; } return sjOut; },
+    rev: function () { return String(rev); },
     getLocal: function () {
       return JSON.stringify(Object.assign({}, local, { platform: 'web', version: VERSION, web: permState(), webClient: !!CLIENT_ID,
         gtok: local.gtok ? { ok: gtokOk() } : null, update: { status: '' } }));

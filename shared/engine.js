@@ -918,8 +918,10 @@
   }
 
   // Everything that falls on a given day, for the calendar.
-  function dayAgenda(state, t) {
-    var day = dateKey(t), start = at(t, '00:00'), end = midnightAfter(t), out = [], evs = eventsFor(state);
+  // evs (optional): the events to look through, when the caller already has them (all of them, or just the ones that may touch
+  // that day); without it they are built here, which is slow with thousands of events when it happens once per day shown.
+  function dayAgenda(state, t, evs) {
+    var day = dateKey(t), start = at(t, '00:00'), end = midnightAfter(t), out = []; evs = evs || eventsFor(state);
     Object.keys(evs).forEach(function (id) {
       var e = evs[id];
       if (e.del || e.task) return;
