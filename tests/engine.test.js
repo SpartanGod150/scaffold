@@ -198,6 +198,18 @@ t('stats', () => {
   assert.ok(st.week > 0 && st.week < 1);
 });
 
+t('habit squares: one per cycle, streak counts cycles', () => {
+  const s = E.emptyState();
+  Object.assign(s.tasks, E.opTask({ id: 'w', title: 'Book', repeat: 'week', dueDay: 5, from: '2026-10-18', dueOn: true, due: '20:00' }, 'A', E.at(E.fromKey('2026-10-18'), '06:00')).tasks);
+  const now = E.at(E.fromKey('2026-11-12'), '12:00');
+  E.merge(s, E.opSetDone('w', 'W2026-11-01', true, 'A', now, s));
+  E.merge(s, E.opSetDone('w', 'W2026-10-25', true, 'A', now, s));
+  const st = E.stats(s, now, 28).tasks[0];
+  assert.deepStrictEqual(st.cells.map(c => c.s), ['miss', 'full', 'full', 'pending'], '4 weeks = 4 squares (28 days would have been 28)');
+  assert.strictEqual(st.streak, 2, 'two full weeks in a row; the open week does not break it');
+  assert.strictEqual(E.stats(s, now, 2).tasks[0].cells.length, 2, 'the number of squares is a number of cycles');
+});
+
 t('late tasks keep nagging every 20 min', () => {
   const r = E.dueReminders(base(), at('07:19'), at('07:20'));
   assert.deepStrictEqual(r.map(x => x.id + ':' + x.popup), ['teeth:true']);
@@ -259,7 +271,8 @@ t('weekly habit: weeks run Sunday → Saturday, one completion per week, shown o
   E.merge(s, E.opComplete('wk', 'full', 'A', E.at(E.fromKey('2026-11-11'), '13:00'), s));
   assert.ok(E.compute(s, E.at(E.fromKey('2026-11-14'), '12:00')).items[0].done);
   const st = E.stats(s, E.at(E.fromKey('2026-11-14'), '22:00'), 7).tasks[0];
-  assert.deepStrictEqual(st.cells.map(c => c.s), ['none', 'none', 'none', 'full', 'none', 'none', 'none']);
+  assert.deepStrictEqual(st.cells.map(c => c.s), ['full'], 'one square for the whole week, not seven day squares');
+  assert.strictEqual(st.streak, 1, 'the streak counts weeks');
   assert.ok(!E.compute(s, E.at(E.fromKey('2026-11-15'), '12:00')).items[0].done, 'Sunday starts a new week');
   assert.deepStrictEqual(E.periodOf({ repeat: 'week', dueDay: 6 }, E.fromKey('2026-11-18')), { key: 'W2026-11-15', first: '2026-11-15', deadline: '2026-11-15' }, 'a Sunday deadline is the first day');
   assert.strictEqual(E.periodOf({ repeat: 'week' }, E.fromKey('2026-11-18')).deadline, '2026-11-21', 'no day set: Saturday');

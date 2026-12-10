@@ -447,31 +447,23 @@
     return one('offs', compKey(id, key), { v: want === (defOff ? 'off' : 'on') ? '' : want, ts: now, by: by });
   }
 
+  // One square per CYCLE of a habit (a day for daily habits, a week for weekly ones, a month for monthly ones), not per day.
+  // `days` is how many cycles to show (the last ones, oldest first). The streak counts cycles in a row, from the newest.
   function stats(state, now, days) {
     days = days || 28;
-    var today = dateKey(now), d0 = new Date(now), tasks = [], sum = 0, count = 0;
+    var tasks = [], sum = 0, count = 0;
     Object.keys(state.tasks || {}).forEach(function (id) {
       var task = state.tasks[id];
       if (task.del) return;
-      var cells = [], tSum = 0, tCount = 0, streak = 0;
-      for (var i = days - 1; i >= 0; i--) {
-        var t = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - i, 12).getTime(), day = dateKey(t);
-        var p = habitPeriod(task, t, state);
-        if (!p) { cells.push({ day: day, s: 'none' }); continue; }
-        var c = (state.comps || {})[compKey(id, p.key)], done = c && !c.undone, s;
-        if (p.key !== day && (done ? compDay(c, p) !== day : day !== p.deadline)) { cells.push({ day: day, s: 'none' }); continue; }   // a longer period shows once: the day it was done, or its deadline day
-        if (done) s = c.kind === 'tiny' ? 'tiny' : 'full';
-        else if (day === today && now < timing(task, 'habit', p, now, state).due) s = 'pending';
-        else s = 'miss';
-        cells.push({ day: day, s: s });
-      }
+      var tSum = 0, tCount = 0, streak = 0, hist = habitHistory(state, id, now);
+      var cells = hist.slice(0, days).reverse().map(function (h) { return { day: h.day, key: h.key, s: h.s === 'off' ? 'none' : h.s }; });
       // The % comes from the habit's last 10 times (done or missed; still-open ones don't count), not from a window of days.
-      habitHistory(state, id, now).filter(function (h) { return h.s !== 'pending' && h.s !== 'off'; }).slice(0, 10).forEach(function (h) {
+      hist.filter(function (h) { return h.s !== 'pending' && h.s !== 'off'; }).slice(0, 10).forEach(function (h) {
         tCount++; tSum += h.s === 'full' ? 1 : h.s === 'tiny' ? 0.5 : 0;
       });
-      for (var j = cells.length - 1; j >= 0; j--) {
-        var cs = cells[j].s;
-        if (cs === 'none' || cs === 'pending') continue;
+      for (var j = 0; j < hist.length; j++) {
+        var cs = hist[j].s;
+        if (cs === 'off' || cs === 'pending') continue;
         if (cs === 'miss') break;
         streak++;
       }
