@@ -1,6 +1,6 @@
 /* Scaffold web: keeps the app available offline (the newest copy is used whenever there is a connection), and shows
-   notifications. 0.7.30 is filled in by tools/build-web.sh so every release replaces the old worker. */
-const V = 'scaffold-web-0.7.30';
+   notifications. 0.7.31 is filled in by tools/build-web.sh so every release replaces the old worker. */
+const V = 'scaffold-web-0.7.31';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
