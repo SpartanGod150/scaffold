@@ -16,6 +16,7 @@ const KeepAlive = require('./keepalive.js');
 const UPDATE_CFG = (() => { try { return require('./ui/update.json'); } catch (e) { return {}; } })();
 
 if (process.env.SCAFFOLD_DEV) app.setPath('userData', process.env.SCAFFOLD_DATA || (app.getPath('userData') + '-dev'));   // SCAFFOLD_DATA: run several test devices
+if (process.platform === 'win32') app.setAppUserModelId('Scaffold');   // Windows notifications and the taskbar group show this name, not "electron.app…"
 const GOT_LOCK = !!process.env.SCAFFOLD_DATA || app.requestSingleInstanceLock();
 if (!GOT_LOCK) app.quit();
 
