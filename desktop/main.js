@@ -436,12 +436,12 @@ function coverHtml(mode, host) {
 async function publishCatalog() {
   try {
     const apps = await Modes.catalog(), now = Date.now(), patch = { devs: {} }, base = local.deviceId, per = 40;
-    const sig = JSON.stringify(apps) + local.deviceName;
+    const sig = JSON.stringify(apps) + local.deviceName + app.getVersion();   // a new version publishes again, so other devices can see which version this one runs
     if (sig === local.catSig && now - (local.catAt || 0) < 7 * 86400e3) return;
     const parts = Math.max(1, Math.ceil(apps.length / per));
     for (let i = 0; i < parts; i++) {
       const r = { id: i ? base + '#' + i : base, part: i, apps: apps.slice(i * per, (i + 1) * per), ts: now, by: local.deviceId };
-      if (!i) Object.assign(r, { name: local.deviceName, platform: process.platform === 'darwin' ? 'mac' : 'win', parts, hw: local.hw || undefined });
+      if (!i) Object.assign(r, { name: local.deviceName, platform: process.platform === 'darwin' ? 'mac' : 'win', ver: app.getVersion(), parts, hw: local.hw || undefined });
       patch.devs[r.id] = r;
     }
     Object.keys(state.devs || {}).forEach((k) => { const n = +(k.split('#')[1] || 0); if (k.split('#')[0] === base && n >= parts && !state.devs[k].del) patch.devs[k] = { id: k, del: true, ts: now, by: local.deviceId }; });
@@ -498,7 +498,7 @@ function emergencyStop() { applyPatch(Engine.opPause(true, local.deviceId, Date.
 // (a blocking question + app.quit()) froze the whole app while the box was open, and app.quit() could be refused by a window
 // that wouldn't close (a note still waiting) or undone by the crashed-window reload. Now: the question doesn't block anything,
 // and after it everything is put back (frozen programs let go, windows and the website watcher closed) and the app exits.
-let quitting = false, quitAsking = false;
+let quitting = false;
 function quitNow() {
   if (quitting) return; quitting = true; app.allowQuit = true;
   const frozen = Object.keys(local.frozen || {}).length;
@@ -510,14 +510,10 @@ function quitNow() {
 }
 if (process.env.SCAFFOLD_DEV) global.__scaffoldDev = { quitNow: () => quitNow(), quitApp: () => quitApp() };   // for tests
 function quitApp() {
-  if (quitAsking || quitting) return; quitAsking = true;
-  dialog.showMessageBox({ type: 'question', buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, message: 'Quit Scaffold on this computer?', detail: 'This computer stops reminding and locking. Other devices keep going. To free every device, use Emergency stop instead.' }).then((r) => {
-    quitAsking = false;
-    if (r.response !== 0) return;
-    try { fs.writeFileSync(KA.quit, new Date().toISOString()); } catch (e) {}   // stays off until opened by hand
-    if (!process.env.SCAFFOLD_DEV) try { app.setLoginItemSettings({ openAtLogin: false }); } catch (e) {}
-    quitNow();
-  }, () => { quitAsking = false; });
+  if (quitting) return;   // no question: Quit closes Scaffold right away
+  try { fs.writeFileSync(KA.quit, new Date().toISOString()); } catch (e) {}   // stays off until opened by hand
+  if (!process.env.SCAFFOLD_DEV) try { app.setLoginItemSettings({ openAtLogin: false }); } catch (e) {}
+  quitNow();
 }
 
 function trayIcon() {
