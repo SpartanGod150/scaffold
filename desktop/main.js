@@ -1,5 +1,5 @@
 /* Scaffold desktop (Mac + Windows): tray app that reminds, pops up, locks the screen and syncs with every other device. */
-const { app, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, globalShortcut, nativeImage, dialog, shell, powerMonitor } = require('electron');
+const { app, session, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, globalShortcut, nativeImage, dialog, shell, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -22,6 +22,12 @@ if (!GOT_LOCK) app.quit();
 
 const UI = path.join(__dirname, 'ui', 'index.html');
 const DATA = app.getPath('userData');
+// Windows: a hard stop (Task Manager, or a quit that ends the process) can leave Chromium's graphics and code caches half-written,
+// and the next start opens a window that stays black while the tray works (user, 2026-12-10; also 2026-12-02). They are only
+// caches, so they are thrown away at every start (only by the instance that got the lock) and rebuilt in a second.
+if (GOT_LOCK && process.platform === 'win32' && !process.env.SCAFFOLD_DATA) {
+  ['GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'Code Cache'].forEach((n) => { try { fs.rmSync(path.join(DATA, n), { recursive: true, force: true }); } catch (e) {} });
+}
 const STATE_F = path.join(DATA, 'state.json');
 const LOCAL_F = path.join(DATA, 'local.json');
 const STOP_F = path.join(DATA, 'STOP');           // creating this file triggers an emergency stop (escape hatch)
@@ -227,6 +233,12 @@ function notify(title, body) {
 }
 
 // ---------- windows ----------
+// Windows: every window carries the Scaffold logo itself (taskbar, title bar), whatever icon Windows has cached for Scaffold.exe.
+let winIcon = null;
+app.on('browser-window-created', (e, w) => {
+  if (process.platform !== 'win32') return;
+  try { winIcon = winIcon || nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png')).resize({ width: 256, height: 256, quality: 'best' }); w.setIcon(winIcon); } catch (x) {}
+});
 function webPrefs() { return { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }; }
 function loadUI(win, mode, task) { win.loadFile(UI, { query: { mode: mode || 'main', task: task || '' } }); }
 
@@ -506,6 +518,7 @@ function quitNow() {
   try { if (guard) guard.release(); } catch (e) {}   // programs frozen by a mode go free again
   try { Modes.stopWinWatch(); } catch (e) {}
   try { saveState(); saveLocal(); } catch (e) {}
+  try { session.defaultSession.flushStorageData(); } catch (e) {}   // let Chromium write what it holds before the process ends
   setTimeout(() => app.exit(0), frozen ? 1500 : 0);   // freed programs need a moment to be told; otherwise leave at once
 }
 if (process.env.SCAFFOLD_DEV) global.__scaffoldDev = { quitNow: () => quitNow(), quitApp: () => quitApp() };   // for tests
