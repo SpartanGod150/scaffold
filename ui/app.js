@@ -490,7 +490,7 @@
     var tabs = [['today', '☀️', 'Today'], ['calendar', '📅', 'Calendar'], ['tasks', '✅', 'Tasks'], ['habits', '🔁', 'Habits'], ['notes', '📌', 'Notes'], ['modes', '🛡️', 'Modes']];
     var nav = tabs.map(function (t) { return '<button class="tab' + (S.view === t[0] ? ' on' : '') + '" data-a="nav" data-id="' + t[0] + '"><span>' + t[1] + '</span>' + t[2] + '</button>'; }).join('');
     return '<header class="top">' +
-      '<div class="brand"><span class="logo">▦</span> Scaffold</div><div class="top-r">' +
+      '<div class="brand"><span class="logo"></span> Scaffold</div><div class="top-r">' +
       modeChip() + (S.r.paused ? '<button class="pill go" data-a="resume">▶ Resume</button>' : '<button class="pill stop" data-a="stopAll">⛔ Stop all</button>') +
       '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" title="Settings">⚙️</button></div>' +
       '</header>' +
