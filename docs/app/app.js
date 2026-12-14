@@ -2819,12 +2819,20 @@
     var pal = palette(), evUse = {};
     var allEv = evAll(); Object.keys(allEv).forEach(function (id) { var c = (allEv[id] || {}).color; if (c) { c = String(c).toLowerCase(); evUse[c] = (evUse[c] || 0) + 1; } });
     // Calendar color first; then the 11 standard colors and your own, the ones used most first.
+    // The colors on the list, in your order (set in the color manager); with no order set, the ones used most come first.
+    var evColorList = function () {
+      var cf = colorCfg(), hid = {}; cf.hide.forEach(function (k) { hid[String(k).toLowerCase()] = 1; });
+      var cands = Object.keys(pal).concat(cf.list.map(function (c) { return c.toLowerCase(); })).concat(Object.keys(evUse).filter(function (c) { return c.charAt(0) === '#'; })).filter(function (k) { return !hid[String(k).toLowerCase()]; });
+      var all = byUse(cands, evUse);
+      if (cf.order.length) { var ix = cf.order.map(function (k) { return String(k).toLowerCase(); }); all = all.map(function (k, i) { var j = ix.indexOf(String(k).toLowerCase()); return { k: k, j: j < 0 ? 1e6 + i : j }; }).sort(function (a, b) { return a.j - b.j; }).map(function (x) { return x.k; }); }
+      return all;
+    };
     var colorBtns = function (cur) {
-      var cands = Object.keys(pal).concat(savedColors().map(function (c) { return c.toLowerCase(); })).concat(Object.keys(evUse).filter(function (c) { return c.charAt(0) === '#'; }));
-      var all = byUse(cands, evUse); if (cur && all.indexOf(String(cur).toLowerCase()) < 0) all.unshift(cur);
+      var all = evColorList(); if (cur && all.indexOf(String(cur).toLowerCase()) < 0) all.unshift(cur);
       return '<button type="button" class="cp ecp' + (!cur ? ' on' : '') + '" data-ecolor="" title="Calendar color" style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></button>' +
         all.map(function (k) { var hx = k.charAt(0) === '#'; return '<button type="button" class="cp ecp' + (String(cur || '').toLowerCase() === String(k).toLowerCase() ? ' on' : '') + '" data-ecolor="' + esc(k) + '" title="' + esc(hx ? k : GCOLOR_NAMES[k] || '') + '" style="background:' + esc(hx ? k : pal[k]) + '"></button>'; }).join('') +
-        '<button type="button" class="cp cp-more" data-ecolor-more title="Your own color">＋</button>';
+        '<button type="button" class="cp cp-more" data-ecolor-more title="Your own color">＋</button>' +
+        '<button type="button" class="cp cp-edit" data-ecolor-edit title="Add, remove and reorder colors">Edit</button>';
     };
     var evTitle = '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>',
       evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
@@ -2892,6 +2900,7 @@
       if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow({ m: 0, push: 'nudge' }));
       if (b.classList.contains('erem-x')) b.closest('.erem').remove();
       if (b.hasAttribute('data-ecolor')) { color = b.getAttribute('data-ecolor'); f.querySelectorAll('.ecp').forEach(function (x) { x.classList.toggle('on', x === b); }); }
+      if (b.hasAttribute('data-ecolor-edit')) colorManager(pal, evColorList, function () { f.querySelector('[data-ecolor-row]').innerHTML = colorBtns(color); });
       if (b.hasAttribute('data-ecolor-more')) {
         var cur = /^#/.test(color) ? color : color && pal[color] ? pal[color] : gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR;
         pickColor(cur, function (c) { color = c; saveColor(c); f.querySelector('[data-ecolor-row]').innerHTML = colorBtns(color); });
@@ -3359,10 +3368,43 @@
       else if (b.hasAttribute('data-use')) { var c = exact || hsv2hex(hsv[0], hsv[1], hsv[2]); pop.close(); done(c); }
     });
   }
+  // What you changed in the color list is one synced record: list = your own colors, order = the order the event editor shows
+  // (empty: the ones used most first), hide = colors you took off the list (Google's 11 or your own).
+  function colorCfg() { var c = (S.state.cfg || {}).colors; c = c && !c.del ? c : {}; return { list: (c.list || []).slice(), order: (c.order || []).slice(), hide: (c.hide || []).slice() }; }
+  function putColorCfg(c) { apply(E.opPut('cfg', { id: 'colors', list: c.list.slice(-24), order: c.order, hide: c.hide }, by(), now())); }
   function saveColor(c) {
-    c = String(c).toLowerCase(); var l = savedColors();
-    if (COLORS.indexOf(c) >= 0 || l.map(function (x) { return x.toLowerCase(); }).indexOf(c) >= 0) return;
-    l.push(c); apply(E.opPut('cfg', { id: 'colors', list: l.slice(-24) }, by(), now()));
+    c = String(c).toLowerCase(); var cf = colorCfg(), ch = false, h = cf.hide.map(function (x) { return String(x).toLowerCase(); }).indexOf(c);
+    if (h >= 0) { cf.hide.splice(h, 1); ch = true; }
+    if (COLORS.indexOf(c) < 0 && cf.list.map(function (x) { return x.toLowerCase(); }).indexOf(c) < 0) { cf.list.push(c); ch = true; }
+    if (ch) putColorCfg(cf);
+  }
+  // The color manager (event editor): reorder with ▲ ▼, take a color off the list with ✕, add your own, or show them all again.
+  // Every change is saved at once; onChange redraws the color row behind it.
+  function colorManager(pal, listFn, onChange) {
+    var pop = popCard('pop-colors', '<h3>Colors</h3><p class="muted">The order here is the order in the event editor. ✕ takes a color off the list (events keep theirs).</p><div class="cm-list"></div>' +
+      '<div class="pop-act"><button type="button" class="btn ghost" data-cm="reset" title="Show every color again, the ones used most first">Reset</button><button type="button" class="btn" data-cm="new">＋ New</button><span class="sp"></span><button type="button" class="btn primary" data-cm="done">Done</button></div>');
+    var box = pop.box.querySelector('.cm-list');
+    function draw() {
+      var L = listFn();
+      box.innerHTML = L.map(function (k, i) {
+        var hx = String(k).charAt(0) === '#';
+        return '<div class="cm-row"><i class="cm-sw" style="background:' + esc(hx ? k : pal[k]) + '"></i><span class="cm-n">' + esc(hx ? k : GCOLOR_NAMES[k] || k) + '</span>' +
+          '<button type="button" class="cm-b" data-cm="up" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>▲</button>' +
+          '<button type="button" class="cm-b" data-cm="down" data-i="' + i + '" aria-label="Move down"' + (i < L.length - 1 ? '' : ' disabled') + '>▼</button>' +
+          '<button type="button" class="cm-b cm-x" data-cm="del" data-i="' + i + '" aria-label="Remove">✕</button></div>';
+      }).join('') || '<p class="muted">No colors on the list. Add one, or show them all again.</p>';
+    }
+    function change(fn) { var cf = colorCfg(), L = listFn(); fn(cf, L); putColorCfg(cf); draw(); onChange(); }
+    draw();
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var w = b.getAttribute('data-cm'), i = +b.getAttribute('data-i');
+      if (w === 'done') pop.close();
+      else if (w === 'up' || w === 'down') change(function (cf, L) { var j = w === 'up' ? i - 1 : i + 1; if (j < 0 || j >= L.length) return; var t = L[i]; L[i] = L[j]; L[j] = t; cf.order = L; });
+      else if (w === 'del') change(function (cf, L) { var k = String(L[i]).toLowerCase(); cf.hide.push(L[i]); cf.list = cf.list.filter(function (x) { return x.toLowerCase() !== k; }); cf.order = L.filter(function (x, j) { return j !== i; }); });
+      else if (w === 'reset') change(function (cf) { cf.hide = []; cf.order = []; });
+      else if (w === 'new') pickColor('', function (c) { saveColor(c); draw(); onChange(); });
+    });
   }
 
   // ---- card libraries: a row of cards you scroll sideways (tap a card to pick it; "Show all" opens the whole row) ----
