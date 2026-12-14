@@ -94,6 +94,12 @@ button { cursor: pointer; border: 0; background: none; }
 .block-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 360px; }
 .block-actions .btn { width: 100%; min-height: 54px; font-size: 17px; }
 .block-foot { margin-top: 30px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* These screens scroll when their content is taller than the window (the lock window is only 600 px): nothing inside may shrink to fit, and centring must never cut off the top. */
+.block > *, .timer > *, .remind > * { flex-shrink: 0; }
+.block > :first-child, .timer > :first-child, .remind > :first-child { margin-top: auto; }
+.block > :last-child, .timer > :last-child, .remind > :last-child { margin-bottom: auto; }
+.block, .timer, .remind { justify-content: flex-start; }
+@media (max-height: 700px) { .block { padding: 20px 8px; } .block-emoji { font-size: 64px; margin-bottom: 10px; animation: none; } .block h1 { font-size: 30px; } .block .task-desc { max-height: 26vh; margin-bottom: 8px; } .block-sub { margin-bottom: 14px; } .block-foot { margin-top: 18px; } .block-actions .btn { min-height: 46px; } }
 .remind { position: fixed; inset: 0; z-index: 8; overflow-y: auto; background-color: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; background: radial-gradient(circle at 50% 20%, color-mix(in srgb, var(--c) 25%, transparent), transparent 70%); }
 .remind-emoji { font-size: 64px; }
 .remind h2 { margin: 6px 0 4px; font-size: 28px; }
@@ -724,7 +730,7 @@ button.hx { cursor: pointer; color: #fff; font-weight: 700; }
 .ck-pv { width: 40px; height: 40px; border-radius: 50%; flex: none; }
 .ck-hex { font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: lowercase; }
 /* card libraries */
-.cl { margin-top: 8px; }
+div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the week before is also class "cl" */
 .cl-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--mute); font-weight: 600; }
 .cl-exp { font-size: 12px; color: var(--pri); padding: 2px 6px; }
 .cl-row { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 8px; scroll-snap-type: x proximity; scrollbar-width: thin; }

@@ -928,13 +928,15 @@
     });
     // Every event goes in; fitChips() hides what doesn't fit the box and shows "+N more" instead.
     var shown = chips.length ? chips.concat('<i class="chip more" style="display:none"></i>') : chips;
-    return '<button class="cal-day' + (k === E.dateKey(now()) ? ' today' : '') + (due ? ' due' : '') + (out ? ' out' : '') + '" data-a="calPick" data-id="' + k + '"><b>' + label + '</b><span class="chips">' + shown.join('') + '</span></button>';
+    return '<button class="cal-day' + (k === E.dateKey(now()) ? ' today' : '') + (due ? ' due' : '') + (out ? ' out' : '') + '" style="--lanes:' + lanes + '" data-a="calPick" data-id="' + k + '"><b>' + label + '</b><span class="chips">' + shown.join('') + '</span></button>';
   }
   // One week row of the month grid. days: 7 of { t, label, out } or null (blank). Multi-day events are bars across it.
   function monthWeek(days) {
     var real = days.filter(Boolean), keys = real.map(function (x) { return E.dateKey(x.t); }), c0 = days.indexOf(real[0]);
     var bars = dayBars(keys, function (r) { return multiDay(r) && monthlyOn(r); });
-    return '<div class="cal-week" style="--lanes:' + bars.lanes + '">' + days.map(function (x) { return x ? monthCell(x.t, x.label, x.out, bars.lanes) : '<i class="cal-blank"></i>'; }).join('') +
+    // Each day keeps free only the lanes its own bars use, so a day without bars starts its event lines at the top (like the others).
+    function used(x) { var n = 0, i = days.indexOf(x) - c0; bars.forEach(function (b) { if (b.i0 <= i && i <= b.i1 && b.lane + 1 > n) n = b.lane + 1; }); return n; }
+    return '<div class="cal-week" style="--lanes:' + bars.lanes + '">' + days.map(function (x) { return x ? monthCell(x.t, x.label, x.out, used(x)) : '<i class="cal-blank"></i>'; }).join('') +
       bars.map(function (b) {
         var c = evColor(b.a.rec);
         return '<button class="chip ev mbar' + (b.cl ? ' bar cl' : '') + (b.cr ? ' bar cr' : '') + mDrag(b.a) + ' data-a="editEvent" data-id="' + b.a.id + '" style="--c0:' + (c0 + b.i0) + ';--n:' + (b.i1 - b.i0 + 1) + ';--lane:' + b.lane + ';background:' + c + ';color:' + inkOn(c) + '">' + esc(b.a.rec.title) + '</button>';
