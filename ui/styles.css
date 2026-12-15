@@ -182,6 +182,18 @@ input:focus, select:focus, textarea:focus { border-color: var(--pri); }
 .streak { font-size: 13px; background: #3a2a14; color: #ffd9a8; padding: 2px 8px; border-radius: 999px; }
 .heat { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; }
 @media (min-width: 640px) { .heat { grid-template-columns: repeat(28, 1fr); gap: 3px; } }
+/* 0.7.39: a habit card without empty space. The check button and the switch sit side by side (not stacked),
+   and on a wide screen they move up beside the title while the % / streak / time square / squares share one row. */
+.stat-act { flex-direction: row; gap: 10px; }
+@media (min-width: 640px) {
+  .stat-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "open open open act" "nums psq heat heat"; column-gap: 12px; row-gap: 8px; align-items: center; }
+  .stat-row > .habit-open { grid-area: open; width: auto; margin-bottom: 0; }
+  .stat-head { display: contents; }
+  .stat-nums { grid-area: nums; }
+  .stat-row > .psq, .stat-head > .psq { grid-area: psq; }
+  .stat-act { grid-area: act; margin-left: 0; }
+  .stat-row > .heat { grid-area: heat; }
+}
 .heat i, .legend i { display: block; aspect-ratio: 1; border-radius: 4px; background: var(--line); }
 .h-full { background: var(--c, var(--ok)) !important; }
 .h-tiny { background: color-mix(in srgb, var(--c, var(--ok)) 45%, transparent) !important; }
