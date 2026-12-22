@@ -3167,7 +3167,7 @@
       '<span class="erem-c"' + (custom ? '' : ' style="display:none"') + '>' + unitPick('', '', custom ? m : 10) + '<span>before</span></span>' +
       (adv ? '<select class="erem-a"><option value=""' + (r.at !== 'start' ? ' selected' : '') + '>the deadline</option><option value="start"' + (r.at === 'start' ? ' selected' : '') + '>the event’s start</option></select>' : '') +
       '<select class="erem-p"><option value="nudge"' + (r.push !== 'nag' ? ' selected' : '') + '>🔔 Nudge</option><option value="nag"' + (r.push === 'nag' ? ' selected' : '') + '>📣 Nag</option></select>' +
-      '<button type="button" class="x erem-x" title="Remove">✕</button></div>';
+      '<span class="erem-b"><button type="button" class="x erem-dup" title="Duplicate" aria-label="Duplicate reminder">' + DUP + '</button><button type="button" class="x erem-x" title="Remove" aria-label="Remove reminder">✕</button></span></div>';
   }
   // The reminder rows of an editor: add, remove, "Custom…". Read them with readRem(f).
   function wireRem(f, adv) {
@@ -3176,6 +3176,11 @@
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow(Object.assign({ m: 0, push: 'nudge' }, defAt(f) ? { at: 'start' } : {}), typeof adv === 'function' ? adv() : adv));
       if (b.classList.contains('erem-x')) b.closest('.erem').remove();
+      if (b.classList.contains('erem-dup')) {   // an exact copy right below, with what is picked now
+        var row = b.closest('.erem'), t = document.createElement('div'); t.innerHTML = remRow({ m: 0 }, !!row.querySelector('.erem-a'));
+        var n = t.firstChild; ['.erem-w', '.u-n', '.u-u', '.erem-a', '.erem-p'].forEach(function (q) { var x = row.querySelector(q); if (x) n.querySelector(q).value = x.value; });
+        n.querySelector('.erem-c').style.display = row.querySelector('.erem-w').value === 'custom' ? '' : 'none'; row.after(n);
+      }
     });
   }
   // A new row counts from the event's start in an event, and in a task with no deadline.
@@ -3193,6 +3198,7 @@
   // in the month: the day's box = all day, its number = its week). From another page the calendar opens the same way, without its
   // sidebar, and that page comes back at the end. The pencil skips the preview.
   // S.pv = { base: what the event already has (title, link), pick: { day, a, b } in minutes, out: what to go back to, ed: the editor is open }
+  var DUP = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
   var PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>';
   function clockOf(m) { m = ((m % 1440) + 1440) % 1440; return p2(m / 60 | 0) + ':' + p2(m % 60); }
   function atMin(dk, m) { return E.at(E.addDays(E.fromKey(dk), Math.floor(m / 1440)), clockOf(m)); }
