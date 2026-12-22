@@ -935,3 +935,24 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
   .cal-top h2 { font-size: 19px; white-space: nowrap; } .cal-top .row-btns { flex-wrap: nowrap; }
   .cal-top h2 .day-tag { max-width: 78px; font-size: 10.5px; line-height: 16px; padding: 1px 7px; margin-left: 6px; }
 }
+/* The habits and tasks beside a template: a strip above the timeline, a column on wide screens */
+.tm-side { display: flex; align-items: center; gap: 6px; overflow-x: auto; margin: 2px 0 8px; padding-bottom: 6px; }
+.tm-side h4 { flex: none; margin: 0 2px 0 6px; font-size: 13px; color: var(--mute); }
+.tm-side h4:first-child { margin-left: 0; }
+.tm-src { flex: none; display: flex; align-items: center; gap: 6px; max-width: 170px; padding: 8px 11px; border-radius: 11px; background: var(--card); border-left: 4px solid var(--c); color: var(--txt); font-size: 13.5px; font-weight: 600; text-align: left; cursor: grab; touch-action: pan-x; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tm-src span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-src i { flex: none; font-style: normal; color: var(--ok); }
+.tm-src.off { opacity: .55; }
+.tm-src.drag-ghost { display: flex; z-index: 30; }
+.tm-dh.drop b { background: var(--pri); color: #0f1117; }
+.tm-land { pointer-events: none; }
+.cv.n1 .tm-land b { display: block; }
+.tm-line { height: 4px; border-radius: 4px; background: var(--pri); }
+@media (hover: hover) { .tm-src:hover { background: #242a3f; } }
+@media (min-width: 960px) {
+  .tm-ed.has-src { position: relative; padding-left: 258px; }
+  .tm-main.has-src { min-height: calc(100vh - 150px); }
+  .tm-side { position: absolute; left: 0; top: 0; bottom: 0; width: 236px; flex-direction: column; align-items: stretch; overflow: hidden auto; margin: 0; padding: 0 6px 0 0; }
+  .tm-side h4, .tm-side h4:first-child { margin: 10px 2px 2px; } .tm-side h4:first-child { margin-top: 4px; }
+  .tm-src { max-width: none; touch-action: pan-y; }
+}

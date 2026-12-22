@@ -3023,14 +3023,84 @@
     var hours = ''; for (var hh = 1; hh < 24; hh++) hours += '<i style="top:' + hh * HOUR_PX + 'px">' + p2(hh) + ':00</i>';
     var grid = 'grid-template-columns: 44px repeat(' + ds.length + ', minmax(0, 1fr))';
     var nav = pages.length > 1 ? '<div class="row-btns"><button class="btn ghost sm" data-a="tplPage" data-id="-1"' + (at ? '' : ' disabled') + '>‹</button><button class="btn ghost sm" data-a="tplPage" data-id="1"' + (at < pages.length - 1 ? '' : ' disabled') + '>›</button></div>' : '';
-    return '<div class="cal-layout noside"><div class="cal-main tm-ed">' + tplHead(t, tplName(t), nav) +
+    var side = tplSide();
+    return '<div class="cal-layout noside"><div class="cal-main tm-ed' + (side ? ' has-src' : '') + '">' + tplHead(t, tplName(t), nav) + side +
       '<div class="cv n' + ds.length + '" style="--h:' + HOUR_PX + 'px"><div class="cv-row" style="' + grid + '"><i></i>' + heads + '</div>' + (any ? '<div class="cv-row cv-alls" style="' + grid + '"><i class="cv-gut">all day</i>' + alls + '</div>' : '') +
       '<div class="cv-scroll"><div class="cv-body" style="' + grid + ';height:' + 24 * HOUR_PX + 'px"><div class="cv-hours">' + hours + '</div>' + cols + '</div></div></div>' +
-      '<div class="legend cal-legend"><span class="lg-note pv-hint">Click a time to add an event. A day’s name = all day.</span></div></div></div>';
+      '<div class="legend cal-legend"><span class="lg-note pv-hint">' + (side ? 'Drag a habit or a task onto a day, or click a time' : 'Click a time to add an event') + '. A day’s name = all day.</span></div></div></div>';
   }
+  // The habits and the open tasks, to drag into the template. ✓ = the template has it already (it can go in again).
+  function tplSide() {
+    var has = {}; (S.tpl.ed.items || []).forEach(function (x) { if (x.link && x.link.k) has[x.link.k + ':' + x.link.id] = 1; });
+    var row = function (k, r) {
+      var id = k + ':' + r.id, off = k === 'habit' && r.active === false;
+      return '<button type="button" class="tm-src' + (off ? ' off' : '') + '" data-src="' + esc(id) + '" style="--c:' + esc(taskColor(r)) + '" title="Drag it into the template' + (off ? ' (paused habit)' : '') + '"><span>' + esc((r.emoji ? r.emoji + ' ' : '') + r.title) + '</span>' + (has[id] ? '<i>✓</i>' : '') + '</button>';
+    };
+    var habits = live('tasks').filter(function (x) { return !x.test; }).sort(function (a, b) { return ((a.active === false) - (b.active === false)) || (a.due || '').localeCompare(b.due || ''); });
+    var todos = live('todos').filter(function (x) { var c = (S.state.comps || {})[E.itemKey(S.state, x.id, now())]; return !x.test && ((x.repeat && x.repeat !== 'none') || !(c && !c.undone)); }).sort(function (a, b) { return (a.date || '9999').localeCompare(b.date || '9999'); });
+    if (!habits.length && !todos.length) return '';
+    return '<div class="tm-side">' + (habits.length ? '<h4>Habits</h4>' + habits.map(row.bind(null, 'habit')).join('') : '') + (todos.length ? '<h4>Tasks</h4>' + todos.map(row.bind(null, 'todo')).join('') : '') + '</div>';
+  }
+  // A new template event for a habit or task, linked to it (like "designate a time"), with its description.
+  function srcItem(id) {
+    var i = id.indexOf(':'), L = { k: id.slice(0, i), id: id.slice(i + 1) }, r = linkRec(L); if (!r) return null;
+    var x = { title: r.title, link: L }; if (r.desc && String(r.desc).trim()) x.desc = descHtml(String(r.desc).replace(/\s+$/, '')); return x;
+  }
+  // Dragging from the list. to = { over(x, y, item): shows where it lands, → truthy when it can; out(): hides it; drop(item); click(item) }.
+  // A finger: across the list's own scrolling direction, or press and hold.
+  function wireSrc(main, to) {
+    var side = main.querySelector('.tm-side'), d = null, ended = 0; if (!side) return;
+    side.scrollTop = S.tpl.sy || 0; side.scrollLeft = S.tpl.sx || 0;
+    side.addEventListener('scroll', function () { S.tpl.sy = side.scrollTop; S.tpl.sx = side.scrollLeft; });
+    side.addEventListener('contextmenu', function (e) { if (e.target.closest('.tm-src')) e.preventDefault(); });
+    side.addEventListener('click', function (e) { var b = e.target.closest('[data-src]'); if (!b || Date.now() - ended < 400) return; var x = srcItem(b.getAttribute('data-src')); if (x) to.click(x); });
+    function begin() {
+      d.item = srcItem(d.el.getAttribute('data-src')); if (!d.item) { d = null; return; }
+      d.on = true; S.dragging = true; d.el.classList.add('dragsrc');
+      var g = d.ghost = d.el.cloneNode(true), r = d.el.getBoundingClientRect(); g.className = 'tm-src drag-ghost'; g.style.cssText += ';position:fixed;margin:0;width:' + Math.min(r.width, 220) + 'px'; document.body.appendChild(g);
+      try { side.setPointerCapture(d.pid); } catch (x) {}
+      move();
+    }
+    function move() {
+      if (!d || !d.on) return;
+      d.ok = to.over(d.x, d.y, d.item);
+      d.ghost.style.left = d.x - 20 + 'px'; d.ghost.style.top = d.y - 18 + 'px'; d.ghost.style.visibility = d.ok === 'shown' ? 'hidden' : '';
+    }
+    // Near the top or the bottom of the timeline, it scrolls.
+    function edge() {
+      if (!d || !d.on) return; var sc = main.querySelector('.cv-scroll'); if (!sc) return;
+      var r = sc.getBoundingClientRect(), v = d.x < r.left || d.x > r.right || d.y < r.top || d.y > r.bottom + 30 ? 0 : d.y < r.top + 34 ? -9 : d.y > r.bottom - 34 ? 9 : 0;
+      if (v) { sc.scrollTop += v; move(); }
+    }
+    side.addEventListener('pointerdown', function (e) {
+      var el = e.target.closest('[data-src]'); if (!el || d || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      d = { el: el, x: e.clientX, y: e.clientY, cx: e.clientX, cy: e.clientY, pid: e.pointerId, touch: e.pointerType !== 'mouse', on: false };
+      if (d.touch) d.timer = setTimeout(function () { if (d && !d.on) { begin(); try { navigator.vibrate && navigator.vibrate(15); } catch (z) {} } }, 380);
+      d.roll = setInterval(edge, 30);
+    });
+    side.addEventListener('pointermove', function (e) {
+      if (!d || e.pointerId !== d.pid) return; d.x = e.clientX; d.y = e.clientY;
+      if (!d.on) {
+        var dx = Math.abs(d.x - d.cx), dy = Math.abs(d.y - d.cy); if (dx + dy < 6) return;
+        if (d.touch && (side.scrollWidth > side.clientWidth + 1 || getComputedStyle(side).flexDirection === 'row' ? dx > dy : dy > dx)) return stop();   // scrolling the list
+        clearTimeout(d.timer); begin(); return;
+      }
+      e.preventDefault(); move();
+    });
+    side.addEventListener('touchmove', function (e) { if (d && d.on) e.preventDefault(); }, { passive: false });
+    function stop() { var was = d; d = null; if (was) { clearTimeout(was.timer); clearInterval(was.roll); if (was.ghost) was.ghost.remove(); } return was; }
+    function end(e) {
+      if (!d || e.pointerId !== d.pid) return; var was = stop(); if (!was.on) return;
+      S.dragging = false; ended = Date.now(); was.el.classList.remove('dragsrc');
+      if (e.type === 'pointerup' && was.ok) { to.drop(was.item); S.tpl.dirty = true; }
+      to.out(); render();
+    }
+    side.addEventListener('pointerup', end); side.addEventListener('pointercancel', end);
+  }
+  function tplPush(x) { x.i = E.uid(); (S.tpl.ed.items = S.tpl.ed.items || []).push(x); }
   function chainView() {
-    var t = S.tpl.ed, off = 0;
-    return '<div class="cal-layout noside"><div class="tm-main tm-ed">' + tplHead(t, tplName(t)) +
+    var t = S.tpl.ed, off = 0, side = tplSide();
+    return '<div class="cal-layout noside"><div class="tm-main tm-ed' + (side ? ' has-src' : '') + '">' + tplHead(t, tplName(t)) + side +
       '<div class="tm-chain">' + (t.items || []).map(function (x) {
         var from = off; off += Math.max(1, +x.len || 1);
         return '<div class="tm-row" data-crow="' + esc(x.i) + '" style="--c:' + esc(evColor(x)) + '"><span class="tm-grip" title="Drag to reorder"><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="tm-t" data-titem="' + esc(x.i) + '"><b>' + esc(x.title) + '</b><small>' + (from ? 'after ' + mins(from) : 'at the start') + '</small></button>' +
@@ -3059,6 +3129,29 @@
       if (it) return tplItemEdit(tplItem(it.getAttribute('data-titem')));
       if (h) return tplItemEdit({ d: +h.getAttribute('data-tday'), allDay: true, a: 540, b: 600 });
       if (col) { var a = minsAt(col, e.clientY, to30); add(col, a, a + 60); }
+    });
+    var land = null, block = null;
+    var clear = function () { land = null; if (block) { block.remove(); block = null; } main.querySelectorAll('.tm-dh.drop').forEach(function (h) { h.classList.remove('drop'); }); };
+    var inside = function (el, x, y) { var q = el.getBoundingClientRect(); return x >= q.left && x < q.right && y >= q.top && y < q.bottom; };
+    wireSrc(main, {
+      over: function (x, y, it) {
+        var h = [].filter.call(main.querySelectorAll('.tm-dh'), function (k) { return inside(k, x, y); })[0];
+        if (h) { if (!h.classList.contains('drop')) { clear(); h.classList.add('drop'); } land = { d: +h.getAttribute('data-tday'), allDay: true, a: 540, b: 600 }; return true; }
+        var c = inside(sc, x, y) && [].filter.call(body.querySelectorAll('.cv-col'), function (k) { var q = k.getBoundingClientRect(); return x >= q.left && x < q.right; })[0];
+        if (!c) { clear(); return false; }
+        if (!block) { clear(); block = document.createElement('div'); block.className = 'evp-new tm-land'; block.innerHTML = '<b>' + esc(it.title) + '</b><small></small>'; }
+        if (block.parentNode !== c) c.appendChild(block);
+        var a = Math.max(0, Math.min(1380, minsAt(c, y - 8, to15))); land = { d: +c.dataset.tcol, a: a, b: a + 60 };
+        block.style.top = a / 60 * HOUR_PX + 'px'; block.style.height = HOUR_PX - 2 + 'px'; block.querySelector('small').textContent = clockOf(a) + '–' + clockOf(a + 60);
+        return 'shown';
+      },
+      out: clear,
+      drop: function (it) { tplPush(Object.assign(it, land)); },
+      click: function (it) {   // no drag: the editor, on the first free hour of the first day on screen
+        var day = tplPages(t)[S.tpl.page || 0][0], a = 480, busy = function (m) { return (t.items || []).some(function (x) { return !x.allDay && (x.d || 0) === day && x.a < m + 60 && x.b > m; }); };
+        while (a < 1380 && busy(a)) a += 15; if (busy(a)) a = 480;
+        tplItemEdit(Object.assign(it, { d: day, a: a, b: a + 60 }));
+      }
     });
     function begin() { d.on = true; S.dragging = true; if (d.el) d.el.classList.add('dragging'); try { body.setPointerCapture(d.pid); } catch (x) {} }
     body.addEventListener('pointerdown', function (e) {
@@ -3097,7 +3190,20 @@
   }
   // The chain: a click edits an event, the grip moves it.
   function wireChain(main) {
-    var box = main.querySelector('.tm-chain'), row = null;
+    var box = main.querySelector('.tm-chain'), row = null, line = null, at = 0;
+    var clear = function () { if (line) { line.remove(); line = null; } };
+    wireSrc(main, {   // it goes between two events, where the line shows
+      over: function (x, y) {
+        var b = box.getBoundingClientRect(), rows = [].slice.call(box.querySelectorAll('.tm-row')); if (x < b.left || x > b.right || y < b.top - 20 || y > Math.max(b.bottom + 60, b.top + 200)) { clear(); return false; }
+        at = rows.filter(function (r) { var q = r.getBoundingClientRect(); return y > (q.top + q.bottom) / 2; }).length;
+        if (!line) { line = document.createElement('div'); line.className = 'tm-line'; }
+        var before = rows[at] || box.querySelector('.tm-add'); if (line.nextSibling !== before) box.insertBefore(line, before);
+        return true;
+      },
+      out: clear,
+      drop: function (it) { it.len = 60; tplPush(it); var L = S.tpl.ed.items; L.splice(at, 0, L.pop()); },
+      click: function (it) { it.len = 60; tplItemEdit(it); }
+    });
     main.addEventListener('click', function (e) { var it = e.target.closest('[data-titem]'); if (it) tplItemEdit(tplItem(it.getAttribute('data-titem'))); });
     box.addEventListener('pointerdown', function (e) {
       var g = e.target.closest('.tm-grip'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
