@@ -667,7 +667,7 @@
   // the line to the eye and nowhere else, and dropping it there opens that tab instead. Let go anywhere else, it slides back. The big one opens Today.
   function qi(p) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
   var QI = {
-    quick: qi('<circle cx="12" cy="12" r="3.6" fill="currentColor"/><circle cx="4.5" cy="5.5" r="1.7"/><circle cx="19.5" cy="5.5" r="1.7"/><circle cx="4.5" cy="18.5" r="1.7"/><circle cx="19.5" cy="18.5" r="1.7"/>'),
+    quick: qi('<circle cx="12" cy="12" r="3.6" fill="currentColor"/>' + [[4.5, 5.5], [19.5, 5.5], [4.5, 18.5], [19.5, 18.5]].map(function (d) { return '<rect x="' + (d[0] - 1.6) + '" y="' + (d[1] - 1.6) + '" width="3.2" height="3.2" rx=".7" transform="rotate(45 ' + d[0] + ' ' + d[1] + ')"/>'; }).join('')),
     sun: qi('<circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>'),
     modes: qi('<path d="M3.5 11 12 4l8.5 7"/><path d="M5.8 9.6V20h12.4V9.6"/><path d="M10 20v-5.5h4V20"/>'),
     calendar: qi('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" stroke-width="2.4"/>'),
