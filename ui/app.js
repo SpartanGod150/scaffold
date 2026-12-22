@@ -629,7 +629,8 @@
     // Keep the scroll position of the same pop-up / note / description across a repaint (e.g. after ticking a box).
     var keep = {}; $app.querySelectorAll('[data-sk]').forEach(function (el) { if (el.scrollTop) keep[el.getAttribute('data-sk')] = el.scrollTop; });
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
-    $app.innerHTML = html;
+    var qa = $app.querySelector('main .qa'), qaBox = qa && qa.getBoundingClientRect(); if (qa) qa.remove();
+    $app.innerHTML = html; if (qa) quickLeave(qa, qaBox);
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
     paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl(); wireQuick();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
@@ -662,8 +663,8 @@
   function pctColor(p) { return p == null ? '#7c9cff' : p >= 80 ? '#5ed3a8' : p >= 50 ? '#ffb86b' : '#ff7a90'; }
 
   // ---------- Quick Access: the starting page ----------
-  // A click on a small button makes something new; holding or dragging it shows an eye further out, and dropping it there opens
-  // that tab instead. The big one opens Today.
+  // A click on a small button makes something new; holding or dragging it shows an eye further out: it slides along
+  // the line to the eye and nowhere else, and dropping it there opens that tab instead. Let go anywhere else, it slides back. The big one opens Today.
   function qi(p) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
   var QI = {
     quick: qi('<circle cx="12" cy="12" r="3.6" fill="currentColor"/><circle cx="4.5" cy="5.5" r="1.7"/><circle cx="19.5" cy="5.5" r="1.7"/><circle cx="4.5" cy="18.5" r="1.7"/><circle cx="19.5" cy="18.5" r="1.7"/>'),
@@ -680,40 +681,61 @@
       '<button type="button" class="qa-today" data-a="nav" data-id="today" title="Today" aria-label="Today">' + QI.sun + '</button>' +
       QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" title="' + b[4] + ' (drag outwards: open ' + b[5] + ')" aria-label="' + b[4] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
   }
+  function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
+  // Leaving Quick Access: a copy of it zooms out and fades over the new page, which works right away (styles.css, .qa-out).
+  function quickLeave(old, box) {
+    var main = $app.querySelector('main.view'); if (!main || main.querySelector('.qa') || calm()) return;
+    var out = document.createElement('div'); out.className = 'qa-out'; out.setAttribute('aria-hidden', 'true'); out.setAttribute('inert', '');
+    out.style.left = box.left + 'px'; out.style.top = box.top + 'px'; out.style.width = box.width + 'px'; out.style.height = box.height + 'px';
+    out.appendChild(old); document.body.appendChild(out); main.classList.add('qa-next');
+    var fin = function () { out.remove(); main.classList.remove('qa-next'); };
+    out.addEventListener('animationend', fin); setTimeout(fin, 900);   // a slow phone starts it late; a hidden window never ends it
+  }
   function quickNew(k) { return k === 'calendar' ? A.editEvent() : k === 'notes' ? A.editNote() : k === 'modes' ? A.editMode() : A.newTask(); }
   function wireQuick() {
     var box = $app.querySelector('.qa-in'); if (!box) return;
-    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0;
+    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0, back = null;   // back: ends a slide back at once
     box.querySelectorAll('.qa-b').forEach(function (b) {
       var q = QB.filter(function (x) { return x[0] === b.getAttribute('data-q'); })[0], d = null;
-      function draw() {
-        var bx = d.bx + d.dx, by = d.by + d.dy;
-        line.setAttribute('x1', bx); line.setAttribute('y1', by); line.setAttribute('x2', d.ex); line.setAttribute('y2', d.ey);
-        b.style.transform = 'translate(' + d.dx + 'px,' + d.dy + 'px)'; eye.classList.toggle('hit', d.hit);
+      // p = how far along the line it is, in px (0 = its place, d.L = the eye).
+      function draw(d) {
+        var dx = d.ux * d.p, dy = d.uy * d.p;
+        line.setAttribute('x1', d.bx + dx); line.setAttribute('y1', d.by + dy); line.setAttribute('x2', d.ex); line.setAttribute('y2', d.ey);
+        b.style.setProperty('--dx', dx + 'px'); b.style.setProperty('--dy', dy + 'px'); eye.classList.toggle('hit', d.hit);
       }
       function show() {
-        if (!d || d.on) return; d.on = true; S.dragging = true;
-        var R = box.getBoundingClientRect(), r = b.getBoundingClientRect();
-        d.r = r.width; d.bx = r.left - R.left + r.width / 2; d.by = r.top - R.top + r.height / 2;
-        var room = Math.min(r.width * 1.45, (q[1] < 0 ? r.left + r.width / 2 : window.innerWidth - r.right + r.width / 2) - 26);   // the eye stays on screen
-        d.ex = d.bx + q[1] * Math.max(20, room); d.ey = d.by + q[2] * r.width * 1.45;
-        eye.style.left = d.ex + 'px'; eye.style.top = d.ey + 'px'; box.style.setProperty('--qc', q[3]); box.classList.add('hold'); b.classList.add('held'); draw();
+        if (!d || d.on) return; if (back) back(); d.on = true; S.dragging = true;
+        var R = box.getBoundingClientRect(), r = b.getBoundingClientRect(), cx = r.left + r.width / 2, w = b.offsetWidth;
+        d.bx = cx - R.left; d.by = r.top - R.top + r.height / 2;
+        var far = Math.max(w, Math.min(w * 1.82, (q[1] < 0 ? cx : window.innerWidth - cx) - 22));   // the eye stays on screen
+        d.ex = d.bx + q[1] * far; d.ey = d.by + q[2] * far; d.L = far * Math.SQRT2; d.ux = q[1] * Math.SQRT1_2; d.uy = q[2] * Math.SQRT1_2;
+        eye.style.left = d.ex + 'px'; eye.style.top = d.ey + 'px'; box.style.setProperty('--qc', q[3]); box.classList.add('hold'); b.classList.add('held'); draw(d);
         try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
       }
       function end(go) {
         if (!d) return; var was = d; d = null; clearTimeout(was.timer); if (!was.on) return;
-        S.dragging = false; skip = Date.now(); box.classList.remove('hold'); b.classList.remove('held'); eye.classList.remove('hit'); b.style.transform = '';
-        if (go && was.hit) A.nav(q[0]); else render();   // what arrived meanwhile
+        skip = Date.now(); var open = go && was.hit, from = was.p, t0 = performance.now(), guard;
+        var fin = function () {
+          if (back !== fin) return; back = null; clearTimeout(guard); S.dragging = false; was.p = 0; draw(was); b.classList.remove('held');
+          render();   // what arrived meanwhile
+        };
+        if (open) { S.dragging = false; return A.nav(q[0]); }   // it zooms out from where it was dropped
+        back = fin; was.hit = false; box.classList.remove('hold');   // the line and the eye fade out (styles.css)
+        if (calm()) return fin();
+        guard = setTimeout(fin, 400);   // a hidden window gets no animation frames
+        (function step(t) {
+          if (back !== fin) return; var k = Math.min(1, Math.max(0, (t - t0) / 220)); was.p = from * Math.pow(1 - k, 3); draw(was);
+          if (k < 1) requestAnimationFrame(step); else fin();
+        })(t0);
       }
       b.addEventListener('pointerdown', function (e) {
-        if (e.button) return; d = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, hit: false }; d.timer = setTimeout(show, 280);
+        if (e.button) return; d = { x: e.clientX, y: e.clientY, p: 0, hit: false }; d.timer = setTimeout(show, 280);
         try { b.setPointerCapture(e.pointerId); } catch (x) {}
       });
       b.addEventListener('pointermove', function (e) {
-        if (!d) return; d.dx = e.clientX - d.x; d.dy = e.clientY - d.y;
-        if (!d.on) { if (Math.abs(d.dx) + Math.abs(d.dy) < 9) return; show(); }
-        var vx = d.ex - d.bx, vy = d.ey - d.by, L = Math.sqrt(vx * vx + vy * vy);   // hit: near the eye, or as far out in its direction
-        d.hit = (d.dx * vx + d.dy * vy) / L > L * .62 && Math.abs(d.dx * vy - d.dy * vx) / L < L * .6; draw();
+        if (!d) return; var dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d.on) { if (Math.abs(dx) + Math.abs(dy) < 9) return; show(); }
+        d.p = Math.min(d.L, Math.max(0, dx * d.ux + dy * d.uy)); d.hit = d.p > d.L * .62; draw(d);
       });
       b.addEventListener('pointerup', function () { end(true); });
       b.addEventListener('pointercancel', function () { end(false); });

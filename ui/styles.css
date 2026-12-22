@@ -995,21 +995,28 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 
 /* ---- 0.9: Quick Access ---- */
 .qa { display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 190px - env(safe-area-inset-bottom)); }
-.qa-in { --u: min(84vw, 340px, calc(100vh - 230px)); position: relative; width: var(--u); height: var(--u); user-select: none; -webkit-user-select: none; }
+.qa-in { --u: min(84vw, 340px, calc(100vh - 230px)); position: relative; width: calc(var(--u) * .8); height: calc(var(--u) * .8); user-select: none; -webkit-user-select: none; }
 .qa-in button { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
 .qa-in button svg { pointer-events: none; }
-.qa-today { left: 28%; top: 28%; width: 44%; height: 44%; background: #e2566b; color: #ffd75e; box-shadow: 0 10px 34px rgba(226,86,107,.28); }
+.qa-today { --s: calc(var(--u) * .352); left: calc(50% - var(--s) / 2); top: calc(50% - var(--s) / 2); width: var(--s); height: var(--s); background: #e2566b; color: #ffd75e; box-shadow: 0 10px 34px rgba(226,86,107,.28); }
 .qa-today svg { width: 58%; height: 58%; }
-.qa-b { width: 21%; height: 21%; left: calc(39.5% + var(--x) * 32%); top: calc(39.5% + var(--y) * 32%); background: var(--c); color: #0f1117; touch-action: none; -webkit-touch-callout: none; z-index: 2; transition: transform .16s; }
-.qa-b svg { width: 52%; height: 52%; }
-.qa-b.held { transition: none; }
+/* Diamonds: rounded squares on their corner; their flat side faces the middle and the line. */
+.qa-in .qa-b { --s: max(44px, calc(var(--u) * .15)); --o: calc(var(--u) * .2146 + var(--s) * .3536); width: var(--s); height: var(--s); left: calc(50% + var(--x) * var(--o) - var(--s) / 2); top: calc(50% + var(--y) * var(--o) - var(--s) / 2); border-radius: 24%; transform: translate(var(--dx, 0px), var(--dy, 0px)) rotate(45deg); background: var(--c); color: #0f1117; touch-action: none; -webkit-touch-callout: none; z-index: 2; }
+.qa-b svg { width: 64%; height: 64%; transform: rotate(-45deg); }
 .qa-today:active, .qa-b:active { filter: brightness(1.1); }
-.qa-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; pointer-events: none; z-index: 1; }
-.qa-line line { stroke: var(--qc); stroke-width: 2.5; stroke-dasharray: 5 7; stroke-linecap: round; }
-.qa-eye { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; color: var(--qc); opacity: 0; pointer-events: none; transition: opacity .12s, scale .12s; }
+.qa-line { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; pointer-events: none; z-index: 1; transition: opacity .2s; }
+.qa-line line { stroke: var(--qc); stroke-width: 2; stroke-dasharray: 4 6; stroke-linecap: round; }
+.qa-eye { position: absolute; width: 37px; height: 37px; margin: -18.5px 0 0 -18.5px; color: var(--qc); opacity: 0; pointer-events: none; transition: opacity .2s, scale .12s; }
 .hold .qa-line, .hold .qa-eye { opacity: 1; }
 .qa-eye.hit { scale: 1.3; }
 @media (min-width: 900px) { .qa { min-height: calc(100vh - 130px); } .qa-in { --u: min(420px, calc(100vh - 220px)); } }
+/* Leaving it: it zooms out while the next page fades in. --zoom over 1 = zoom in instead. */
+.qa-out { --zoom: .55; position: fixed; z-index: 3; pointer-events: none; animation: qaOut .25s ease-in forwards; }
+.qa-out .qa { min-height: 0; height: 100%; }
+.qa-next { animation: qaNext .25s ease-out; }
+@keyframes qaOut { to { transform: scale(var(--zoom)); opacity: 0; } }
+@keyframes qaNext { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .qa-out, .qa-next { animation: none; } .qa-line, .qa-eye { transition: none; } }
 .qa-ic { display: inline-flex; align-items: center; justify-content: center; }
 .qa-ic svg { width: 22px; height: 22px; }
 
