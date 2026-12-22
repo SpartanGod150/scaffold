@@ -1022,4 +1022,4 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .ty-q { margin: 4px 0 8px; font-size: 15px; }
 .ty-pick + .ty-q { margin-top: 18px; }
 .ty-mode { margin-top: 14px; }
-[data-etab][hidden] { display: none; }
+.cx-ed .cx-list { margin-top: 8px; font-weight: 400; }

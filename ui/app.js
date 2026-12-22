@@ -2202,7 +2202,7 @@
   // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
-    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track]):not([hidden])')); }, nb = null;   // Tracking isn't a step of editing
+    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track])')); }, nb = null;   // Tracking isn't a step of editing
     var cur = function () { var t = tabs(), i = 0; t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
     function sync() { if (nb) nb.style.display = cur() >= tabs().length - 1 ? 'none' : ''; }
     function show(id) {
@@ -2376,10 +2376,8 @@
 
   // "Complexity": a list of small tasks instead of the description. Turning it on makes each line of the description a small
   // task; turning it off makes the list the description again, one line per small task.
-  function descPart(t, what) { return '<div class="f-desc">' + descField(t, what) + '</div><p class="muted f-nodesc">☑ The list in Complexity takes the place of the description.</p>'; }
-  function cxPane(t) {
-    return epane('cx', '<div class="cx-ed"><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>');
-  }
+  function descPart(t, what) { return '<div class="f-desc">' + descField(t, what) + '</div>' +
+      '<div class="field cx-ed">☑ Small tasks <small>(every one checked = done)</small><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>'; }
   function descToSteps(d) { return E.plainNote(d || '').split('\n').map(function (l) { return l.trim().replace(/^(☑|☐|•) /, ''); }).filter(Boolean).map(function (l) { return { i: E.uid(), t: l }; }); }
   function stepsToDesc(l) { return l.map(function (x) { return mdEsc(x.t); }).map(function (x) { return /^(#{1,2} |[-*] |\d+\. )/.test(x) ? '\\' + x : x; }).join('\n'); }
   // Returns { read(t) }: writes the list (or the description) into the record; '' or what is missing.
@@ -2398,7 +2396,7 @@
       var d = document.createElement('div'); d.innerHTML = row({ i: E.uid(), t: '' }); d = d.firstChild;
       box.insertBefore(d, after ? after.nextSibling : null); d.querySelector('input').focus(); return d;
     }
-    function vis() { var on = f.cx.checked; f.querySelector('.cx-ed').style.display = on ? '' : 'none'; f.querySelector('.f-desc').style.display = on ? 'none' : ''; f.querySelector('.f-nodesc').style.display = on ? '' : 'none'; f.querySelector('[data-etab=cx]').hidden = !on; f.querySelector('.ty-mode').style.display = on ? '' : 'none'; f.querySelectorAll('[name=tcx]').forEach(function (x) { x.checked = !!x.value === on; x.closest('.lvl').classList.toggle('on', x.checked); }); }
+    function vis() { var on = f.cx.checked; f.querySelector('.cx-ed').style.display = on ? '' : 'none'; f.querySelector('.f-desc').style.display = on ? 'none' : ''; f.querySelector('.ty-mode').style.display = on ? '' : 'none'; f.querySelectorAll('[name=tcx]').forEach(function (x) { x.checked = !!x.value === on; x.closest('.lvl').classList.toggle('on', x.checked); }); }
     f.addEventListener('change', function (e) { if (e.target.name !== 'tcx' || f.cx.checked === !!e.target.value) return; f.cx.checked = !!e.target.value; f.cx.dispatchEvent(new Event('change')); });
     f.cx.addEventListener('change', function () {
       // Turned on and off again with nothing changed in between: exactly what was there comes back (formatting, descriptions).
@@ -2453,9 +2451,8 @@
     var t = joinTask('habit', Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), task || {}));
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
     $modal.innerHTML = modalShell(isNew ? 'New task' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']].concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit', t) +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders']].concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit', t) +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descPart(t, 'Habit') + projField(t) + emojiField(t) + colorField(t), true) +
-      cxPane(t) +
       epane('when',
         '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
         '<div class="field f-days">Days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
@@ -2481,7 +2478,7 @@
       t.active = !!fd.get('active'); readDone(t, fd, apps); if (!t.dueOn || (!t.due && t.dueMode !== 'event')) t.lock = false;
     }
     var f0 = wire(t, function (fd) {
-      if (cx.missing()) return toast('Add at least one small task, or turn Complexity off');
+      if (cx.missing()) return toast('Add at least one small task, or pick “Not complex” in Type');
       read(fd); saveTask('habit', t, o.was); closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
     }, function () {
       if (o.was) return delWas(o.was);
@@ -2565,14 +2562,13 @@
     var t = joinTask('todo', Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), task || {}));
     var apps = listApps(), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']]) + typePane('todo', t) +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders']]) + typePane('todo', t) +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descPart(t, 'Task') +
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
         (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). To make it a habit, change its type.</p>' : '') +
         (old ? '' : '<div class="field"><button type="button" class="btn sm fav-save' + (t.fav ? ' on' : '') + '" data-fav aria-pressed="' + !!t.fav + '">' + (t.fav ? '★ Saved as Favorite' : '☆ Save as Favorite') + '</button></div>') +
         projField(t) +
         emojiField(t) + colorField(t), true) +
-      cxPane(t) +
       epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' + lockField(t) :
         '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
         '<div class="two f-dl"><label class="field">Day <input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"></label>' +
@@ -2596,7 +2592,7 @@
       readDone(t, fd, apps); if (!old && (!t.date || (!t.due && t.dueMode !== 'event'))) t.lock = false;
     }
     var f0 = wire(t, function (fd) {
-      if (cx.missing()) return toast('Add at least one small task, or turn Complexity off');
+      if (cx.missing()) return toast('Add at least one small task, or pick “Not complex” in Type');
       if (!old && fd.get('dl') && !fd.get('date')) return toast('Pick the deadline day');
       read(fd);
       var blk = isNew && !old && t.date && fd.get('blk') ? { start: fd.get('bstart'), len: +fd.get('blen') || 60 } : null;
