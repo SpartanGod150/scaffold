@@ -641,7 +641,7 @@
       '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" title="Settings">⚙️</button></div>' +
       '</header>' +
       (S.r.lock && !S.r.paused ? '<div class="banner lockb">🔒 <b>' + esc(S.r.lock.task.title) + '</b> is overdue: ' + 'every device is in ' + esc(lockModeName(S.r.lock.task)) + ' Mode' + ' until it is done.</div>' : '') +
-      (S.r.notes.length && PLATFORM !== 'android' && PLATFORM !== 'web' ? '<div class="banner noteb">📌 ' + S.r.notes.length + ' note' + (S.r.notes.length > 1 ? 's' : '') + ' waiting: ' + esc(E.plainNote(S.r.notes[0].note.text).split('\n')[0].slice(0, 60)) + '</div>' : '') +
+      (S.r.notes.length && PLATFORM !== 'android' && PLATFORM !== 'web' ? '<div class="banner noteb">📌 ' + S.r.notes.length + ' note' + (S.r.notes.length > 1 ? 's' : '') + ' waiting: ' + esc(E.noteTitle(S.r.notes[0].note).slice(0, 60)) + '</div>' : '') +
       (S.r.paused ? '<div class="banner">Scaffold is <b>OFF on every device</b>. Nothing will lock or pop up until you press Resume.</div>' : '') +
       '<main class="view">' + views[S.view]() + '</main>' +
       '<nav class="tabs">' + nav + '</nav>';
@@ -1020,16 +1020,19 @@
       '<div class="remind-actions"><button class="btn primary big" data-a="evGot">Got it</button></div></section>';
   }
 
+  // Its title on top; without one, its first line looks like it (styles.css, .note-first).
+  function noteHead(n) { return n.title ? '<div class="note-title">' + esc(n.title) + '</div>' : ''; }
+  function noteCls(n) { return n.title ? '' : ' note-first'; }
   function noteView(p, count) {
     var n = p.note, key = p.id + '@' + p.since;
     if (!S.noteSeen[p.id] || S.noteSeen[p.id].key !== key) S.noteSeen[p.id] = { key: key, at: now() };
     var hold = Math.max(0, +n.hold || 0) * 1000, until = S.noteSeen[p.id].at + hold;
     var edit = S.noteEdit === p.id, locked = until > now();
     return '<section class="note-pop" data-sk="n:' + esc(p.id) + '" style="--c:' + taskColor(n) + '"><div class="note-kicker">📌 Note' + (count > 1 ? ' · 1 of ' + count : '') + '</div>' +
-      (edit
+      noteHead(n) + (edit
         ? '<div class="note-text note-edit">' + rteBar() + '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="Write the note">' + mdHtml(n.text) + '</div></div>' +
           '<div class="note-btns"><button class="btn ghost" data-a="noteEditCancel">Cancel</button><button class="btn primary" data-a="noteEditSave" data-id="' + p.id + '">Save</button></div>'
-        : '<div class="note-text md">' + mdHtml(n.text, p.id) + '</div>' +
+        : '<div class="note-text md' + noteCls(n) + '">' + mdHtml(n.text, p.id) + '</div>' +
           '<div class="note-meta">Comes back every ' + everyLabel(n.every) + '</div>' +
           '<div class="note-btns"><button class="btn ghost big" data-a="noteEdit" data-id="' + p.id + '" data-hold="' + until + '" data-done="✏️ Edit"' + (locked ? ' disabled' : '') + '>✏️ Edit</button>' +
           '<button class="btn primary big" data-a="dismissNote" data-id="' + p.id + '" data-hold="' + until + '"' + (locked ? ' disabled' : '') + '>' + (locked ? 'Read it… <span data-holdleft="' + until + '"></span>' : 'Got it') + '</button></div>') +
@@ -1967,7 +1970,7 @@
       '<p class="muted">Each note pops up on every device at its own rhythm and stays until you tap “Got it”.</p>' +
       (notes.length ? '<div class="grid-cards">' + notes.map(function (n) {
         var on = n.active !== false, p = E.notePops(n, now());
-        return '<div class="note-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(n) + '"><button class="note-open" data-a="editNote" data-id="' + n.id + '"><span class="note-body md">' + mdHtml(n.text) + '</span>' +
+        return '<div class="note-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(n) + '"><button class="note-open" data-a="editNote" data-id="' + n.id + '">' + noteHead(n) + '<span class="note-body md' + noteCls(n) + '">' + mdHtml(n.text) + '</span>' +
           '<small>🔁 every ' + everyLabel(n.every) + ' · ⏳ ' + (+n.hold || 0) + ' s · 🕗 ' + esc(n.from || '00:00') + '–' + esc(n.to || '24:00') + (n.days && n.days.length && n.days.length < 7 ? ' · ' + n.days.map(function (d) { return DAYNAMES[d]; }).join(' ') : '') + (on && p.next ? ' · next ' + (E.dateKey(p.next) === E.dateKey(now()) ? hm(p.next) : niceDay(E.dateKey(p.next)) + ' ' + hm(p.next)) : '') + '</small></button>' +
           '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleNote" data-id="' + n.id + '"><i></i></button></div>';
       }).join('') + '</div>' : '<p class="empty">No notes yet. Add things you must not forget.</p>');
@@ -3093,7 +3096,7 @@
     var t = Object.assign({ text: '', every: 60, hold: 5, from: '08:00', to: '23:00', days: [], color: COLORS[6], active: true }, n || {});
     var unit = t.every % 1440 === 0 ? 1440 : t.every % 60 === 0 ? 60 : 1;
     $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note',
-      rteField(t.text) +
+      '<label class="field">Title <small>(optional; without one, the first line is used)</small><input name="title" maxlength="80" value="' + esc(t.title || '') + '"></label>' + rteField(t.text) +
       '<div class="note-when"><div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
       '<div class="field">Only between<div class="pair"><input type="time" name="from" value="' + esc(t.from) + '"><span>and</span><input type="time" name="to" value="' + esc(t.to) + '"></div></div></div>' +
       '<div class="note-opts"><div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
@@ -3105,6 +3108,7 @@
       if (!E.plainNote(text).trim()) return toast('Write the note first');
       var every = Math.max(1, (+fd.get('n') || 1) * (+fd.get('unit') || 1));
       if (every !== t.every || isNew || (fd.get('active') && t.active === false)) t.anchor = now();
+      var nt = String(fd.get('title') || '').trim(); if (nt) t.title = nt; else delete t.title;
       t.text = text; t.every = every; t.hold = Math.max(0, +fd.get('hold') || 0);
       t.from = fd.get('from') || '00:00'; t.to = fd.get('to') || '24:00'; t.active = !!fd.get('active');
       if (!t.days || t.days.length === 7) t.days = [];

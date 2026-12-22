@@ -1013,3 +1013,8 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 @media (min-width: 900px) { .qa { min-height: calc(100vh - 130px); } .qa-in { --u: min(420px, calc(100vh - 220px)); } }
 .qa-ic { display: inline-flex; align-items: center; justify-content: center; }
 .qa-ic svg { width: 22px; height: 22px; }
+
+/* ---- 0.9: note titles ---- */
+.note-title { font-weight: 800; font-size: 1.15em; margin-bottom: 4px; overflow-wrap: anywhere; }
+.note-pop .note-title { font-size: 26px; margin-bottom: 10px; }
+.note-first > :first-child { font-weight: 800; font-size: 1.15em; }

@@ -146,7 +146,7 @@ public final class Notif {
             String shown = Store.get(c, "noteShown_" + n.id, "");
             boolean fresh = !shown.equals(String.valueOf(n.since));
             Notification.Builder b = new Notification.Builder(c, CH_URGENT)
-                    .setSmallIcon(R.drawable.ic_stat).setContentTitle("📌 " + firstLine(n.note.optString("text")))
+                    .setSmallIcon(R.drawable.ic_stat).setContentTitle("📌 " + firstLine(n.note.optString("title").trim().isEmpty() ? n.note.optString("text") : n.note.optString("title").trim()))
                     .setContentText("Note · tap to read and dismiss").setOngoing(true).setOnlyAlertOnce(!fresh)
                     .setCategory(Notification.CATEGORY_REMINDER).setContentIntent(open(c, "note", n.id, id))
                     .setFullScreenIntent(open(c, "note", n.id, id + 1), true);

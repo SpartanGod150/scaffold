@@ -514,6 +514,10 @@ t('a started complex task: reminds at the start and every X until done; its mode
   assert.deepStrictEqual(times(s, at('09:50'), at('10:55')), ['10:00', '10:20', '10:40']);
 });
 
+t('a note’s title: its own, or its first line', () => {
+  assert.deepStrictEqual([{ title: ' Bag ', text: 'x' }, { text: '**Keys** first\nthen' }, { title: '', text: '\nLater' }, {}].map(E.noteTitle), ['Bag', 'Keys first', 'Later', '']);
+});
+
 t('habits in a project leave its progress to the singles', () => {
   const s = base();
   addTodo(s, { id: 'a', title: 'A', project: 'p1' });
