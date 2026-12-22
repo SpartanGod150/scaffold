@@ -49,7 +49,9 @@ public class MainActivity extends Activity {
     }
 
 
+    volatile long notifAt;   // opened from a notification: Quick Access stays out of the way
     private void readIntent(Intent i) {
+        if (i.getBooleanExtra("notif", false) && (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) notifAt = System.currentTimeMillis();
         String m = i.getStringExtra("mode");
         mode = m == null ? "main" : m;
         String t = i.getStringExtra("task");

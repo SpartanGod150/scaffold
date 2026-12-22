@@ -58,7 +58,7 @@ public final class Notif {
     }
 
     static PendingIntent open(Context c, String mode, String taskId, int req) {
-        Intent i = new Intent(c, MainActivity.class).putExtra("mode", mode).putExtra("task", taskId)
+        Intent i = new Intent(c, MainActivity.class).putExtra("notif", true).putExtra("mode", mode).putExtra("task", taskId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

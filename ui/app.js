@@ -13,6 +13,15 @@
   try { var saved = localStorage.getItem('scaffold-view'); if (saved) S.view = saved; } catch (e) {}
   if (S.view === 'habits') { S.view = 'tasks'; try { localStorage.setItem('scaffold-view', 'tasks'); localStorage.setItem('scaffold-tasks', 'habit'); } catch (e) {} }   // its own tab until 0.8
   if (['today', 'calendar', 'tasks', 'notes', 'settings'].indexOf(S.view) < 0) S.view = 'today';
+  // Quick Access is the starting page, also after being away: 5 minutes with the window closed, minimized or behind others, or
+  // 15 minutes with the computer's screen off (user, 2026-12-22). Not when a notification opened Scaffold.
+  var AWAY = 5 * 60000, AWAY_OFF = 15 * 60000;
+  function launchInfo() { try { return JSON.parse(B.getLaunch()) || {}; } catch (e) { return {}; } }
+  (function () {
+    var l = launchInfo(), seen = {}; try { seen = JSON.parse(localStorage.getItem('scaffold-seen')) || {}; } catch (e) {}
+    var reopened = l.boot && seen.boot === l.boot && Date.now() - seen.t < AWAY;   // computers: the window was closed a moment ago, Scaffold itself kept running
+    if (!reopened && !l.notif) S.view = 'quick';
+  })();
 
   var EMOJIS = ['📖', '📚', '🪥', '🛏️', '🏃', '🧘', '💧', '🚿', '🧹', '🍳', '✍️', '💻', '🎨', '🎸', '🧠', '🌙', '☀️', '🥗', '📝', '📞', '🧺', '🐶', '🎮', '💊', '🛒', '🔧', '💰', '✉️', '🎯', '🚀', '🏠', '🎲'];
   var COLORS = ['#7c9cff', '#5ed3a8', '#ffb86b', '#ff7a90', '#c58cff', '#5cc8ff', '#ffd75e', '#9be36b'];
@@ -333,7 +342,7 @@
       B.closeWindow();
     },
     setSec: function (id) { S.setSec = id || ''; render(); window.scrollTo(0, 0); },
-    nav: function (v) { if (S.pv) pvEnd(); if (S.tpl && !S.tpl.ed && v === 'calendar') S.tpl = null; if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
+    nav: function (v) { if (S.pv) pvEnd(); if (S.tpl && !S.tpl.ed && v === 'calendar') S.tpl = null; if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { if (v !== 'quick') localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
     editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },   // no id: the Habits list's ＋
     favTodo: function (id) {
       var t = S.state.todos[id]; if (!t) return;
@@ -617,17 +626,18 @@
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
     $app.innerHTML = html;
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl();
+    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl(); wireQuick();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
   function shell() {
-    var views = { today: todayView, calendar: calendarView, tasks: tasksView, notes: notesView, modes: modesView, settings: settingsView };
+    var views = { quick: quickView, today: todayView, calendar: calendarView, tasks: tasksView, notes: notesView, modes: modesView, settings: settingsView };
     var tabs = [['today', '☀️', 'Today'], ['calendar', '📅', 'Calendar'], ['tasks', '✅', 'Tasks'], ['notes', '📌', 'Notes'], ['modes', '🛡️', 'Modes']];
     var nav = tabs.map(function (t) { return '<button class="tab' + (S.view === t[0] ? ' on' : '') + '" data-a="nav" data-id="' + t[0] + '"><span>' + t[1] + '</span>' + t[2] + '</button>'; }).join('');
     return '<header class="top">' +
       '<div class="brand"><span class="logo"></span> Scaffold</div><div class="top-r">' +
       modeChip() + (S.r.paused ? '<button class="pill go" data-a="resume">▶ Resume</button>' : '<button class="pill stop" data-a="stopAll">⛔ Stop all</button>') +
+      (S.view === 'quick' ? '' : '<button class="gear qa-ic" data-a="nav" data-id="quick" title="Quick Access" aria-label="Quick Access">' + QI.quick + '</button>') +
       '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" title="Settings">⚙️</button></div>' +
       '</header>' +
       (S.r.lock && !S.r.paused ? '<div class="banner lockb">🔒 <b>' + esc(S.r.lock.task.title) + '</b> is overdue: ' + 'every device is in ' + esc(lockModeName(S.r.lock.task)) + ' Mode' + ' until it is done.</div>' : '') +
@@ -645,6 +655,67 @@
       '<div class="ring-in">' + inner + '</div></div>';
   }
   function pctColor(p) { return p == null ? '#7c9cff' : p >= 80 ? '#5ed3a8' : p >= 50 ? '#ffb86b' : '#ff7a90'; }
+
+  // ---------- Quick Access: the starting page ----------
+  // A click on a small button makes something new; holding or dragging it shows an eye further out, and dropping it there opens
+  // that tab instead. The big one opens Today.
+  function qi(p) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
+  var QI = {
+    quick: qi('<circle cx="12" cy="12" r="3.6" fill="currentColor"/><circle cx="4.5" cy="5.5" r="1.7"/><circle cx="19.5" cy="5.5" r="1.7"/><circle cx="4.5" cy="18.5" r="1.7"/><circle cx="19.5" cy="18.5" r="1.7"/>'),
+    sun: qi('<circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3 7 7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7"/>'),
+    modes: qi('<path d="M3.5 11 12 4l8.5 7"/><path d="M5.8 9.6V20h12.4V9.6"/><path d="M10 20v-5.5h4V20"/>'),
+    calendar: qi('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" stroke-width="2.4"/>'),
+    notes: qi('<rect x="5" y="4.5" width="14" height="16.5" rx="2.2"/><path d="M9 2.8v3.4M12 2.8v3.4M15 2.8v3.4M8.6 11h6.8M8.6 14h6.8M8.6 17h4"/>'),
+    tasks: qi('<path d="M20 11.5V18a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6.5A2.5 2.5 0 0 1 6 4h9.5"/><path d="m8.5 11.5 3.3 3.3L21 5"/>'),
+    eye: qi('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>')
+  };
+  var QB = [['modes', -1, -1, '#ffb86b', 'New restriction mode', 'Modes'], ['calendar', 1, -1, '#7c9cff', 'New event', 'Calendar'], ['notes', -1, 1, '#c58cff', 'New note', 'Notes'], ['tasks', 1, 1, '#5ed3a8', 'New task', 'Tasks']];
+  function quickView() {
+    return '<section class="qa"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
+      '<button type="button" class="qa-today" data-a="nav" data-id="today" title="Today" aria-label="Today">' + QI.sun + '</button>' +
+      QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" title="' + b[4] + ' (drag outwards: open ' + b[5] + ')" aria-label="' + b[4] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
+  }
+  function quickNew(k) { return k === 'calendar' ? A.editEvent() : k === 'notes' ? A.editNote() : k === 'modes' ? A.editMode() : A.newTask(); }
+  function wireQuick() {
+    var box = $app.querySelector('.qa-in'); if (!box) return;
+    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0;
+    box.querySelectorAll('.qa-b').forEach(function (b) {
+      var q = QB.filter(function (x) { return x[0] === b.getAttribute('data-q'); })[0], d = null;
+      function draw() {
+        var bx = d.bx + d.dx, by = d.by + d.dy;
+        line.setAttribute('x1', bx); line.setAttribute('y1', by); line.setAttribute('x2', d.ex); line.setAttribute('y2', d.ey);
+        b.style.transform = 'translate(' + d.dx + 'px,' + d.dy + 'px)'; eye.classList.toggle('hit', d.hit);
+      }
+      function show() {
+        if (!d || d.on) return; d.on = true; S.dragging = true;
+        var R = box.getBoundingClientRect(), r = b.getBoundingClientRect();
+        d.r = r.width; d.bx = r.left - R.left + r.width / 2; d.by = r.top - R.top + r.height / 2;
+        var room = Math.min(r.width * 1.45, (q[1] < 0 ? r.left + r.width / 2 : window.innerWidth - r.right + r.width / 2) - 26);   // the eye stays on screen
+        d.ex = d.bx + q[1] * Math.max(20, room); d.ey = d.by + q[2] * r.width * 1.45;
+        eye.style.left = d.ex + 'px'; eye.style.top = d.ey + 'px'; box.style.setProperty('--qc', q[3]); box.classList.add('hold'); b.classList.add('held'); draw();
+        try { navigator.vibrate && navigator.vibrate(10); } catch (e) {}
+      }
+      function end(go) {
+        if (!d) return; var was = d; d = null; clearTimeout(was.timer); if (!was.on) return;
+        S.dragging = false; skip = Date.now(); box.classList.remove('hold'); b.classList.remove('held'); eye.classList.remove('hit'); b.style.transform = '';
+        if (go && was.hit) A.nav(q[0]); else render();   // what arrived meanwhile
+      }
+      b.addEventListener('pointerdown', function (e) {
+        if (e.button) return; d = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, hit: false }; d.timer = setTimeout(show, 280);
+        try { b.setPointerCapture(e.pointerId); } catch (x) {}
+      });
+      b.addEventListener('pointermove', function (e) {
+        if (!d) return; d.dx = e.clientX - d.x; d.dy = e.clientY - d.y;
+        if (!d.on) { if (Math.abs(d.dx) + Math.abs(d.dy) < 9) return; show(); }
+        var vx = d.ex - d.bx, vy = d.ey - d.by, L = Math.sqrt(vx * vx + vy * vy);   // hit: near the eye, or as far out in its direction
+        d.hit = (d.dx * vx + d.dy * vy) / L > L * .62 && Math.abs(d.dx * vy - d.dy * vx) / L < L * .6; draw();
+      });
+      b.addEventListener('pointerup', function () { end(true); });
+      b.addEventListener('pointercancel', function () { end(false); });
+      b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      b.addEventListener('click', function () { if (Date.now() - skip < 400) return; quickNew(q[0]); });
+    });
+  }
 
   // ---------- Today ----------
   function todayView() {
@@ -4305,7 +4376,7 @@
     S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; render(); return true;
   };
   window.__webModeNow = function () { return S.mode; };
-  window.onNative = function () { if (S.dragging || S.noteEdit) { load(); return; } if (!S.modalOpen) render(); else load(); paintUpd(); };
+  window.onNative = function () { screenBack(); if (S.dragging || S.noteEdit) { load(); return; } if (!S.modalOpen) render(); else load(); paintUpd(); };
   if (B.onNative) B.onNative(function () { window.onNative(); });   // desktop: the main process says something changed
   // "Check for updates now" button: live state while a check runs, then the result right away.
   function updState() {
@@ -4724,6 +4795,28 @@
     Object.keys(patch.sess || {}).forEach(function (k) { var n = patch.sess[k], o = (st.sess || {})[k]; if (n && n.done && !(o && o.done)) hit = true; });
     if (hit) { try { B.celebrate(); } catch (e) {} }
   }
+
+  // ---- away and back (see AWAY) ----
+  function quickIfFree() {
+    if (S.mode !== 'main' || S.modalOpen || S.stepsBox || S.noteEdit || S.dragging || S.pv || S.tpl || S.view === 'quick' || !S.state || setupStep()) return;
+    if (document.querySelector('.modal-bg')) return;
+    S.view = 'quick'; S.project = ''; render(); window.scrollTo(0, 0);
+  }
+  function markSeen() { try { localStorage.setItem('scaffold-seen', JSON.stringify({ t: Date.now(), boot: launchInfo().boot || 0 })); } catch (e) {} }
+  // Computers: the screen was off (asleep or locked) while the window stayed in front.
+  function screenBack() {
+    if (PLATFORM !== 'desktop' || document.hidden) return;
+    var l = launchInfo(); if (!l.on || l.on === S.offSeen || l.on < l.off) return;
+    S.offSeen = l.on; if (l.on - l.off >= AWAY_OFF && !l.notif) quickIfFree();
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (S.mode !== 'main') return;
+    if (document.hidden) { var a = launchInfo(); S.hid = { t: Date.now(), off: (a.idle || 0) >= 55 }; return markSeen(); }   // nobody touched the computer for a while: its screen went to sleep
+    var h = S.hid, l = launchInfo(); S.hid = null; if (!h) return;
+    var off = PLATFORM === 'desktop' && (h.off || (l.off && Math.abs(l.off - h.t) < 5000));
+    S.offSeen = l.on; if (!l.notif && Date.now() - h.t >= (off ? AWAY_OFF : AWAY)) quickIfFree();
+  });
+  window.addEventListener('pagehide', function () { if (S.mode === 'main') markSeen(); });
 
   window.setMode = function (mode, task) {
     if (mode === 'join') { S.mode = 'main'; S.modeTask = ''; render(); return joinWith(task); }

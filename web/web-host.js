@@ -11,6 +11,7 @@
   var SCOPE = 'https://www.googleapis.com/auth/calendar';
   var rev = 0, sjRev = -1, sjOut = '', state, local, gev = {}, db = null, ui = null, sync = null, reg = null;
   var launch = { mode: 'main', task: '' };
+  function fromNotif() { launch.notif = true; setTimeout(function () { delete launch.notif; }, 10000); }   // Quick Access stays out of the way (ui/app.js, AWAY)
 
   // ---------- storage: IndexedDB (a lot of room), localStorage as a fallback ----------
   function openDb() {
@@ -222,7 +223,7 @@
   function setupWorker() {
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (r) { reg = r; notifyUI(); }).catch(function (e) { console.error('sw', e); });
-    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'open') { evaluate(); notifyUI(); } });
+    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'open') { fromNotif(); evaluate(); notifyUI(); } });
   }
   // ---------- push: reminders while the page is closed ----------
   // This device makes (once, for all web devices) a signing key pair, asks the browser for a push address made with the
@@ -334,6 +335,7 @@
     // opened from a join link (the QR code's page sends the phone here when it has no app): …/app/#join=K7MQ2P
     var m = /join=([0-9A-Za-z-]+)/.exec(location.hash || '');
     if (m) { launch = { mode: 'join', task: m[1] }; try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+    if (location.hash === '#notif') { fromNotif(); try { history.replaceState(null, '', location.pathname); } catch (e) {} }
     local.gsign = {}; local.sync = null;
     saveSoon('local');
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}

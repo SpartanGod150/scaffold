@@ -219,10 +219,12 @@ function pushWeb(title, body, tag) {
 }
 function hm(t) { const d = new Date(t); return Engine.pad(d.getHours()) + ':' + Engine.pad(d.getMinutes()); }
 
+// For Quick Access (ui/app.js, AWAY): when Scaffold started, when the screen went off and came back, and a click on a notification.
+const bootAt = Date.now(); let offAt = 0, onAt = 0, notifAt = 0;
 function notify(title, body) {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, silent: false });
-  n.on('click', showMain);
+  n.on('click', () => { notifAt = Date.now(); showMain(); });
   n.show();
 }
 
@@ -534,7 +536,7 @@ function trayIcon() {
 ipcMain.on('get-state', (e) => { e.returnValue = JSON.stringify(Object.assign({}, state, { gev })); });
 ipcMain.on('get-local', (e) => { e.returnValue = JSON.stringify(Object.assign({}, local, { platform: 'desktop', version: app.getVersion(), update: Object.assign({}, local.update, { running: !!updating && Date.now() - updating < UPD_LIMIT }) })); });
 ipcMain.on('get-launch', (e) => {
-  const u = new URL(e.sender.getURL()); e.returnValue = JSON.stringify({ mode: u.searchParams.get('mode') || 'main', task: u.searchParams.get('task') || '' });
+  const u = new URL(e.sender.getURL()); e.returnValue = JSON.stringify({ mode: u.searchParams.get('mode') || 'main', task: u.searchParams.get('task') || '', boot: bootAt, off: offAt, on: onAt, idle: powerMonitor.getSystemIdleTime(), notif: Date.now() - notifAt < 10000 });
 });
 ipcMain.on('apply', (e, p) => { try { applyPatch(JSON.parse(p), true); } catch (err) { console.error(err); } });
 ipcMain.on('set-local', (e, k, v) => {
@@ -693,5 +695,7 @@ app.whenReady().then(() => {
   setTimeout(runCal, 8000);
   setInterval(runCal, 3 * 60000);
   setInterval(() => { if (watching() && Date.now() - lastRound > 25000) runCal(); }, 30000);
+  ['lock-screen', 'suspend'].forEach((n) => powerMonitor.on(n, () => { if (offAt <= onAt) offAt = Date.now(); }));
+  ['unlock-screen', 'resume'].forEach((n) => powerMonitor.on(n, () => { if (offAt > onAt) onAt = Date.now(); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('native'); }));
   powerMonitor.on('resume', () => { safe('evaluate', evaluate); if (sync) { sync.stop(); safe('sync', startSync); } });
 });

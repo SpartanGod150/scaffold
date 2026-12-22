@@ -31,7 +31,7 @@ public class Bridge {
     @JavascriptInterface public String rev() { return Store.rev(a); }
 
     @JavascriptInterface public String getLaunch() {
-        try { JSONObject o = new JSONObject(); o.put("mode", a.mode); o.put("task", a.task); return o.toString(); } catch (Exception e) { return "{}"; }
+        try { JSONObject o = new JSONObject(); o.put("mode", a.mode); o.put("task", a.task); o.put("notif", System.currentTimeMillis() - a.notifAt < 10000); return o.toString(); } catch (Exception e) { return "{}"; }
     }
 
     @JavascriptInterface public String getLocal() {
