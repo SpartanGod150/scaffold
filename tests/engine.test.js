@@ -369,6 +369,44 @@ t('project progress', () => {
   assert.deepStrictEqual(E.projectProgress(s, 'p1', at('11:00')), { total: 2, done: 1 });
 });
 
+t('changing the type: events follow, the tick carries, templates move, history comes back with an undo', () => {
+  const s = base();
+  addTodo(s, { id: 'a', title: 'A', project: 'p1', date: '2026-11-09', due: '15:00' });
+  const ev = E.opPut('events', { id: 'e1', title: 'A', start: at('14:00'), end: at('15:00'), link: { k: 'todo', id: 'a', o: 'e1' } }, 'A', at('08:00'));
+  E.merge(s, JSON.parse(JSON.stringify(ev)));
+  s.cfg['tpl:1'] = { id: 'tpl:1', name: 'T', items: [{ i: 'x', link: { k: 'todo', id: 'a' } }, { i: 'y', link: { k: 'todo', id: 'other' } }], ts: 1 };
+  E.merge(s, E.opComplete('a', 'full', 'A', at('10:00'), s));
+  const before = JSON.parse(JSON.stringify(s));
+  E.merge(s, E.opTurn(s, 'todo', 'a', { id: 'a', title: 'A', project: 'p1', dueOn: true, due: '15:00' }, 'A', at('11:00')));
+  const h = s.todos.a.to.id;
+  assert.ok(s.todos.a.del && s.todos.a.to.k === 'habit' && h !== 'a' && s.tasks[h].project === 'p1');
+  assert.deepStrictEqual(s.events.e1, before.events.e1, 'the event itself is not touched');
+  assert.strictEqual(E.linkedBlocks(s, at('00:00'), at('23:00'))[0].link.id, h);
+  assert.strictEqual(E.blocksFor(s, 'habit', h, at('00:00'), at('23:00')).length, 1);
+  assert.strictEqual(E.blocksFor(s, 'todo', 'a', at('00:00'), at('23:00')).length, 0);
+  assert.strictEqual(E.doneAt(s, h, at('12:00')), true, 'done today stays done today');
+  assert.strictEqual(E.doneAt(s, h, at('12:00') + E.DAY), false, 'tomorrow is open');
+  assert.deepStrictEqual(s.cfg['tpl:1'].items.map((x) => x.link.id), [h, 'other']);
+  assert.strictEqual(E.compute(s, at('12:00')).items.filter((x) => x.task.title === 'A').length, 1, 'shows once');
+  // and back to a single: the link goes through both changes
+  E.merge(s, E.opTurn(s, 'habit', h, { title: 'A', date: '2026-11-10' }, 'A', at('12:00')));
+  const b = s.tasks[h].to.id;
+  assert.strictEqual(E.blocksFor(s, 'todo', b, at('00:00'), at('23:00')).length, 1);
+  assert.ok(Object.keys(s.comps).some((k) => k.indexOf(h + '@') === 0), 'the habit\'s ticks are kept under its old id');
+  // a single finished long ago does not tick the new habit's first day
+  addTodo(s, { id: 'z', title: 'Z' }); s.comps[E.itemKey(s, 'z', at('09:00'))] = { kind: 'full', ts: at('09:00') - 9 * E.DAY, by: 'A' };
+  E.merge(s, E.opTurn(s, 'todo', 'z', { title: 'Z', repeat: 'weekdays' }, 'A', at('12:00')));
+  assert.strictEqual(E.doneAt(s, s.todos.z.to.id, at('12:00')), false);
+});
+
+t('habits in a project leave its progress to the singles', () => {
+  const s = base();
+  addTodo(s, { id: 'a', title: 'A', project: 'p1' });
+  Object.assign(s.tasks, E.opTask({ id: 'h', title: 'H', project: 'p1' }, 'A', at('08:00')).tasks);
+  E.merge(s, E.opComplete('h', 'full', 'A', at('10:00'), s));
+  assert.deepStrictEqual(E.projectProgress(s, 'p1', at('11:00')), { total: 1, done: 0 });
+});
+
 t('notes pop every N minutes inside active hours until dismissed', () => {
   const s = base();
   Object.assign(s.notes, E.opPut('notes', { id: 'n1', text: 'Call mom', every: 30, hold: 5, from: '08:00', to: '23:00' }, 'A', at('10:00')).notes);
@@ -559,6 +597,13 @@ Object.assign(fx.tasks, E.opTask({ id: 'advw', title: 'AdvW', repeat: 'week', du
 Object.assign(fx.tasks, E.opTask({ id: 'adve', title: 'AdvE', dueOn: true, dueMode: 'event', push: 'off', rem: [{ m: 90, push: 'nag' }] }, 'A', at('06:00')).tasks);
 Object.assign(fx.events, E.opPut('events', { id: 'eve', title: 'Late', start: at('23:00'), end: at('23:00') + 90 * E.MIN, link: { k: 'habit', id: 'adve', o: 'eve' } }, 'A', at('06:00')).events);
 addTodo(fx, { id: 'advt', title: 'AdvT', date: '2026-11-13', due: '14:00', push: 'off', rem: [{ m: 4 * 1440, push: 'nag' }, { m: 4 * 1440 + 60, push: 'nudge' }] });
+// Type changed: an event still linked to the old single gives the new habit its deadline (and the other way round).
+addTodo(fx, { id: 'turnS', title: 'Turned', date: '2026-11-09', dueMode: 'event' });
+Object.assign(fx.events, E.opPut('events', { id: 'evT', title: 'T', start: at('12:00'), end: at('13:10'), link: { k: 'todo', id: 'turnS', o: 'evT' } }, 'A', at('06:00')).events);
+E.merge(fx, E.opTurn(fx, 'todo', 'turnS', { id: 'turnH', title: 'Turned', dueOn: true, dueMode: 'event', push: 'nag', rfrom: '09:00', rto: '18:00', remind: 60, rem: [{ m: 40, push: 'nudge' }] }, 'A', at('06:30')));
+Object.assign(fx.tasks, E.opTask({ id: 'turnA', title: 'Back', dueOn: true, dueMode: 'event' }, 'A', at('06:00')).tasks);
+Object.assign(fx.events, E.opPut('events', { id: 'evB', title: 'B', start: at('16:00'), end: at('17:05'), link: { k: 'habit', id: 'turnA', o: 'evB' } }, 'A', at('06:00')).events);
+E.merge(fx, E.opTurn(fx, 'habit', 'turnA', { id: 'turnB', title: 'Back', date: '2026-11-09', dueMode: 'event', push: 'nudge', rfrom: '09:00', rto: '18:00', remind: 45 }, 'A', at('06:30')));
 fx.tasks.gym.active = false;
 E.merge(fx, E.opAck('n1', 'B', at('13:00')));
 // weekly / monthly boxes: old ticks and old holds, on a Monday (Nov 9)

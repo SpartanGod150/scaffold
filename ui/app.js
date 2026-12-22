@@ -11,7 +11,8 @@
   try { var launch = JSON.parse(B.getLaunch()); S.mode = launch.mode || 'main'; S.modeTask = launch.task || ''; } catch (e) {}
   if (S.mode === 'join') { S.joinAtStart = S.modeTask; S.mode = 'main'; S.modeTask = ''; }   // opened from a join link (phone)
   try { var saved = localStorage.getItem('scaffold-view'); if (saved) S.view = saved; } catch (e) {}
-  if (['today', 'calendar', 'tasks', 'habits', 'notes', 'settings'].indexOf(S.view) < 0) S.view = 'today';
+  if (S.view === 'habits') { S.view = 'tasks'; try { localStorage.setItem('scaffold-view', 'tasks'); localStorage.setItem('scaffold-tasks', 'habit'); } catch (e) {} }   // its own tab until 0.8
+  if (['today', 'calendar', 'tasks', 'notes', 'settings'].indexOf(S.view) < 0) S.view = 'today';
 
   var EMOJIS = ['📖', '📚', '🪥', '🛏️', '🏃', '🧘', '💧', '🚿', '🧹', '🍳', '✍️', '💻', '🎨', '🎸', '🧠', '🌙', '☀️', '🥗', '📝', '📞', '🧺', '🐶', '🎮', '💊', '🛒', '🔧', '💰', '✉️', '🎯', '🚀', '🏠', '🎲'];
   var COLORS = ['#7c9cff', '#5ed3a8', '#ffb86b', '#ff7a90', '#c58cff', '#5cc8ff', '#ffd75e', '#9be36b'];
@@ -162,7 +163,7 @@
   }
   // Every event (Google's copy + Scaffold's own), built once per state: it is big (thousands of events) and used by most views.
   function evAll() { return S.ev || (S.ev = E.eventsFor(S.state)); }
-  function projectOf(t) { return t && t.project ? (S.state.projects || {})[t.project] : null; }
+  function projectOf(t) { var p = t && t.project ? (S.state.projects || {})[t.project] : null; return p && !p.del ? p : null; }
 
   // The whole state (with this device's 2 MB copy of Google Calendar) is only fetched and parsed again when it changed: the
   // bridge's rev() changes with every write. Without rev() (older bridges) it is fetched on every call, as before.
@@ -230,7 +231,10 @@
     },
     setSec: function (id) { S.setSec = id || ''; render(); window.scrollTo(0, 0); },
     nav: function (v) { if (S.pv) pvEnd(); if (S.tpl && !S.tpl.ed && v === 'calendar') S.tpl = null; if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
-    editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },
+    editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },   // no id: the Habits list's ＋
+    newTask: function (id, k) { openTodoEditor(k ? JSON.parse(k) : null, { start: 'type' }); },   // from anywhere but the lists: the type comes first (Single picked)
+    tkSec: function (v) { lsSet('scaffold-tasks', v); render(); window.scrollTo(0, 0); },
+    tkAll: function () { lsSet('scaffold-tasks-all', tkAll() ? '' : '1'); render(); window.scrollTo(0, 0); },
     template: function (i) { openHabitEditor(Object.assign({}, TEMPLATES[i])); },
     toggleHabit: function (id) { var h = S.state.tasks[id]; if (!h) return; var c = JSON.parse(JSON.stringify(h)); c.active = h.active === false; apply(E.opPut('tasks', c, by(), now())); toast(c.active ? '▶️ Habit on' : '⏸ Habit paused'); },
     editTodo: function (id, k) { openTodoEditor(id && S.state.todos[id] ? JSON.parse(JSON.stringify(S.state.todos[id])) : (k ? JSON.parse(k) : null)); },
@@ -246,7 +250,7 @@
     vaultTask: function (idx) {
       var p = S.state.projects[S.project], vp = p && vaultOf(p); if (!vp) return;
       var text = vp.items[+idx];
-      openTodoEditor({ title: cleanItem(text), project: p.id, vault: { key: p.vault, path: vp.path, item: text }, emoji: '🎯', color: p.color });
+      openTodoEditor({ title: cleanItem(text), project: p.id, vault: { key: p.vault, path: vp.path, item: text }, emoji: '🎯', color: p.color }, { start: 'type' });
     },
     editNote: function (id) { openNoteEditor(id && S.state.notes[id] ? JSON.parse(JSON.stringify(S.state.notes[id])) : null); },
     toggleNote: function (id) { var n = S.state.notes[id]; if (!n) return; var c = JSON.parse(JSON.stringify(n)); c.active = n.active === false; if (c.active) c.anchor = now(); apply(E.opPut('notes', c, by(), now())); },
@@ -510,8 +514,8 @@
   }
 
   function shell() {
-    var views = { today: todayView, calendar: calendarView, tasks: tasksView, habits: habitsView, notes: notesView, modes: modesView, settings: settingsView };
-    var tabs = [['today', '☀️', 'Today'], ['calendar', '📅', 'Calendar'], ['tasks', '✅', 'Tasks'], ['habits', '🔁', 'Habits'], ['notes', '📌', 'Notes'], ['modes', '🛡️', 'Modes']];
+    var views = { today: todayView, calendar: calendarView, tasks: tasksView, notes: notesView, modes: modesView, settings: settingsView };
+    var tabs = [['today', '☀️', 'Today'], ['calendar', '📅', 'Calendar'], ['tasks', '✅', 'Tasks'], ['notes', '📌', 'Notes'], ['modes', '🛡️', 'Modes']];
     var nav = tabs.map(function (t) { return '<button class="tab' + (S.view === t[0] ? ' on' : '') + '" data-a="nav" data-id="' + t[0] + '"><span>' + t[1] + '</span>' + t[2] + '</button>'; }).join('');
     return '<header class="top">' +
       '<div class="brand"><span class="logo"></span> Scaffold</div><div class="top-r">' +
@@ -558,10 +562,10 @@
 
   function welcome() {
     return '<section class="welcome"><h1>Hi! 👋</h1><p>Scaffold keeps you on track across your phone, tablet and computers.</p>' +
-      '<p><b>🔁 Habits</b>: things you do again and again (every day, on set days, every week…).<br><b>✅ Tasks</b>: done once, with or without a deadline, grouped in projects.<br><b>📌 Notes</b>: thoughts that pop up until you read them.<br><b>📅 Calendar</b>: all of it, plus your Google Calendar.</p>' +
+      '<p><b>✅ Tasks</b>: a <b>Single</b> is done once, with or without a deadline. A <b>Habit</b> is done again and again (every day, on set days, every week…). Both can be grouped in projects.<br><b>📌 Notes</b>: thoughts that pop up until you read them.<br><b>📅 Calendar</b>: all of it, plus your Google Calendar.</p>' +
       '<h3>Quick start: a habit</h3><div class="tpl-grid">' + TEMPLATES.map(function (t, i) {
         return '<button class="tpl" data-a="template" data-id="' + i + '" style="--c:' + t.color + '"><span>' + t.emoji + '</span>' + esc(t.title) + '<small>' + pushLabel(t, 'habit') + '</small></button>';
-      }).join('') + '</div><div class="row-btns"><button class="btn" data-a="editHabit">＋ Habit</button><button class="btn" data-a="editTodo">＋ Task</button><button class="btn" data-a="editNote">＋ Note</button></div></section>';
+      }).join('') + '</div><div class="row-btns"><button class="btn" data-a="newTask">＋ Task</button><button class="btn" data-a="editNote">＋ Note</button></div></section>';
   }
 
   function statusChip(it) {
@@ -590,7 +594,7 @@
     var when = it.dueToday ? 'by ' + hm(it.due) + ' · ' : '';
     return '<article class="card s-' + it.status + (it.done ? ' is-done' : '') + '" style="--c:' + taskColor(t) + '">' +
       '<div class="card-top"><div class="emoji">' + esc(t.emoji || '•') + '</div>' +
-      '<div class="card-main"><div class="kind">' + (it.type === 'habit' ? '🔁 Habit' : '✅ Task' + (proj ? ' · ' + esc(proj.emoji || '') + ' ' + esc(proj.name) : '')) + '</div><h3>' + esc(t.title) + '</h3><div class="meta">' + when + pushLabel(t, it.type) + (t.kind === 'timer' ? ' · ⏱ ' + (t.minutes || 20) + ' min' : '') + '</div>' +
+      '<div class="card-main"><div class="kind">' + (it.type === 'habit' ? '🔁 Habit' : '✅ Task') + (proj ? ' · ' + esc(proj.emoji || '') + ' ' + esc(proj.name) : '') + '</div><h3>' + esc(t.title) + '</h3><div class="meta">' + when + pushLabel(t, it.type) + (t.kind === 'timer' ? ' · ⏱ ' + (t.minutes || 20) + ' min' : '') + '</div>' +
       statusChip(it) + '</div>' + (it.done ? '' : periodSquare(it.type, it.id, t)) + '</div>' +
       (!it.done && it.dueToday ? '<div class="time-bar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' : '') +
       '<div class="card-actions">' + actions(it) + '</div></article>';
@@ -645,7 +649,8 @@
   }
   // "Deadline: at the end of the event" needs an event linked to the habit / task. Picking it without one saves the item (with a fixed
   // deadline for now) and opens "new event" for it, as the square next to it does; once that event is saved, the deadline switches to the event's end.
-  function needEvent(f, t, k) {
+  function needEvent(f, t, k, was) {
+    if (was && E.blocksFor(S.state, was.kind, was.id, 0, 1e15).length) return false;   // its type is being changed: its events come along
     if (t.id && E.blocksFor(S.state, k, t.id, 0, 1e15).length) return false;
     if (!f.reportValidity()) { f.dueMode.value = 'time'; return true; }
     f.dueMode.value = 'time'; t.id = t.id || E.uid();
@@ -1461,12 +1466,29 @@
     body.addEventListener('pointercancel', function () { if (d && !d.on) { clearTimeout(d.timer); d = null; } else end(); });
   }
 
-  // ---------- Tasks & projects ----------
+  // ---------- Tasks: singles, habits and projects ----------
+  // One list at a time (the switch at the top), or on a computer all three side by side ("Show all").
+  var TK_SECS = [['single', '✅ Single'], ['habit', '🔁 Habits'], ['project', '🗂️ Projects']];
+  function tkSec() { var v = lsGet('scaffold-tasks'); return v === 'habit' || v === 'project' ? v : 'single'; }
+  function tkAll() { return PLATFORM === 'desktop' && lsGet('scaffold-tasks-all') === '1'; }
   function tasksView() {
     if (S.project && S.state.projects[S.project] && !S.state.projects[S.project].del) return projectView(S.state.projects[S.project]);
+    var cur = tkSec(), all = tkAll(), draw = { single: singlesList, habit: habitsList, project: projectsList };
+    return '<div class="tk-top">' + (all ? '<h2>Tasks</h2>' : '<div class="seg tk-seg">' + TK_SECS.map(function (x) { return '<button class="seg-b' + (x[0] === cur ? ' on' : '') + '" data-a="tkSec" data-id="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>') +
+      (PLATFORM === 'desktop' ? '<button class="btn ghost sm" data-a="tkAll">' + (all ? 'Show one' : 'Show all') + '</button>' : '') + '</div>' +
+      (all ? '<div class="tk-cols">' + TK_SECS.map(function (x) { return '<section>' + draw[x[0]]() + '</section>'; }).join('') + '</div>' : draw[cur]());
+  }
+  function projectsList() {
     var projects = live('projects').sort(function (a, b) { return (a.deadline || '9999').localeCompare(b.deadline || '9999') || a.name.localeCompare(b.name); });
     var brought = {}; projects.forEach(function (p) { if (p.vault) brought[p.vault] = 1; });
     var vault = isDev() ? E.vaultProjects(S.state).filter(function (v) { return !brought[v.key]; }) : [];   // Obsidian: the dev's devices only
+    return '<div class="sec-head"><h2>Projects</h2><button class="btn primary sm" data-a="editProject">＋ Project</button></div>' +
+      (projects.length ? '<div class="proj-grid">' + projects.map(projectCard).join('') + '</div>' : '<p class="empty">No projects yet.</p>') +
+      (vault.length ? '<details class="vault"><summary>🗂️ From your Obsidian vault (' + vault.length + ' active)</summary>' + vault.map(function (v) {
+        return '<div class="row vrow"><span class="row-main"><b>' + esc(v.name) + '</b><small>' + (v.total || v.items.length) + ' open items' + (v.desc ? ' · ' + esc(v.desc.slice(0, 70)) : '') + '</small></span><button class="btn sm" data-a="bringIn" data-id="' + esc(v.key) + '">Bring in</button></div>';
+      }).join('') + '</details>' : '');
+  }
+  function singlesList() {
     var todos = live('todos').filter(function (t) { return !t.test; });
     var today = E.dateKey(now()), groups = { now: [], later: [], repeat: [], someday: [], done: [] };
     todos.forEach(function (t) {
@@ -1481,13 +1503,8 @@
     var doneAt = function (t) { var c = (S.state.comps || {})[E.compKey(t.id, 'once')]; return (c && c.ts) || 0; };
     groups.done.sort(function (a, b) { return doneAt(b) - doneAt(a); });
     function sec(title, list) { return list.length ? '<h3 class="mt">' + title + '</h3><div class="grid-cards">' + list.map(todoRow).join('') + '</div>' : ''; }
-    return '<div class="sec-head"><h2>Projects</h2><button class="btn sm" data-a="editProject">＋ Project</button></div>' +
-      (projects.length ? '<div class="proj-grid">' + projects.map(projectCard).join('') + '</div>' : '<p class="empty">No projects yet.</p>') +
-      (vault.length ? '<details class="vault"><summary>🗂️ From your Obsidian vault (' + vault.length + ' active)</summary>' + vault.map(function (v) {
-        return '<div class="row vrow"><span class="row-main"><b>' + esc(v.name) + '</b><small>' + (v.total || v.items.length) + ' open items' + (v.desc ? ' · ' + esc(v.desc.slice(0, 70)) : '') + '</small></span><button class="btn sm" data-a="bringIn" data-id="' + esc(v.key) + '">Bring in</button></div>';
-      }).join('') + '</details>' : '') +
-      '<div class="sec-head mt2"><h2>Tasks</h2><button class="btn primary sm" data-a="editTodo">＋ Task</button></div>' +
-      (todos.length ? sec('Today and overdue', groups.now) + sec('Coming up', groups.later) + sec('Repeating (old: will become habits)', groups.repeat) + sec('No deadline', groups.someday) + sec('Done', groups.done.slice(0, 10)) : '<p class="empty">No tasks yet.</p>');
+    return '<div class="sec-head"><h2>Singles</h2><button class="btn primary sm" data-a="editTodo">＋ Task</button></div>' +
+      (todos.length ? sec('Today and overdue', groups.now) + sec('Coming up', groups.later) + sec('Repeating (old: will become habits)', groups.repeat) + sec('No deadline', groups.someday) + sec('Done', groups.done.slice(0, 10)) : '<p class="empty">No singles yet.</p>');
   }
 
   function todoWhen(t) {
@@ -1515,16 +1532,17 @@
 
   // A project's progress: from its tasks (done / all) by default, or a percentage the user sets by hand.
   function projPct(p, pr) { return p.manual ? Math.max(0, Math.min(100, Math.round(+p.progress || 0))) : pr.total ? Math.round(pr.done / pr.total * 100) : 0; }
+  function habitsOf(pid) { return live('tasks').filter(function (t) { return t.project === pid && !t.test; }); }
   function projectCard(p) {
     var pr = E.projectProgress(S.state, p.id, now()), frac = projPct(p, pr) / 100;
     return '<button class="proj" data-a="openProject" data-id="' + p.id + '" style="--c:' + taskColor(p) + '"><span class="proj-e">' + esc(p.emoji || '🗂️') + '</span><b>' + esc(p.name) + '</b>' +
-      '<small>' + (p.manual ? projPct(p, pr) + '% · ' : '') + pr.done + '/' + pr.total + ' tasks' + (p.deadline ? ' · due ' + esc(niceDay(p.deadline)) : '') + (p.vault && isDev() ? ' · 🗂️ vault' : '') + '</small>' +
+      '<small>' + (p.manual ? projPct(p, pr) + '% · ' : '') + pr.done + '/' + pr.total + ' tasks' + (habitsOf(p.id).length ? ' · ' + habitsOf(p.id).length + ' habit' + (habitsOf(p.id).length > 1 ? 's' : '') : '') + (p.deadline ? ' · due ' + esc(niceDay(p.deadline)) : '') + (p.vault && isDev() ? ' · 🗂️ vault' : '') + '</small>' +
       '<span class="pbar"><i style="width:' + Math.round(frac * 100) + '%"></i></span></button>';
   }
 
   function projectView(p) {
     var pr = E.projectProgress(S.state, p.id, now());
-    var todos = live('todos').filter(function (t) { return t.project === p.id; });
+    var todos = live('todos').filter(function (t) { return t.project === p.id; }), habits = habitsOf(p.id);
     var vp = vaultOf(p), used = {};
     todos.forEach(function (t) { if (t.vault && t.vault.item) used[t.vault.item] = 1; });
     var dd = p.deadline ? Math.round((E.fromKey(p.deadline) - E.fromKey(E.dateKey(now()))) / E.DAY) : null;
@@ -1532,30 +1550,19 @@
       '<section class="hero proj-hero" style="--c:' + taskColor(p) + '"><span class="proj-e big">' + esc(p.emoji || '🗂️') + '</span><div class="hero-txt"><div class="big">' + esc(p.name) + '</div>' +
       '<div class="goal">' + (p.manual ? projPct(p, pr) + '% done (set by hand) · ' : '') + pr.done + ' of ' + pr.total + ' tasks done' + (p.deadline ? ' · deadline ' + esc(niceDay(p.deadline)) + (dd != null ? (dd >= 0 ? ' (' + dd + ' days left)' : ' <span class="late-t">(' + (-dd) + ' days late)</span>') : '') : '') + '</div>' +
       '<span class="pbar"><i style="width:' + projPct(p, pr) + '%"></i></span></div></section>' +
-      '<div class="sec-head"><h3>Tasks</h3><span class="sp"></span><button class="btn sm" data-a="addToProject" data-id="' + p.id + '">＋ Add existing task</button><button class="btn primary sm" data-a="editTodo" data-k="' + esc(JSON.stringify({ project: p.id, color: p.color })) + '">＋ New task</button></div>' +
-      (todos.length ? todos.map(todoRow).join('') : '<p class="empty">No tasks in this project yet.</p>') +
+      '<div class="sec-head"><h3>Tasks</h3><span class="sp"></span><button class="btn sm" data-a="addToProject" data-id="' + p.id + '">＋ Add existing task</button><button class="btn primary sm" data-a="newTask" data-k="' + esc(JSON.stringify({ project: p.id, color: p.color })) + '">＋ New task</button></div>' +
+      (todos.length ? todos.map(todoRow).join('') : habits.length ? '' : '<p class="empty">No tasks in this project yet.</p>') +
+      (habits.length ? '<h3 class="mt">Habits</h3><div class="grid-cards wide">' + habitRows(habits, E.stats(S.state, now(), 28)) + '</div>' : '') +
       (p.vault && isDev() ? '<h3 class="mt">🗂️ Development items in the vault</h3>' + (vp ? (vp.items.length ? '<p class="muted">Pick the ones you want to turn into tasks.' + (vp.total > vp.items.length ? ' Showing ' + vp.items.length + ' of ' + vp.total + '.' : '') + '</p>' + vp.items.map(function (it, i) {
         return '<div class="row vrow' + (used[it] ? ' dn' : '') + '"><span class="row-main"><span>' + esc(cleanItem(it)) + '</span></span>' + (used[it] ? '<span class="chip done">task</span>' : '<button class="btn sm" data-a="vaultTask" data-id="' + i + '">＋ Task</button>') + '</div>';
       }).join('') : '<p class="empty">No open Development items.</p>') : '<p class="muted">Waiting for a computer to read this project from the vault…</p>') : '');
   }
 
   // ---------- Habits ----------
-  function habitsView() {
+  function habitsList() {
     var st = E.stats(S.state, now(), 28), pct = st.week == null ? null : Math.round(st.week * 100);
-    var byId = {}, hadTiny = false; st.tasks.forEach(function (x) { byId[x.id] = x; if (x.cells.some(function (c) { return c.s === 'tiny'; })) hadTiny = true; });
-    var list = live('tasks').filter(function (t) { return !t.test; }).sort(function (a, b) { return ((a.active === false) - (b.active === false)) || (a.due || '').localeCompare(b.due || ''); });
-    var lockedId = S.r.lock && S.r.lock.id;
-    var rows = list.map(function (t) {
-      var x = byId[t.id], on = t.active !== false;
-      var p = x && x.week != null ? Math.round(x.week * 100) + '%' : '–';
-      // Title on its own line across the card; below it: % over streak, the time block, and the check button over the active switch.
-      return '<div class="stat-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(t) + '"><div class="stat-in">' +
-        '<button class="habit-open" ' + (t.id === lockedId ? 'disabled title="Locked habits cannot be edited"' : 'data-a="editHabit" data-id="' + t.id + '"') + '><span class="emoji sm">' + esc(t.emoji) + '</span><span class="row-main"><b>' + esc(t.title) + '</b><small>' + esc(habitWhen(t)) + ' · ' + pushIcons(t, 'habit') + '</small></span></button>' +
-        '<div class="stat-head"><div class="stat-nums"><span class="stat-num">' + p + '</span>' + (x && x.streak ? '<span class="streak">🔥 ' + x.streak + '</span>' : '') + '</div>' +
-        periodSquare('habit', t.id, t) +
-        '<div class="stat-act">' + tickBox(t.id) + '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleHabit" data-id="' + t.id + '" title="' + (on ? 'Active' : 'Paused') + '"><i></i></button></div></div>' +
-        (x ? '<div class="heat">' + x.cells.map(function (c) { return '<i class="h-' + c.s + '" title="' + c.day + '"></i>'; }).join('') + '</div>' : '') + '</div></div>';
-    }).join('');
+    var hadTiny = st.tasks.some(function (x) { return x.cells.some(function (c) { return c.s === 'tiny'; }); });
+    var rows = habitRows(live('tasks').filter(function (t) { return !t.test; }), st);
     return '<div class="sec-head"><h2>Habits</h2><button class="btn primary sm" data-a="editHabit">＋ Habit</button></div>' +
       '<section class="hero">' + ring(pct == null ? 0 : pct / 100, 110, 11, pctColor(pct), '<b>' + (pct == null ? '–' : pct + '%') + '</b><small>last 10 times</small>') +
       '<div class="hero-txt"><div class="big">' + (pct == null ? 'No data yet' : pct >= 80 ? 'On target 🎯' : 'Goal: 80%') + '</div>' +
@@ -1565,6 +1572,20 @@
       '<h3 class="mt">Templates</h3><div class="tpl-grid">' + TEMPLATES.map(function (t, i) {
         return '<button class="tpl" data-a="template" data-id="' + i + '" style="--c:' + t.color + '"><span>' + t.emoji + '</span>' + esc(t.title) + '<small>' + pushLabel(t, 'habit') + '</small></button>';
       }).join('') + '</div>';
+  }
+  function habitRows(list, st) {
+    var byId = {}, lockedId = S.r.lock && S.r.lock.id; st.tasks.forEach(function (x) { byId[x.id] = x; });
+    return list.sort(function (a, b) { return ((a.active === false) - (b.active === false)) || (a.due || '').localeCompare(b.due || ''); }).map(function (t) {
+      var x = byId[t.id], on = t.active !== false, proj = projectOf(t);
+      var p = x && x.week != null ? Math.round(x.week * 100) + '%' : '–';
+      // Title on its own line across the card; below it: % over streak, the time block, and the check button over the active switch.
+      return '<div class="stat-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(t) + '"><div class="stat-in">' +
+        '<button class="habit-open" ' + (t.id === lockedId ? 'disabled title="Locked habits cannot be edited"' : 'data-a="editHabit" data-id="' + t.id + '"') + '><span class="emoji sm">' + esc(t.emoji) + '</span><span class="row-main"><b>' + esc(t.title) + '</b><small>' + esc(habitWhen(t)) + (proj ? ' · ' + esc(proj.name) : '') + ' · ' + pushIcons(t, 'habit') + '</small></span></button>' +
+        '<div class="stat-head"><div class="stat-nums"><span class="stat-num">' + p + '</span>' + (x && x.streak ? '<span class="streak">🔥 ' + x.streak + '</span>' : '') + '</div>' +
+        periodSquare('habit', t.id, t) +
+        '<div class="stat-act">' + tickBox(t.id) + '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleHabit" data-id="' + t.id + '" title="' + (on ? 'Active' : 'Paused') + '"><i></i></button></div></div>' +
+        (x ? '<div class="heat">' + x.cells.map(function (c) { return '<i class="h-' + c.s + '" title="' + c.day + '"></i>'; }).join('') + '</div>' : '') + '</div></div>';
+    }).join('');
   }
 
 
@@ -2079,13 +2100,63 @@
   function readDesc(t, rte) { var d = rte.value(); if (E.plainNote(d).trim()) t.desc = d.replace(/\s+$/, ''); else delete t.desc; }
   function descBox(t) { return t.desc ? '<div class="task-desc md" data-sk="d:' + esc(t.id || '') + '">' + mdHtml(t.desc, t.id, 'tickDesc') + '</div>' : ''; }
 
-  function openHabitEditor(task) {
-    var isNew = !task || !task.id;
-    var t = Object.assign({ title: '', emoji: '📖', color: COLORS[0], days: [], push: 'nag', remind: 30, kind: 'check', minutes: 20, allowApps: [], active: true }, task || {});
+  // A task is a Single (done once: state.todos) or a Habit (repeats: state.tasks). Both editors start with the same Type tab.
+  // o: { start: tab it opens on, was: { kind, id } when an existing task's type is being changed (it happens on Save),
+  //      isNew, back: { kind, t } what the other type's fields were, so switching back and forth loses nothing }
+  var TYPE_DEF = { habit: function () { return { emoji: '📖', color: COLORS[0], push: 'nag', remind: 30 }; }, todo: function () { return { emoji: '✅', color: COLORS[1], push: 'nudge', remind: 120 }; } };
+  function typePane(kind) {
+    return epane('type', '<div class="levels ty-pick">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
+      return '<label class="lvl' + (x[0] === kind ? ' on' : '') + '"><input type="radio" name="ttype" value="' + x[0] + '"' + (x[0] === kind ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
+    }).join('') + '</div>');
+  }
+  function projField(t) {
+    return '<div class="field cl-group"><input type="hidden" name="project" value="' + esc(projectOf(t) ? t.project : '') + '">' + cardRow('Project', [{ v: '', emoji: '∅', name: 'None' }].concat(live('projects').map(function (p) { return { v: p.id, emoji: p.emoji || '🗂️', name: p.name, color: p.color }; })), projectOf(t) ? t.project : '') + '</div>';
+  }
+  // The same task as the other type: what both types have stays, the deadline and the repeat are translated.
+  function asType(t, to, back, isNew) {
+    var n = back ? clone(back) : {}, from = to === 'habit' ? 'todo' : 'habit', d0 = TYPE_DEF[from](), d1 = TYPE_DEF[to]();
+    ['title', 'emoji', 'color', 'desc', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
+    if (isNew) ['emoji', 'color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
+    if (back) return n;
+    var on = E.hasDue(t, from), rep = t.repeat || 'none';
+    n.due = on ? t.due || '' : ''; if (on && t.dueMode === 'event') n.dueMode = 'event';
+    if (to === 'todo') { n.repeat = 'none'; n.date = on ? E.dateKey(now()) : ''; return n; }
+    n.dueOn = on; n.active = true; n.days = [];
+    n.repeat = rep === 'week' || rep === 'month' ? rep : rep === 'days' ? 'every' : 'weekdays';   // only old repeating tasks have one
+    if (rep === 'custom') n.days = (t.days || []).slice();
+    if (rep === 'week' || rep === 'month') n.dueDay = t.dueDay;
+    if (rep === 'days') { n.every = t.every || 2; n.date = t.date || t.from || ''; }
+    return n;
+  }
+  function hasHistory(id) { return E.habitHistory(S.state, id, now()).some(function (x) { return x.s === 'full' || x.s === 'tiny' || x.s === 'miss'; }); }
+  function wireType(f, kind, t, o, isNew, read) {
+    f.addEventListener('change', function (e) {
+      if (e.target.name !== 'ttype' || e.target.value === kind) return;
+      var to = e.target.value, go = function () {
+        read(new FormData(f));
+        var orig = o.was || (t.id && !isNew ? { kind: kind, id: t.id } : null), b = o.back, n = asType(t, to, b && b.kind === to ? b.t : null, isNew);
+        if (orig && orig.kind === to) n.id = orig.id; else delete n.id;
+        var no = { start: 'type', was: orig && orig.kind !== to ? orig : null, back: { kind: kind, t: clone(t) } };
+        if (to === 'habit') openHabitEditor(n, no); else openTodoEditor(n, no);
+      };
+      if (kind === 'habit' && t.id && !isNew && hasHistory(t.id)) {
+        f.querySelectorAll('[name=ttype]').forEach(function (x) { x.checked = x.value === kind; x.closest('.lvl').classList.toggle('on', x.checked); });
+        return confirmBox('Turn this habit into a Single?', 'Its tracking (squares, percentage and streak) will be lost once you save.', 'Turn into a Single', go, true);
+      }
+      go();
+    });
+  }
+  // Saves the editor's record; when the type was changed, the old record is replaced (its events come along).
+  function putTask(kind, t, was) { return was ? E.opTurn(S.state, was.kind, was.id, t, by(), now()) : E.opPut(kind === 'habit' ? 'tasks' : 'todos', t, by(), now()); }
+
+  function openHabitEditor(task, o) {
+    o = o || {};
+    var isNew = (!task || !task.id) && !o.was;
+    var t = Object.assign({ title: '', days: [], kind: 'check', minutes: 20, allowApps: [], active: true }, TYPE_DEF.habit(), task || {});
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
-    $modal.innerHTML = modalShell(isNew ? 'New habit' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
-      etabs([['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']].concat(isNew ? [] : [['track', 'Tracking']])) +
-      epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + emojiField(t) + colorField(t), true) +
+    $modal.innerHTML = modalShell(isNew ? 'New task' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']].concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit') +
+      epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + projField(t) + emojiField(t) + colorField(t), true) +
       epane('when',
         '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
         '<div class="field f-days">Days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
@@ -2097,22 +2168,26 @@
         '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active (turn off to pause this habit)</label>') +
       epane('remind', pushField(t, 'habit')) +
       epane('focus', lockField(t) + doneFields(t)) +
-      (isNew ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
+      (isNew || o.was ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
     var drte = wireDesc();
-    wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); }, { next: true });
-    if (!isNew) wireHold($modal);
-    wire(t, function (fd) {
-      t.title = fd.get('title').trim(); readDesc(t, drte); t.repeat = fd.get('repeat'); t.dueOn = !!fd.get('dueOn'); t.due = t.dueOn ? fd.get('due') || '' : '';
+    wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); }, { next: true, start: o.start || 'basics' });
+    if (!isNew && !o.was) wireHold($modal);
+    function read(fd) {
+      t.title = fd.get('title').trim(); readDesc(t, drte); t.project = fd.get('project') || ''; t.repeat = fd.get('repeat'); t.dueOn = !!fd.get('dueOn'); t.due = t.dueOn ? fd.get('due') || '' : '';
       if (t.dueOn && t.repeat === 'weekdays' && fd.get('dueMode') === 'event') { t.dueMode = 'event'; t.due = ''; } else delete t.dueMode;
       if (t.repeat !== 'weekdays') t.days = [];
       if (t.repeat === 'week') t.dueDay = +fd.get('dueDayW');
       if (t.repeat === 'month') t.dueDay = Math.min(31, Math.max(1, +fd.get('dueDayM') || 28));
       if (t.repeat === 'every') { t.every = Math.max(2, +fd.get('every') || 2); if (!t.date) t.date = E.dateKey(now()); }
       t.active = !!fd.get('active'); readDone(t, fd, apps); if (!t.dueOn || (!t.due && t.dueMode !== 'event')) t.lock = false;
-      apply(E.opPut('tasks', t, by(), now())); closeModal(); toast(isNew ? '✨ Habit added' : 'Saved');
-    }, function () { confirmBox('Delete “' + t.title + '”?', 'Its history stays in the tracker until it ages out.', 'Delete', function () { apply(E.opDel('tasks', t, by(), now())); closeModal(); }); },
+    }
+    var f0 = wire(t, function (fd) {
+      read(fd); apply(putTask('habit', t, o.was)); closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
+    }, function () {
+      if (o.was) return delWas(o.was);
+      confirmBox('Delete “' + t.title + '”?', 'Its history stays in the tracker until it ages out.', 'Delete', function () { apply(E.opDel('tasks', t, by(), now())); closeModal(); }); },
     function (f, e) {
-      if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'habit')) return;
+      if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'habit', o.was)) return;
       var rep = f.repeat.value;
       f.querySelector('.f-days').style.display = rep === 'weekdays' ? '' : 'none';
       f.querySelector('.f-dueday-w').style.display = rep === 'week' ? '' : 'none';
@@ -2125,6 +2200,12 @@
       f.querySelector('.f-dlevent').style.display = on && ev ? '' : 'none';
       f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
     });
+    wireType(f0, 'habit', t, o, isNew, read);
+  }
+  // Delete pressed while the type is being changed (not saved yet): deletes the task as it still is.
+  function delWas(was) {
+    var m = was.kind === 'habit' ? 'tasks' : 'todos', r = S.state[m][was.id]; if (!r) return closeModal();
+    confirmBox('Delete “' + r.title + '”?', 'This removes the task from every device.', 'Delete', function () { apply(E.opDel(m, r, by(), now())); closeModal(); });
   }
 
   // "Habit Tracking": every instance since the habit started, as month calendars (newest first). Tap one to flip it.
@@ -2178,16 +2259,17 @@
       '<div class="legend"><span><i class="h-full"></i>done</span><span><i class="h-miss"></i>not done</span><span><i class="hx-lg-open"></i>still open</span><span><i class="h-none"></i>off (doesn’t count)</span></div>' + out;
   }
 
-  function openTodoEditor(task) {
-    var isNew = !task || !task.id;
-    var t = Object.assign({ title: '', emoji: '✅', color: COLORS[1], date: '', due: '', push: 'nudge', remind: 120, kind: 'check', minutes: 20, allowApps: [] }, task || {});
-    var apps = listApps(), projects = live('projects'), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
+  function openTodoEditor(task, o) {
+    o = o || {};
+    var isNew = (!task || !task.id) && !o.was;
+    var t = Object.assign({ title: '', date: '', due: '', kind: 'check', minutes: 20, allowApps: [] }, TYPE_DEF.todo(), task || {});
+    var apps = listApps(), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
-      etabs([['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']]) +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']]) + typePane('todo') +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
-        (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). It is being turned into a habit.</p>' : '') +
-        '<div class="field cl-group"><input type="hidden" name="project" value="' + esc(t.project || '') + '">' + cardRow('Project', [{ v: '', emoji: '∅', name: 'None' }].concat(projects.map(function (p) { return { v: p.id, emoji: p.emoji || '🗂️', name: p.name, color: p.color }; })), t.project || '') + '</div>' +
+        (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). To make it a habit, change its type.</p>' : '') +
+        projField(t) +
         emojiField(t) + colorField(t), true) +
       epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' :
         '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
@@ -2200,30 +2282,33 @@
       epane('remind', pushField(t, 'todo')) +
       epane('focus', lockField(t) + doneFields(t)), !isNew);
     var drte = wireDesc();
-    wireTabs(document.getElementById('editor'), null, { next: true });
-    wire(t, function (fd) {
+    wireTabs(document.getElementById('editor'), null, { next: true, start: o.start || 'basics' });
+    function read(fd) {
       t.title = fd.get('title').trim(); readDesc(t, drte); t.project = fd.get('project') || '';
       if (!old) {
         var on = !!fd.get('dl');
-        if (on && !fd.get('date')) return toast('Pick the deadline day');
         t.repeat = 'none'; t.date = on ? fd.get('date') : ''; t.due = on ? fd.get('due') || '' : ''; t.monthly = on && !!fd.get('monthly');
         if (on && fd.get('dueMode') === 'event') { t.dueMode = 'event'; t.due = ''; } else delete t.dueMode;
         ['days', 'dueDay', 'every'].forEach(function (k) { delete t[k]; });
       }
       readDone(t, fd, apps); if (!old && (!t.date || (!t.due && t.dueMode !== 'event'))) t.lock = false;
+    }
+    var f0 = wire(t, function (fd) {
+      if (!old && fd.get('dl') && !fd.get('date')) return toast('Pick the deadline day');
+      read(fd);
       var blk = isNew && !old && t.date && fd.get('blk') ? { start: fd.get('bstart'), len: +fd.get('blen') || 60 } : null;
       if (blk && !blk.start) return toast('Pick the start time');
-      var tp = E.opPut('todos', t, by(), now()); apply(tp);
+      var tp = putTask('todo', t, o.was); apply(tp);
       if (blk) {   // a designated time, made together with the task: an event linked to it
         var tid = Object.keys(tp.todos)[0], evid = E.uid(), s0 = E.at(E.fromKey(t.date), blk.start), gc = gcal(''), ev = { id: evid, title: t.title, allDay: false, start: s0, end: s0 + blk.len * 60000, link: { k: 'todo', id: tid, o: evid } };
         if (gc && !gc.ro) ev.cal = gc.id;
         apply(E.opPut('events', ev, by(), now()));
       }
-      closeModal(); toast(isNew ? (blk ? '✨ Task and its time added' : '✨ Task added') : 'Saved');
-    }, function () { confirmBox('Delete “' + t.title + '”?', 'This removes the task from every device.', 'Delete', function () { apply(E.opDel('todos', t, by(), now())); closeModal(); }); },
+      closeModal(); toast(isNew ? (blk ? '✨ Task and its time added' : '✨ Task added') : o.was ? '✅ It’s a single now' : 'Saved');
+    }, function () { if (o.was) return delWas(o.was); confirmBox('Delete “' + t.title + '”?', 'This removes the task from every device.', 'Delete', function () { apply(E.opDel('todos', t, by(), now())); closeModal(); }); },
     function (f, e) {
       if (!f.dl) return;
-      if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'todo')) return;
+      if (e && e.target && e.target.name === 'dueMode' && f.dueMode.value === 'event' && needEvent(f, t, 'todo', o.was)) return;
       var on = f.dl.checked;
       f.querySelectorAll('.f-dl').forEach(function (x) { x.style.display = on ? '' : 'none'; });
       f.querySelector('.f-monthly').style.display = on ? '' : 'none';
@@ -2231,6 +2316,7 @@
       f.querySelector('.f-dlmode').style.display = on ? '' : 'none';
       var ev = f.dueMode.value === 'event'; f.querySelector('.f-dlevent').style.display = on && ev ? '' : 'none'; f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
     });
+    wireType(f0, 'todo', t, o, isNew, read);
   }
 
   // "＋ Add existing task": pick open tasks to move into this project (tasks in another project say where they are now).
@@ -2238,10 +2324,11 @@
     var p = S.state.projects[pid]; if (!p) return;
     var names = {}; live('projects').forEach(function (x) { names[x.id] = (x.emoji || '') + ' ' + x.name; });
     var open = live('todos').filter(function (t) { var c = (S.state.comps || {})[E.itemKey(S.state, t.id, now())]; return !t.test && t.project !== pid && !(c && !c.undone); })
+      .concat(live('tasks').filter(function (t) { return !t.test && t.project !== pid; }))
       .sort(function (a, b) { return (a.project ? 1 : 0) - (b.project ? 1 : 0) || (a.title || '').localeCompare(b.title || ''); });
     var el = document.createElement('div'); el.className = 'modal-bg top-layer';
     el.innerHTML = '<form class="modal small"><h2>Add tasks to ' + esc(p.name) + '</h2>' + (open.length ? '<div class="pick-list">' + open.map(function (t) {
-      return '<label class="check"><input type="checkbox" name="t" value="' + esc(t.id) + '"> ' + esc((t.emoji ? t.emoji + ' ' : '') + t.title) + (t.project && names[t.project] ? ' <small class="muted">(now in ' + esc(names[t.project]) + ')</small>' : '') + '</label>';
+      return '<label class="check"><input type="checkbox" name="t" value="' + esc(t.id) + '"> ' + esc((t.emoji ? t.emoji + ' ' : '') + t.title) + (S.state.tasks[t.id] ? ' <small class="muted">🔁 habit</small>' : '') + (t.project && names[t.project] ? ' <small class="muted">(now in ' + esc(names[t.project]) + ')</small>' : '') + '</label>';
     }).join('') + '</div>' : '<p class="muted">No other open tasks.</p>') +
       '<div class="modal-actions"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button>' + (open.length ? '<button class="btn primary">Add</button>' : '') + '</div></form>';
     document.body.appendChild(el);
@@ -2250,7 +2337,7 @@
       e.preventDefault();
       var ids = [].slice.call(f.querySelectorAll('input[name=t]:checked')).map(function (x) { return x.value; }); el.remove();
       if (!ids.length) return;
-      var patch = {}; ids.forEach(function (id) { var c = JSON.parse(JSON.stringify(S.state.todos[id])); c.project = pid; mergePatch(patch, E.opPut('todos', c, by(), now())); });
+      var patch = {}; ids.forEach(function (id) { var m = S.state.todos[id] ? 'todos' : 'tasks', c = JSON.parse(JSON.stringify(S.state[m][id])); c.project = pid; mergePatch(patch, E.opPut(m, c, by(), now())); });
       apply(patch); render(); toast('➕ ' + ids.length + ' task' + (ids.length > 1 ? 's' : '') + ' added to ' + p.name);
     });
     el.addEventListener('click', function (e) { if (e.target.closest('[data-no]') || e.target === el) el.remove(); });

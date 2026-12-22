@@ -241,7 +241,20 @@ public final class Engine {
     static boolean scheduledOn(JSONObject task, long t) { return schedPeriod(task, t) != null; }
 
     // ---------- "At the end of the event": the deadline is when the event linked to the habit / task ends (mirror of engine.js eventEnd) ----------
-    private static JSONObject linkOfRec(Map<String, JSONObject> ix, JSONObject e, String id) {
+    /** A single turned into a habit (or back) is a new record; the deleted one says which (to). Mirror of engine.js liveLink. */
+    private static JSONObject liveLink(JSONObject state, JSONObject link) {
+        for (int n = 0; link != null && state != null && n < 20; n++) {
+            String k = link.optString("k"), m = k.equals("todo") ? "todos" : k.equals("habit") ? "tasks" : "";
+            JSONObject recs = m.isEmpty() ? null : state.optJSONObject(m), r = recs == null ? null : recs.optJSONObject(link.optString("id"));
+            JSONObject to = r != null && r.optBoolean("del", false) ? r.optJSONObject("to") : null;
+            if (to == null || to.optString("id").isEmpty()) break;
+            try { JSONObject x = new JSONObject(); x.put("k", to.optString("k")); x.put("id", to.optString("id")); x.put("o", link.optString("o", "")); link = x; }
+            catch (Exception ex) { throw new RuntimeException(ex); }
+        }
+        return link;
+    }
+    private static JSONObject linkOfRec(Map<String, JSONObject> ix, JSONObject e, String id) { return liveLink(ix.get("s:"), rawLinkOfRec(ix, e, id)); }
+    private static JSONObject rawLinkOfRec(Map<String, JSONObject> ix, JSONObject e, String id) {
         JSONObject L = ix.get("i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt")));
         if (L == null && !e.optString("gid").isEmpty()) L = ix.get("g:" + e.optString("gid"));
         if (L == null && !e.optString("series").isEmpty()) L = ix.get("g:" + e.optString("series"));
@@ -633,6 +646,7 @@ public final class Engine {
     }
     private static Map<String, JSONObject> modeIndex(JSONObject state) {
         Map<String, JSONObject> ix = new HashMap<>();
+        ix.put("s:", state);   // for liveLink
         final JSONObject ev = map(state, "events");
         java.util.List<String> ids = new java.util.ArrayList<>(); Iterator<String> k = ev.keys(); while (k.hasNext()) ids.add(k.next());
         // oldest change first, so a later change that only touched the link doesn't undo an earlier one of the mode

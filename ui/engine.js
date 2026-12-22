@@ -4,6 +4,7 @@
    State is a set of last-writer-wins records, so any two copies merge the same way on every device:
    tasks    habits (kept under the old name so existing data still works)
    todos    tasks: done once, optional deadline, optional project (old repeating ones are turned into habits)
+   (both have an optional project. A record whose type was changed, single <-> habit, is deleted with to: { k, id } = the record it became)
    projects user projects, optionally linked to a vault project
    events   calendar events (two-way with Google Calendar through the desktop bridge)
    notes    reminder notes that pop up every N minutes until dismissed
@@ -441,6 +442,29 @@
   }
   function opTask(task, by, now) { return opPut('tasks', task, by, now); }
   function opDelete(task, by, now) { return opDel('tasks', task, by, now); }
+  // Changes the type of a task: kind = what it is now ('todo' = single, 'habit'), rec = the new record (its fields already fit the new type).
+  // The old record is deleted and points to the new one (liveLink). A tick that counts now is carried over; templates' links move too.
+  // The old record's history stays under its own id, so undoing the change brings all of it back.
+  function opTurn(state, kind, id, rec, by, now) {
+    var from = kind === 'habit' ? 'tasks' : 'todos', to = kind === 'habit' ? 'todo' : 'habit', map = to === 'habit' ? 'tasks' : 'todos';
+    var gone = JSON.parse(JSON.stringify(state[from][id])), n = JSON.parse(JSON.stringify(rec)), c = tickOf(state, id, now);
+    if (!n.id || n.id === id) n.id = uid();   // a new id: an id lives in one of the two lists only
+    delete n.from; delete n.del; delete n.to;
+    gone.to = { k: to, id: n.id };
+    var patch = opPut(map, n, by, now);
+    patch[from] = opDel(from, gone, by, now)[from];
+    if (c && !c.undone) {
+      var p = to === 'habit' ? schedPeriod(patch.tasks[n.id], now) : { key: 'once' };
+      if (p && (to === 'todo' || (c.on || dateKey(c.ts || 0)) >= p.first)) { patch.comps = {}; patch.comps[compKey(n.id, p.key)] = { kind: 'full', ts: now, by: by }; }
+    }
+    Object.keys(state.cfg || {}).forEach(function (k) {
+      var t = state.cfg[k], hit = false; if (k.indexOf('tpl:') !== 0 || !t || t.del) return;
+      t = JSON.parse(JSON.stringify(t));
+      (t.items || []).forEach(function (x) { if (x.link && x.link.k === kind && x.link.id === id) { x.link.k = to; x.link.id = n.id; hit = true; } });
+      if (hit) { patch.cfg = patch.cfg || {}; patch.cfg[k] = opPut('cfg', t, by, now).cfg[t.id]; }
+    });
+    return patch;
+  }
   function itemKey(state, id, now) {
     var todo = (state.todos || {})[id], habit = (state.tasks || {})[id];
     if (todo) { var p = (todo.repeat || 'none') !== 'none' ? periodOf(todo, now) : null; return compKey(id, p ? p.key : 'once'); }
@@ -654,6 +678,7 @@
   // sess holds each session (one occurrence): key o@YYYY-MM-DD → { done: when "End Session" was pressed, tasks: [task ids] (project sessions) }.
   function linkIndex(state) {
     var ix = {}, ev = state.events || {};
+    ix['s:'] = state;   // for liveLink
     // Oldest change first, so a later change that only touched the link doesn't undo an earlier one of the mode.
     Object.keys(ev).sort(function (a, b) { return ((ev[a] && ev[a].ts) || 0) - ((ev[b] && ev[b].ts) || 0); }).forEach(function (id) {
       var e = ev[id];
@@ -690,7 +715,21 @@
   }
   // The settings entry (link / mode) of an event: its own record, its own Google id, or its repeating series.
   function entryOf(ix, e) { return ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]) || null; }
+  // A single turned into a habit (or back) is a new record; the old one says which (to). Events linked to the old one follow it,
+  // so changing the type never has to rewrite the events themselves.
+  function liveLink(state, link) {
+    for (var n = 0; link && n < 20; n++) {
+      var m = link.k === 'todo' ? 'todos' : link.k === 'habit' ? 'tasks' : '', r = m && state && (state[m] || {})[link.id];
+      if (!r || !r.del || !r.to || !r.to.id) break;
+      link = { k: r.to.k, id: r.to.id, o: link.o };
+    }
+    return link;
+  }
   function linkOf(ix, e) {
+    var L = rawLinkOf(ix, e), to = L && liveLink(ix['s:'], L.link);
+    return !L || to === L.link ? L : { link: to, o: L.o, mode: L.mode, ts: L.ts };
+  }
+  function rawLinkOf(ix, e) {
     var L = entryOf(ix, e);
     if (L && L.link && L.link.k) return L;
     // Last resort: the link stored on the Google event itself (extendedProperties), so it survives any loss of Scaffold's
@@ -1163,7 +1202,7 @@
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
-    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
+    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
