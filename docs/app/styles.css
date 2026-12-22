@@ -173,7 +173,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--pri); }
 
 /* stats */
 .stat-row { background: var(--card); border-radius: 16px; padding: 12px; margin-bottom: 10px; }
-.stat-row > .habit-open { width: 100%; margin-bottom: 10px; }
+.stat-in > .habit-open { width: 100%; margin-bottom: 10px; }
 .stat-row .row-main b { overflow-wrap: anywhere; }
 .stat-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .stat-nums { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 56px; }
@@ -181,18 +181,23 @@ input:focus, select:focus, textarea:focus { border-color: var(--pri); }
 .stat-num { font-weight: 800; font-size: 18px; }
 .streak { font-size: 13px; background: #3a2a14; color: #ffd9a8; padding: 2px 8px; border-radius: 999px; }
 .heat { display: grid; grid-template-columns: repeat(14, 1fr); gap: 4px; }
-@media (min-width: 640px) { .heat { grid-template-columns: repeat(28, 1fr); gap: 3px; } }
-/* 0.7.39: a habit card without empty space. The check button and the switch sit side by side (not stacked),
-   and on a wide screen they move up beside the title while the % / streak / time square / squares share one row. */
+/* 0.7.39 / 0.7.41: a habit card without empty space. The check button and the switch sit side by side (not stacked).
+   When the card is wide enough (a computer), they move up beside the title and the % / streak / time square sit beside the squares.
+   The squares are 2 rows of 14 (bigger, one cycle each, newest last = bottom right); on a very wide card they are 1 row of 28.
+   Sized by the card's own width (container query), not the window's. */
 .stat-act { flex-direction: row; gap: 10px; }
-@media (min-width: 640px) {
-  .stat-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "open open open act" "nums psq heat heat"; column-gap: 12px; row-gap: 8px; align-items: center; }
-  .stat-row > .habit-open { grid-area: open; width: auto; margin-bottom: 0; }
+.stat-row { container-type: inline-size; }
+@container (min-width: 440px) {
+  .stat-in { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "open open open act" "nums psq heat heat"; column-gap: 12px; row-gap: 8px; align-items: center; }
+  .stat-in > .habit-open { grid-area: open; width: auto; margin-bottom: 0; }
   .stat-head { display: contents; }
   .stat-nums { grid-area: nums; }
-  .stat-row > .psq, .stat-head > .psq { grid-area: psq; }
+  .stat-in > .psq, .stat-head > .psq { grid-area: psq; }
   .stat-act { grid-area: act; margin-left: 0; }
-  .stat-row > .heat { grid-area: heat; }
+  .stat-in > .heat { grid-area: heat; grid-template-columns: repeat(14, minmax(0, 28px)); gap: 4px; justify-content: start; align-self: center; }
+}
+@container (min-width: 660px) {
+  .stat-in > .heat { grid-template-columns: repeat(28, minmax(0, 28px)); gap: 3px; }
 }
 .heat i, .legend i { display: block; aspect-ratio: 1; border-radius: 4px; background: var(--line); }
 .h-full { background: var(--c, var(--ok)) !important; }
