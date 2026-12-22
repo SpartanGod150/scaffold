@@ -1960,7 +1960,7 @@
   // Tabs for the habit and task editors: every field stays in the one form (so saving reads them all); a tab only shows its own part.
   function etabs(list) { return '<div class="seg etabs">' + list.map(function (x, i) { return '<button type="button" class="seg-b' + (i ? '' : ' on') + '" data-etab="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
   function epane(id, html, on) { return '<div class="etab" data-etab-pane="' + id + '"' + (on ? '' : ' style="display:none"') + '>' + html + '</div>'; }
-  // opts.start: the tab it opens on; going back (Backspace) stops there.
+  // opts.start: the tab it opens on; opts.stay: going back (Backspace) stops there.
   // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
@@ -1980,7 +1980,7 @@
       return true;
     }
     function prev() {
-      var t = tabs(), i = cur(); if (i <= 0 || (opts.start && t[i].getAttribute('data-etab') === opts.start)) return false;
+      var t = tabs(), i = cur(); if (i <= 0 || (opts.stay && t[i].getAttribute('data-etab') === opts.start)) return false;
       show(t[i - 1].getAttribute('data-etab')); return true;
     }
     if (opts && opts.next) {
@@ -3601,14 +3601,14 @@
       evSub = ro ? '' : '<label class="check"><input type="checkbox" name="sub"> Substitutable by template <small class="muted">(applying a template can replace it)</small></label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
     if (tp) { evRepeat = evMonthly = evSub = evSync = ''; if (tp.tpl.kind === 'chain') evAllDay = ''; evTimes = tplWhen(tp); }
-    // Tabs (0.7.22, the user's pick; a new event starts with When): Basics · When · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
+    // Tabs (0.7.22, the user's pick; When first since 0.8.7): When · Basics · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
     var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' + evTitle + evAllDay + evTimes + evDesc + evMonthly
-      : sessBox + etabs((isNew && !(tp && tp.item) ? [['when', 'When'], ['basics', 'Basics']] : [['basics', 'Basics'], ['when', 'When']]).concat([['links', 'Links'], ['remind', 'Reminders']], strict() ? [['focus', 'Focus']] : [])) +
+      : sessBox + etabs([['when', 'When'], ['basics', 'Basics'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['focus', 'Focus']] : [])) +
         epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
         epane('links', linkSel()) + epane('remind', evRem) + epane('focus', evMode);
     $modal.innerHTML = modalShell(tp ? tp.item ? 'Edit template event' : 'New template event' : isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, tp ? !!tp.item : !isNew && !ro);
-    // A new event: When comes before Basics (user, 2026-12-22). When the day and time were picked on the calendar already, it opens on Basics.
-    if (!ro) wireTabs(document.getElementById('editor'), null, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics' });
+    // When comes before Basics (user, 2026-12-22), but it opens on Basics unless the time is still to be set (the pencil).
+    if (!ro) wireTabs(document.getElementById('editor'), null, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics', stay: isNew && !(tp && tp.item) });
     var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     var rdMine = false; if (!tp) whenRules(); else if (f.start) { var len0 = minOf(f.end.value) - minOf(f.start.value); f.start.addEventListener('change', function () { f.end.value = clockOf(minOf(f.start.value) + len0); }); f.end.addEventListener('change', function () { len0 = minOf(f.end.value) - minOf(f.start.value); }); }
     function whenRules() {
