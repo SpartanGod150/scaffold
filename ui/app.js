@@ -1697,7 +1697,8 @@
     '<b>Settings</b> are sections: tap Setup, This device or Updates to open it.',
     '<b>Habit, task and event editors</b> have tabs (Basics, When, Reminders, Focus; events also Links).',
     '<b>Own pickers:</b> dates, times, emojis and colors use Scaffold’s own pickers. Your own colors are saved, and the emojis and colors you use most come first.',
-    '<b>Event colors:</b> pick any color for an event (＋ in the color row). It shows in Google Calendar as a custom color.',
+    '<b>Event colors:</b> pick any color for an event (＋ in the color row). It shows in Google Calendar as a custom color. The Edit button next to ＋ lets you reorder, remove and add colors.',
+    '<b>iPhone:</b> open Scaffold in Safari and tap Share → Add to Home Screen. It’s the same app, without the locks.',
     '<b>Android:</b> the phone buzzes when you mark something done (Settings → This device turns it off).',
     '<b>Deadline “at the end of the event”:</b> the deadline follows the event linked to a habit or task, even when you move it.',
     '<b>Off days:</b> hold a day in a habit’s Tracking tab to turn it off (it stops counting) or back on.'] };
