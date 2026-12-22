@@ -849,7 +849,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .cal-grid.month .cal-day b:hover { background: var(--pri); color: #0f1117; }
 
 /* Color grid (event editor and "Edit colors"): one box per color */
-.cg-g { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; margin-top: 6px; padding: 5px 6px 0 0; }
+.cg-g { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px;   /* 24 colors = 3 rows of 8 (user, 2026-12-22) */ margin-top: 6px; padding: 5px 6px 0 0; }
 .pop-colors .cg-g { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 6px 6px 2px 2px; margin-top: 0; }
 .cg-b { position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; background: var(--card); border: 2px solid transparent; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .cg-b[hidden] { display: none; }
@@ -867,6 +867,6 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .cg-cal { display: inline-flex; align-items: center; gap: 7px; }
 .cg-cal i { width: 14px; height: 14px; border-radius: 50%; }
 .cg-cal.on { box-shadow: inset 0 0 0 2px #fff; }
-@media (max-width: 520px) { .cg-g { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .cg-g { gap: 5px; } }
 /* a finger can't hover: in "Edit colors" the ✕ always shows; in the event editor it stays out of the way */
 @media (hover: none) { .cg-b .cg-x, .cg-b:hover .cg-x { opacity: 0; pointer-events: none; } .pop-colors .cg-b .cg-x, .pop-colors .cg-b:hover .cg-x { opacity: 1; pointer-events: auto; } }
