@@ -982,13 +982,12 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .step.on i { background: var(--ok, #4ade80); border-color: var(--ok, #4ade80); }
 .step span { min-width: 0; overflow-wrap: anywhere; }
 .step b { display: block; font-size: 16px; font-weight: 600; line-height: 24px; }
-.step small { display: block; color: var(--mute); font-size: 13px; white-space: pre-wrap; }
 .step.on b { opacity: .55; text-decoration: line-through; }
 #steps-box .sec-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cx-row { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 8px; }
 .cx-row.drag { opacity: .7; }
 .cx-in { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.cx-in input, .cx-in textarea { width: 100%; box-sizing: border-box; margin: 0; }
+.cx-in input { width: 100%; box-sizing: border-box; margin: 0; }
 .cx-grip { flex: none; width: 24px; line-height: 42px; text-align: center; color: var(--mute); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cx-b { flex: none; width: 32px; height: 42px; color: var(--mute); font-size: 14px; }
 .cx-go { display: block; margin: 0 auto; }
@@ -1018,3 +1017,9 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .note-title { font-weight: 800; font-size: 1.15em; margin-bottom: 4px; overflow-wrap: anywhere; }
 .note-pop .note-title { font-size: 26px; margin-bottom: 10px; }
 .note-first > :first-child { font-weight: 800; font-size: 1.15em; }
+
+/* ---- 0.9: the type step asks both questions ---- */
+.ty-q { margin: 4px 0 8px; font-size: 15px; }
+.ty-pick + .ty-q { margin-top: 18px; }
+.ty-mode { margin-top: 14px; }
+[data-etab][hidden] { display: none; }

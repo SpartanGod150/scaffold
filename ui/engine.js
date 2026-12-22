@@ -108,11 +108,13 @@
   // The task is done once all are ticked (its own tick, in comps, is written then) and open again once one is unticked.
   function stepsOf(task) { return task && task.steps && task.steps.length ? task.steps : null; }
   function stepRec(state, key, i) { var r = (state.steps || {})[key + '#' + i]; return r && !r.none ? r : null; }
-  // One period of the list: [{ i, t, d, on }]. No record: ticked if the task itself is done (it was finished before it had the list).
+  // A small task is one line. A description from when they had one stays in it.
+  function stepText(x) { return x.t + (x.d ? ': ' + String(x.d).replace(/\s*\n\s*/g, ' ') : ''); }
+  // One period of the list: [{ i, t, on }]. No record: ticked if the task itself is done (it was finished before it had the list).
   function stepList(state, id, t, done) {
     var s = stepsOf((state.todos || {})[id] || (state.tasks || {})[id]); if (!s) return null;
     var key = itemKey(state, id, t), all = done || doneAt(state, id, t);
-    return s.map(function (x) { var r = done ? null : stepRec(state, key, x.i); return { i: x.i, t: x.t, d: x.d || '', on: r ? !!r.on : all }; });
+    return s.map(function (x) { var r = done ? null : stepRec(state, key, x.i); return { i: x.i, t: stepText(x), on: r ? !!r.on : all }; });
   }
   // Two devices can each tick one of the last small tasks without knowing of the other: every device then draws the same
   // conclusion from the same records (nothing to send).
@@ -1356,7 +1358,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    noteTitle: noteTitle, startOf: startOf, startKey: startKey, opStart: opStart, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, opStart: opStart, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });

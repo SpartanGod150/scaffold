@@ -703,6 +703,7 @@ public final class Engine {
             JSONObject x = s.optJSONObject(n), r = stepRec(state, key, x.optString("i"));
             if (n > 0) b.append('\n');
             b.append(r != null ? (r.optBoolean("on", false) ? "☑ " : "☐ ") : done ? "☑ " : "☐ ").append(x.optString("t"));
+            String d = x.optString("d", ""); if (!d.isEmpty()) b.append(": ").append(d.replaceAll("\\s*\\n\\s*", " "));   // from when small tasks had a description
         }
         return b.toString();
     }

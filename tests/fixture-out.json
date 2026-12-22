@@ -3015,10 +3015,10 @@
    }
   ],
   "exp": [
-   "s1|true|1794225660000B|☑ A\n☑ B",
-   "s2|false||☑ A\n☐ B",
-   "s3|false|1794225900001B|☐ A\n☐ B",
-   "s4|false|1794226200000A|☐ A\n☐ B",
+   "s1|true|1794225660000B|☑ A\n☑ B: x",
+   "s2|false||☑ A\n☐ B: x",
+   "s3|false|1794225900001B|☐ A\n☐ B: x",
+   "s4|false|1794226200000A|☐ A\n☐ B: x",
    "s5|false||☑ q"
   ]
  }

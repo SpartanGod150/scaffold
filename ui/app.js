@@ -109,7 +109,7 @@
   function groupHtml(r, id, t) {
     if (!E.stepsOf(r)) return descOf(r) ? descHtml(descOf(r)) : '';
     var l = t ? E.stepList(S.state, id, t) : null, on = {}; (l || []).forEach(function (x) { on[x.i] = x.on; });
-    return descHtml(r.steps.map(function (x) { return '- [' + (on[x.i] ? 'x' : ' ') + '] ' + mdEsc(x.t + (x.d ? ': ' + x.d.replace(/\s*\n\s*/g, ' ') : '')); }).join('\n'));
+    return descHtml(r.steps.map(function (x) { return '- [' + (on[x.i] ? 'x' : ' ') + '] ' + mdEsc(E.stepText(x)); }).join('\n'));
   }
   var grpQ = {}, grpT = 0;
   function groupSoon(patch) {
@@ -970,7 +970,7 @@
     var l = E.stepList(S.state, id, t || now()); if (!l) return '';
     return '<div class="cx-steps" data-sk="st:' + esc(id) + '">' + l.map(function (x) {
       var tag = ro ? 'div' : 'button';
-      return '<' + tag + ' class="step' + (x.on ? ' on' : '') + '"' + (ro ? '' : ' type="button" role="checkbox" aria-checked="' + x.on + '" data-a="step" data-id="' + esc(id) + '" data-k="' + esc(x.i) + '|' + (t || 0) + '"') + '><i>' + (x.on ? '✓' : '') + '</i><span><b>' + esc(x.t) + '</b>' + (x.d ? '<small>' + esc(x.d) + '</small>' : '') + '</span></' + tag + '>';
+      return '<' + tag + ' class="step' + (x.on ? ' on' : '') + '"' + (ro ? '' : ' type="button" role="checkbox" aria-checked="' + x.on + '" data-a="step" data-id="' + esc(id) + '" data-k="' + esc(x.i) + '|' + (t || 0) + '"') + '><i>' + (x.on ? '✓' : '') + '</i><span><b>' + esc(x.t) + '</b>' + '</span></' + tag + '>';
     }).join('') + '</div>';
   }
   // The list in a box of its own, over whatever is open. onDone: what finishing it from here does instead of the usual "Done!".
@@ -2172,11 +2172,8 @@
   // 🔒 Lock at deadline (only while Presence features are on)
   function lockField(t) {
     return '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
-      '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>' +
-      '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while its linked event runs)</small><select name="tmode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.mode || '') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>';
+      '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>';
   }
-  // The Focus tab only holds the lock: no tab while Presence features are off (its fields stay in the form, so the setting is kept).
-  function focusTab() { return strict() ? [['focus', 'Focus']] : []; }
   // Number + minutes / hours / days (stored in minutes). Unnamed fields when nm is '' (read through the DOM).
   function unitSplit(m) { m = Math.max(1, +m || 1); return m % 1440 === 0 ? { n: m / 1440, u: 1440 } : m % 60 === 0 ? { n: m / 60, u: 60 } : { n: m, u: 1 }; }
   function unitPick(nm, um, m, cls) {
@@ -2205,7 +2202,7 @@
   // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
-    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track])')); }, nb = null;   // Tracking isn't a step of editing
+    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track]):not([hidden])')); }, nb = null;   // Tracking isn't a step of editing
     var cur = function () { var t = tabs(), i = 0; t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
     function sync() { if (nb) nb.style.display = cur() >= tabs().length - 1 ? 'none' : ''; }
     function show(id) {
@@ -2322,10 +2319,13 @@
   // o: { start: tab it opens on, was: { kind, id } when an existing task's type is being changed (it happens on Save),
   //      isNew, back: { kind, t } what the other type's fields were, so switching back and forth loses nothing }
   var TYPE_DEF = { habit: function () { return { emoji: '📖', color: COLORS[0], push: 'nag', remind: 30 }; }, todo: function () { return { emoji: '✅', color: COLORS[1], push: 'nudge', remind: 120 }; } };
-  function typePane(kind) {
-    return epane('type', '<div class="levels ty-pick">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
+  function typePane(kind, t) {
+    var cx = !!E.stepsOf(t);
+    return epane('type', '<h3 class="ty-q">Single or Habit?</h3><div class="levels ty-pick">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
       return '<label class="lvl' + (x[0] === kind ? ' on' : '') + '"><input type="radio" name="ttype" value="' + x[0] + '"' + (x[0] === kind ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
-    }).join('') + '</div>');
+    }).join('') + '</div><h3 class="ty-q">Complex or not?</h3><input type="checkbox" name="cx" hidden' + (cx ? ' checked' : '') + '><div class="levels ty-pick">' + [['', '▫️', 'Not complex', 'With a description'], ['1', '☑️', 'Complex', 'A list of small tasks']].map(function (x) {
+      return '<label class="lvl' + (!!x[0] === cx ? ' on' : '') + '"><input type="radio" name="tcx" value="' + x[0] + '"' + (!!x[0] === cx ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
+    }).join('') + '</div><div class="ty-mode"' + (strict() ? '' : ' hidden') + '><label class="field">🛡️ Restriction mode <small>(from Start until every small task is checked, and while its linked event runs)</small><select name="tmode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.mode || '') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>');
   }
   function projField(t) {
     return '<div class="field cl-group"><input type="hidden" name="project" value="' + esc(projectOf(t) ? t.project : '') + '">' + cardRow('Project', [{ v: '', emoji: '∅', name: 'None' }].concat(live('projects').map(function (p) { return { v: p.id, emoji: p.emoji || '🗂️', name: p.name, color: p.color }; })), projectOf(t) ? t.project : '') + '</div>';
@@ -2378,32 +2378,31 @@
   // task; turning it off makes the list the description again, one line per small task.
   function descPart(t, what) { return '<div class="f-desc">' + descField(t, what) + '</div><p class="muted f-nodesc">☑ The list in Complexity takes the place of the description.</p>'; }
   function cxPane(t) {
-    return epane('cx', '<label class="check"><input type="checkbox" name="cx"' + (E.stepsOf(t) ? ' checked' : '') + '><span>☑ Small tasks <small>(a checkbox list instead of the description)</small></span></label>' +
-      '<div class="cx-ed"><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>');
+    return epane('cx', '<div class="cx-ed"><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>');
   }
   function descToSteps(d) { return E.plainNote(d || '').split('\n').map(function (l) { return l.trim().replace(/^(☑|☐|•) /, ''); }).filter(Boolean).map(function (l) { return { i: E.uid(), t: l }; }); }
-  function stepsToDesc(l) { return l.map(function (x) { return mdEsc(x.t + (x.d ? ': ' + x.d.replace(/\s*\n\s*/g, ' ') : '')); }).map(function (x) { return /^(#{1,2} |[-*] |\d+\. )/.test(x) ? '\\' + x : x; }).join('\n'); }
+  function stepsToDesc(l) { return l.map(function (x) { return mdEsc(x.t); }).map(function (x) { return /^(#{1,2} |[-*] |\d+\. )/.test(x) ? '\\' + x : x; }).join('\n'); }
   // Returns { read(t) }: writes the list (or the description) into the record; '' or what is missing.
   function wireCx(f, t, drte) {
-    var list = (E.stepsOf(t) || []).map(clone), box = f.querySelector('.cx-list'), rte = f.querySelector('.f-desc .rte'), was = null;
+    var list = (E.stepsOf(t) || []).map(function (x) { return { i: x.i, t: E.stepText(x) }; }), box = f.querySelector('.cx-list'), rte = f.querySelector('.f-desc .rte'), was = null;
     function row(x) {
-      return '<div class="cx-row" data-i="' + esc(x.i) + '"><span class="cx-grip" title="Drag to move">⠿</span><div class="cx-in"><input type="text" maxlength="120" value="' + esc(x.t) + '" placeholder="e.g. Brush teeth" aria-label="Small task">' +
-        '<textarea rows="2" maxlength="600" placeholder="Description (optional)"' + (x.d ? '' : ' hidden') + '>' + esc(x.d || '') + '</textarea></div>' +
-        '<button type="button" class="cx-b" data-cx-d title="Description">📝</button><button type="button" class="cx-b" data-cx-x title="Remove">✕</button></div>';
+      return '<div class="cx-row" data-i="' + esc(x.i) + '"><span class="cx-grip" title="Drag to move">⠿</span><div class="cx-in"><input type="text" maxlength="120" value="' + esc(x.t) + '" placeholder="e.g. Brush teeth" aria-label="Small task"></div>' +
+        '<button type="button" class="cx-b" data-cx-x title="Remove">✕</button></div>';
     }
     function paint() { box.innerHTML = list.map(row).join(''); }
     function pull() {
-      list = [].map.call(box.children, function (el) { var x = { i: el.getAttribute('data-i'), t: el.querySelector('input').value.trim() }, d = el.querySelector('textarea').value.trim(); if (d) x.d = d; return x; });
+      list = [].map.call(box.children, function (el) { return { i: el.getAttribute('data-i'), t: el.querySelector('input').value.trim() }; });
       return list;
     }
     function add(after) {
       var d = document.createElement('div'); d.innerHTML = row({ i: E.uid(), t: '' }); d = d.firstChild;
       box.insertBefore(d, after ? after.nextSibling : null); d.querySelector('input').focus(); return d;
     }
-    function vis() { var on = f.cx.checked; f.querySelector('.cx-ed').style.display = on ? '' : 'none'; f.querySelector('.f-desc').style.display = on ? 'none' : ''; f.querySelector('.f-nodesc').style.display = on ? '' : 'none'; }
+    function vis() { var on = f.cx.checked; f.querySelector('.cx-ed').style.display = on ? '' : 'none'; f.querySelector('.f-desc').style.display = on ? 'none' : ''; f.querySelector('.f-nodesc').style.display = on ? '' : 'none'; f.querySelector('[data-etab=cx]').hidden = !on; f.querySelector('.ty-mode').style.display = on ? '' : 'none'; f.querySelectorAll('[name=tcx]').forEach(function (x) { x.checked = !!x.value === on; x.closest('.lvl').classList.toggle('on', x.checked); }); }
+    f.addEventListener('change', function (e) { if (e.target.name !== 'tcx' || f.cx.checked === !!e.target.value) return; f.cx.checked = !!e.target.value; f.cx.dispatchEvent(new Event('change')); });
     f.cx.addEventListener('change', function () {
       // Turned on and off again with nothing changed in between: exactly what was there comes back (formatting, descriptions).
-      var same = function (l) { return JSON.stringify(l.map(function (x) { return [x.t, x.d || '']; })); }, d;
+      var same = function (l) { return JSON.stringify(l.map(function (x) { return x.t; })); }, d;
       if (f.cx.checked) { d = drte.value(); list = was && was.d === d ? was.l : descToSteps(d); was = { d: d, l: list, html: rte.innerHTML }; paint(); vis(); if (!list.length) add(); }
       else {
         pull(); var l = list.filter(function (x) { return x.t; });
@@ -2416,13 +2415,12 @@
       var b = e.target.closest('button'), el = b && b.closest('.cx-row'); if (!b) return;
       if (b.hasAttribute('data-cx-add')) add();
       else if (b.hasAttribute('data-cx-x')) el.remove();
-      else if (b.hasAttribute('data-cx-d')) { var a = el.querySelector('textarea'); a.hidden = !a.hidden && !a.value.trim(); if (!a.hidden) a.focus(); }
     });
     box.addEventListener('keydown', function (e) {   // Enter: next small task. Backspace in an empty one: remove it.
       if (e.target.tagName !== 'INPUT' || e.isComposing) return;
       var el = e.target.closest('.cx-row');
       if (e.key === 'Enter') { e.preventDefault(); if (e.target.value.trim()) add(el); }
-      else if (e.key === 'Backspace' && !e.target.value && !el.querySelector('textarea').value) { var pv = el.previousElementSibling; if (!pv) return; e.preventDefault(); el.remove(); pv.querySelector('input').focus(); }
+      else if (e.key === 'Backspace' && !e.target.value) { var pv = el.previousElementSibling; if (!pv) return; e.preventDefault(); el.remove(); pv.querySelector('input').focus(); }
     });
     box.addEventListener('paste', function (e) {   // several lines pasted: one small task each
       if (e.target.tagName !== 'INPUT') return;
@@ -2455,7 +2453,7 @@
     var t = joinTask('habit', Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), task || {}));
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
     $modal.innerHTML = modalShell(isNew ? 'New task' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']].concat(focusTab()).concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit') +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']].concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit', t) +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descPart(t, 'Habit') + projField(t) + emojiField(t) + colorField(t), true) +
       cxPane(t) +
       epane('when',
@@ -2466,9 +2464,9 @@
         '<label class="field f-every">Every how many days<input type="number" name="every" min="2" max="365" value="' + esc(t.every || 2) + '"></label></div>' +
         '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dueOn"' + (dueOn ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
         '<div class="two f-dl"><label class="field f-dltime">Time <input type="time" name="due" value="' + esc(dueOn && t.due !== '23:59' ? t.due || '' : '') + '"> <small>(blank = end of the day)</small></label></div>' +
+        lockField(t) +
         '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active (turn off to pause this habit)</label>') +
       epane('remind', pushField(t, 'habit')) +
-      epane('focus', lockField(t)) +
       (isNew || o.was ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
     var drte = wireDesc(), cx = wireCx(document.getElementById('editor'), t, drte);
     wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); }, { next: true, start: o.start || 'basics' });
@@ -2567,7 +2565,7 @@
     var t = joinTask('todo', Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), task || {}));
     var apps = listApps(), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']].concat(focusTab())) + typePane('todo') +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']]) + typePane('todo', t) +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descPart(t, 'Task') +
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
         (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). To make it a habit, change its type.</p>' : '') +
@@ -2575,16 +2573,16 @@
         projField(t) +
         emojiField(t) + colorField(t), true) +
       cxPane(t) +
-      epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' :
+      epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' + lockField(t) :
         '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
         '<div class="two f-dl"><label class="field">Day <input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"></label>' +
         '<label class="field f-dltime">Time <input type="time" name="due" value="' + esc(t.due && t.due !== '23:59' ? t.due : '') + '"> <small>(blank = end of the day)</small></label></div>' +
+        lockField(t) +
         '<label class="check f-monthly"><input type="checkbox" name="monthly"' + (t.monthly ? ' checked' : '') + '> Show in monthly <small>(marks the deadline day in the month view)</small></label>' +
         (isNew ? '<div class="f-blk"><label class="check"><input type="checkbox" name="blk"> 📅 Set a designated time for it <small>(makes an event on that day)</small></label>' +
           '<div class="two f-blk-f"><label class="field">Starts<input type="time" name="bstart" value="' + hm(Math.ceil((now() + 1) / 3600000) * 3600000) + '"></label>' +
           '<label class="field">Length<select name="blen">' + [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours']].map(function (o) { return '<option value="' + o[0] + '"' + sel(o[0], 60) + '>' + o[1] + '</option>'; }).join('') + '</select></label></div></div>' : '')) +
-      epane('remind', pushField(t, 'todo')) +
-      epane('focus', lockField(t)), !isNew);
+      epane('remind', pushField(t, 'todo')), !isNew);
     var drte = wireDesc(), cx = wireCx(document.getElementById('editor'), t, drte);
     wireTabs(document.getElementById('editor'), null, { next: true, start: o.start || 'basics' });
     function read(fd) {

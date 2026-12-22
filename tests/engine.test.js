@@ -427,7 +427,7 @@ t('complex tasks: done once every small task is ticked, open again when one is u
   Object.assign(s.tasks, E.opTask({ id: 'r', title: 'Morning', steps: L }, 'A', at('07:00')).tasks);
   step('r', 'b', true, '08:00');
   assert.deepStrictEqual([on('r', at('08:01')), E.doneAt(s, 'r', at('08:01'))], [[false, true], false], 'any order');
-  assert.strictEqual(E.taskText(s, 'r', at('08:01')), '☐ Bed\n☑ Teeth');
+  assert.strictEqual(E.taskText(s, 'r', at('08:01')), '☐ Bed\n☑ Teeth: two minutes');
   step('r', 'a', true, '08:05');
   assert.strictEqual(E.doneAt(s, 'r', at('08:06')), true);
   assert.deepStrictEqual([on('r', at('08:06') + E.DAY), E.doneAt(s, 'r', at('08:06') + E.DAY)], [[false, false], false], 'the next day starts unticked');
@@ -512,6 +512,12 @@ t('a started complex task: reminds at the start and every X until done; its mode
   ({ s, put } = mk()); put('events', { id: 'e', title: 'e', start: at('10:00'), end: at('10:30'), mode: 'm2', link: { k: 'habit', id: 'h', o: 'e' } });
   assert.deepStrictEqual([act(s, at('10:10')), act(s, at('10:40'))], ['event m2', ''], 'an event’s mode ends with it');
   assert.deepStrictEqual(times(s, at('09:50'), at('10:55')), ['10:00', '10:20', '10:40']);
+});
+
+t('a small task is one line; an old description stays in it', () => {
+  const s = base(); addTodo(s, { id: 'x', title: 'X', steps: [{ i: 'a', t: 'Bag', d: 'big\n one' }, { i: 'b', t: 'Keys' }] });
+  assert.strictEqual(E.taskText(s, 'x', at('09:00')), '☐ Bag: big one\n☐ Keys');
+  assert.deepStrictEqual(E.stepList(s, 'x', at('09:00')).map((x) => Object.keys(x).join()), ['i,t,on', 'i,t,on']);
 });
 
 t('a note’s title: its own, or its first line', () => {
