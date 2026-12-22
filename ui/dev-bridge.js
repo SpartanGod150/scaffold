@@ -7,16 +7,10 @@
   function load(k, d) { try { return JSON.parse(localStorage.getItem(LS + k)) || d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); } catch (e) {} }
   var state = load('state', Engine.emptyState());
-  var local = load('local', { deviceId: 'web-' + Math.random().toString(36).slice(2, 7), deviceName: 'Browser', syncCode: '', timer: null, blocklist: ['steam', 'discord'], autostart: true });
+  var local = load('local', { deviceId: 'web-' + Math.random().toString(36).slice(2, 7), deviceName: 'Browser', syncCode: '', blocklist: ['steam', 'discord'], autostart: true });
   save('local', local);
   var rev = 0;
   function changed() { rev++; save('state', state); save('local', local); setTimeout(function () { window.onNative && window.onNative(); }, 0); }
-  setInterval(function () {
-    if (local.timer && Date.now() >= local.timer.endsAt) {
-      Engine.merge(state, Engine.opComplete(local.timer.taskId, 'full', local.deviceId, Date.now(), state));
-      local.timer = null; changed();
-    }
-  }, 1000);
   window.DevBridge = {
     platform: function () { return q.get('platform') || 'desktop'; },
     getState: function () { return JSON.stringify(state); },
@@ -28,8 +22,6 @@
       return JSON.stringify(l);
     },
     apply: function (p) { Engine.merge(state, JSON.parse(p)); changed(); },
-    startTimer: function (id, min) { local.timer = { taskId: id, endsAt: Date.now() + min * 60000, minutes: min }; changed(); },
-    stopTimer: function () { local.timer = null; changed(); },
     setLocal: function (k, v) { local[k] = JSON.parse(v); changed(); },
     openWhatsApp: function () { alert('Would open WhatsApp'); },
     openDialer: function () { alert('Would open the phone app'); },

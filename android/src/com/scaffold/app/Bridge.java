@@ -44,12 +44,6 @@ public class Bridge {
             o.put("syncCode", Store.get(a, "syncCode", ""));
             o.put("celebrate", !"off".equals(Store.get(a, "celebrate", "")));
             JSONObject sync = new JSONObject(); sync.put("status", Sync.status); o.put("sync", sync);
-            long ends = Store.getLong(a, "timerEnds", 0);
-            if (ends > System.currentTimeMillis()) {
-                JSONObject t = new JSONObject();
-                t.put("taskId", Store.get(a, "timerTask", "")); t.put("endsAt", ends); t.put("minutes", Store.getLong(a, "timerMinutes", 20));
-                o.put("timer", t);
-            } else o.put("timer", JSONObject.NULL);
             JSONObject p = new JSONObject();
             NotificationManager nm = a.getSystemService(NotificationManager.class);
             p.put("notifications", nm.areNotificationsEnabled());
@@ -101,16 +95,6 @@ public class Bridge {
     @JavascriptInterface public void apply(String patch) {
         try { Store.apply(a, new JSONObject(patch), true); } catch (Exception ignored) {}
     }
-
-    @JavascriptInterface public void startTimer(String id, int minutes) {
-        Store.put(a, "timerTask", id);
-        Store.putLong(a, "timerMinutes", minutes);
-        Store.putLong(a, "timerEnds", System.currentTimeMillis() + minutes * 60000L);
-        Notif.cancelTask(a, id);
-        Store.onChanged(a);
-    }
-
-    @JavascriptInterface public void stopTimer() { Store.putLong(a, "timerEnds", 0); Store.onChanged(a); }
 
     @JavascriptInterface public void setLocal(String k, String json) {
         try {

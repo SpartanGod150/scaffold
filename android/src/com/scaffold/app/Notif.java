@@ -96,9 +96,7 @@ public final class Notif {
                 .setContentIntent(open(c, "remind", it.id, id));
         String desc = Engine.plainNote(it.task.optString("desc", "")).trim();
         if (!desc.isEmpty()) b.setContentText(desc).setStyle(new Notification.BigTextStyle().bigText(desc + "\n" + when));
-        if ("timer".equals(it.task.optString("kind")))
-            b.addAction(new Notification.Action.Builder(null, "▶ Start timer", open(c, "remind", it.id, id + 1)).build());
-        else b.addAction(new Notification.Action.Builder(null, "✓ Done", action(c, AlarmReceiver.DONE, it.id, id + 2)).build());
+        b.addAction(new Notification.Action.Builder(null, "✓ Done", action(c, AlarmReceiver.DONE, it.id, id + 2)).build());
         if (it.snoozesLeft > 0) b.addAction(new Notification.Action.Builder(null, "⏸ " + Engine.SNOOZE_MIN + " min", action(c, AlarmReceiver.SNOOZE, it.id, id + 3)).build());
         if (popup) b.setFullScreenIntent(open(c, "remind", it.id, id + 4), true);
         c.getSystemService(NotificationManager.class).notify(id, b.build());

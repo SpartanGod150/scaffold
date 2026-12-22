@@ -29,12 +29,12 @@
   function pushIcons(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; var adv = E.hasDue(t, kind) && (t.rem || []).length; return (adv && p === PUSH.off ? '⏳' : p.icon + (adv ? '⏳' : '')) + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? '🔒' : ''); }
   function pushLabel(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; var adv = E.hasDue(t, kind) && (t.rem || []).length ? '⏳ In advance' : ''; return (adv && p === PUSH.off ? adv : p.icon + ' ' + p.name + (adv ? ' · ' + adv : '')) + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? ' · 🔒 lock at deadline' : ''); }
   var TEMPLATES = [
-    { emoji: '🪥', title: 'Brush teeth', dueOn: true, due: '08:00', rfrom: '07:00', rto: '08:00', push: 'nag', lock: true, kind: 'check', remind: 15, color: '#5cc8ff' },
-    { emoji: '🛏️', title: 'Make the bed', dueOn: true, due: '09:00', rfrom: '07:00', rto: '09:00', push: 'nag', lock: false, kind: 'check', remind: 30, color: '#c58cff' },
-    { emoji: '📖', title: 'Read', dueOn: true, due: '21:30', rfrom: '20:00', rto: '21:30', push: 'nag', lock: true, kind: 'timer', minutes: 20, remind: 30, color: '#ffb86b' },
-    { emoji: '📚', title: 'Study', dueOn: true, due: '18:00', rfrom: '14:00', rto: '18:00', push: 'nag', lock: true, kind: 'timer', minutes: 45, remind: 45, color: '#7c9cff' },
-    { emoji: '💻', title: 'Work on a project', dueOn: true, due: '20:00', rfrom: '15:00', rto: '20:00', push: 'nag', lock: false, kind: 'timer', minutes: 30, remind: 60, color: '#5ed3a8' },
-    { emoji: '🧹', title: 'Tidy up', dueOn: true, due: '21:00', rfrom: '18:00', rto: '21:00', push: 'nag', lock: false, kind: 'timer', minutes: 10, remind: 45, color: '#ffd75e' }
+    { emoji: '🪥', title: 'Brush teeth', dueOn: true, due: '08:00', rfrom: '07:00', rto: '08:00', push: 'nag', lock: true, remind: 15, color: '#5cc8ff' },
+    { emoji: '🛏️', title: 'Make the bed', dueOn: true, due: '09:00', rfrom: '07:00', rto: '09:00', push: 'nag', lock: false, remind: 30, color: '#c58cff' },
+    { emoji: '📖', title: 'Read', dueOn: true, due: '21:30', rfrom: '20:00', rto: '21:30', push: 'nag', lock: true, remind: 30, color: '#ffb86b' },
+    { emoji: '📚', title: 'Study', dueOn: true, due: '18:00', rfrom: '14:00', rto: '18:00', push: 'nag', lock: true, remind: 45, color: '#7c9cff' },
+    { emoji: '💻', title: 'Work on a project', dueOn: true, due: '20:00', rfrom: '15:00', rto: '20:00', push: 'nag', lock: false, remind: 60, color: '#5ed3a8' },
+    { emoji: '🧹', title: 'Tidy up', dueOn: true, due: '21:00', rfrom: '18:00', rto: '21:00', push: 'nag', lock: false, remind: 45, color: '#ffd75e' }
   ];
   var WORDS = ('amber anchor apple arrow aspen atlas badge bamboo basil beacon berry birch blaze bloom breeze brook cabin cactus candle canyon cedar cherry cliff clover cobalt comet coral cosmic cotton crane crystal dawn delta dune eagle echo ember fable falcon fern fjord flame forest fox frost galaxy garnet ginger glacier grove harbor hazel honey indigo iris island ivory jade jasmine jungle kayak kite lagoon lantern lemon lily lotus lunar maple marble meadow mint mist moss nebula nectar north oak ocean olive onyx orbit otter panda pearl pebble pepper pine planet plum polar prism quartz raven reef river robin ruby saffron sage salt sierra silver sky snow solar spruce star stone storm sunny thunder tiger topaz tulip tundra valley velvet violet willow winter wolf zephyr').split(' ');
 
@@ -185,7 +185,6 @@
     done: function (id, kind) {
       var r = rec(id);
       apply(E.opComplete(id, kind || 'full', by(), now(), S.state));
-      if (S.local.timer && S.local.timer.taskId === id) B.stopTimer();
       if (r && r.test) apply(E.opDelete(r, by(), now() + 1));
       toast(kind === 'tiny' ? '🌱 Tiny win counted' : '✅ Done!');
       if (S.mode === 'remind' || S.mode === 'evremind') B.closeWindow();
@@ -203,12 +202,6 @@
       apply(p); toast('⏸ Snoozed for ' + E.SNOOZE_MIN + ' min');
       if (S.mode === 'remind' || S.mode === 'evremind') B.closeWindow();
     },
-    timer: function (id) {
-      var r = rec(id); if (!r) return;
-      B.startTimer(id, r.minutes || 20);
-      if (S.mode === 'remind' || S.mode === 'evremind') S.mode = 'main';
-    },
-    stopTimer: function () { confirmBox('Stop the timer?', 'The task will not count as done.', 'Stop timer', function () { B.stopTimer(); }); },
     stopAll: function () {
       confirmBox('⛔ Stop Scaffold everywhere?', 'Every device goes back to normal: no locks, no pop-ups, no reminders, no notes. It stays off until you press Resume.', 'Stop everything', function () {
         apply(E.opPause(true, by(), now()));
@@ -384,7 +377,7 @@
     test: function (k) {
       if (k === 'lock') {
         var d = new Date(); d.setSeconds(0, 0);
-        apply(E.opTask({ title: 'Test lock: tap “I did it”', emoji: '🧪', dueOn: true, due: hm(d), rfrom: hm(d), rto: hm(d), days: [d.getDay()], push: 'nag', lock: true, kind: 'check', remind: 30, color: '#ff7a90', test: true }, by(), now()));
+        apply(E.opTask({ title: 'Test lock: tap “I did it”', emoji: '🧪', dueOn: true, due: hm(d), rfrom: hm(d), rto: hm(d), days: [d.getDay()], push: 'nag', lock: true, remind: 30, color: '#ff7a90', test: true }, by(), now()));
         toast('🧪 Test lock sent to all devices');
       } else if (k === 'remind') {
         var p = { log: {} }; p.log[E.uid()] = { type: 'test-remind', ts: now(), by: by() };
@@ -455,7 +448,7 @@
     var el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
     if (S.dragEnded && Date.now() - S.dragEnded < 400 && el.closest('.cal-grid')) { e.preventDefault(); return; }
     // A lock or reminder that just popped up ignores clicks for a moment: a click meant for something else must not dismiss it.
-    if (S.guardUntil > Date.now() && el.closest('.block, .remind') && /^(done|snooze|timer|evGot)$/.test(el.getAttribute('data-a'))) { e.preventDefault(); return; }
+    if (S.guardUntil > Date.now() && el.closest('.block, .remind') && /^(done|snooze|evGot)$/.test(el.getAttribute('data-a'))) { e.preventDefault(); return; }
     var fn = A[el.getAttribute('data-a')];
     if (fn) { e.preventDefault(); e.stopPropagation(); S.clickEv = e; fn(el.getAttribute('data-id'), el.getAttribute('data-k'), el); S.clickEv = null; }
   });
@@ -481,8 +474,6 @@
     popIdle(PLATFORM === 'android' && !!(notes.length || ((S.mode === 'remind' || S.mode === 'evremind') && !(S.r.lock && !S.r.paused))));
     if (notes.length && (S.mode === 'note' || PLATFORM === 'android' || PLATFORM === 'web')) return paint(noteView(notes[0], notes.length));
     if (S.mode === 'note') return B.closeWindow();
-    var timer = S.local.timer;
-    if (timer && timer.endsAt > now()) return paint(timerView(timer));
     var lockHere = S.r.lock && !S.r.paused && PLATFORM !== 'web';   // a browser can't lock anything
     if (lockHere) return paint(blockView(S.r.lock));
     if (S.mode === 'closeprog') return paint(closeProgView());
@@ -582,8 +573,7 @@
   function actions(it, compact) {
     if (it.done) return '<button class="btn ghost sm" data-a="undo" data-id="' + it.id + '">Undo</button>';
     var t = it.task, h = '';
-    if (t.kind === 'timer') h += '<button class="btn primary" data-a="timer" data-id="' + it.id + '">▶ Start ' + (t.minutes || 20) + ' min</button>';
-    else h += '<button class="btn primary" data-a="done" data-id="' + it.id + '">✓ I did it</button>';
+    h += '<button class="btn primary" data-a="done" data-id="' + it.id + '">✓ I did it</button>';
     if (!compact && it.status !== 'upcoming' && (it.push !== 'off' || it.locked) && it.snoozesLeft > 0 && !it.snoozedUntil) h += '<button class="btn ghost sm" data-a="snooze" data-id="' + it.id + '">⏸ ' + E.SNOOZE_MIN + ' min (' + it.snoozesLeft + ' left)</button>';
     return h;
   }
@@ -594,7 +584,7 @@
     var when = it.dueToday ? 'by ' + hm(it.due) + ' · ' : '';
     return '<article class="card s-' + it.status + (it.done ? ' is-done' : '') + '" style="--c:' + taskColor(t) + '">' +
       '<div class="card-top"><div class="emoji">' + esc(t.emoji || '•') + '</div>' +
-      '<div class="card-main"><div class="kind">' + (it.type === 'habit' ? '🔁 Habit' : '✅ Task') + (proj ? ' · ' + esc(proj.emoji || '') + ' ' + esc(proj.name) : '') + '</div><h3>' + esc(t.title) + '</h3><div class="meta">' + when + pushLabel(t, it.type) + (t.kind === 'timer' ? ' · ⏱ ' + (t.minutes || 20) + ' min' : '') + '</div>' +
+      '<div class="card-main"><div class="kind">' + (it.type === 'habit' ? '🔁 Habit' : '✅ Task') + (proj ? ' · ' + esc(proj.emoji || '') + ' ' + esc(proj.name) : '') + '</div><h3>' + esc(t.title) + '</h3><div class="meta">' + when + pushLabel(t, it.type) + '</div>' +
       statusChip(it) + '</div>' + (it.done ? '' : periodSquare(it.type, it.id, t)) + '</div>' +
       (!it.done && it.dueToday ? '<div class="time-bar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' : '') +
       '<div class="card-actions">' + actions(it) + '</div></article>';
@@ -820,15 +810,6 @@
   }
   function everyLabel(m) { m = +m || 60; return m % 1440 === 0 ? (m / 1440 === 1 ? 'day' : m / 1440 + ' days') : m % 60 === 0 ? (m / 60 === 1 ? 'hour' : m / 60 + ' hours') : m + ' min'; }
 
-  function timerView(timer) {
-    var t = rec(timer.taskId) || { title: 'Focus', emoji: '⏱' };
-    var total = (timer.minutes || t.minutes || 20) * 60000, left = timer.endsAt - now();
-    return '<section class="timer" style="--c:' + taskColor(t) + '">' +
-      '<div class="timer-kicker">' + esc(t.emoji) + ' ' + esc(t.title) + '</div>' +
-      ring(1 - left / total, 260, 16, taskColor(t), '<b data-clock="' + timer.endsAt + '">' + clock(left) + '</b><small>left</small>') +
-      '<p class="timer-hint">Keep going. It counts as done when the timer ends.</p>' +
-      '<div class="block-foot"><button class="btn wa" data-a="whatsapp">💬 WhatsApp</button><button class="link" data-a="stopTimer">Stop timer</button></div></section>';
-  }
 
   // ---------- Calendar ----------
   // ---------- Calendar: month / week / day ----------
@@ -1953,16 +1934,14 @@
     return '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
       '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>';
   }
+  // The Focus tab only holds the lock: no tab while Presence features are off (its fields stay in the form, so the setting is kept).
+  function focusTab() { return strict() ? [['focus', 'Focus']] : []; }
   // Number + minutes / hours / days (stored in minutes). Unnamed fields when nm is '' (read through the DOM).
   function unitSplit(m) { m = Math.max(1, +m || 1); return m % 1440 === 0 ? { n: m / 1440, u: 1440 } : m % 60 === 0 ? { n: m / 60, u: 60 } : { n: m, u: 1 }; }
   function unitPick(nm, um, m, cls) {
     var x = unitSplit(m), c = cls || '';
     return '<input type="number"' + (nm ? ' name="' + nm + '"' : '') + ' class="u-n' + c + '" min="1" max="999" value="' + x.n + '">' +
       '<select' + (um ? ' name="' + um + '"' : '') + ' class="u-u' + c + '">' + [[1, 'minutes'], [60, 'hours'], [1440, 'days']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === x.u ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>';
-  }
-  function doneFields(t) {
-    return '<div class="field timer-row"><label class="check"><input type="checkbox" name="timer"' + (t.kind === 'timer' ? ' checked' : '') + '> ⏱ Timer</label>' +
-      '<label class="f-minutes"><input type="number" name="minutes" min="1" max="240" value="' + esc(t.minutes || 20) + '"> minutes <small>(done when it finishes)</small></label></div>';
   }
   function listApps() { if (PLATFORM !== 'android') return []; try { return JSON.parse(B.listApps()); } catch (e) { return []; } }
   // Hold (0.5 s) a day / square of the habit tracking: A.histHold. The click that follows a hold is dropped.
@@ -2054,7 +2033,6 @@
       else if (b.hasAttribute('data-del') && onDelete) onDelete();
     });
     f.addEventListener('change', function (e) {
-      if (f.timer && f.querySelector('.f-minutes')) f.querySelector('.f-minutes').style.display = f.timer.checked ? '' : 'none';
       if (f.remind && f.querySelector('.f-remind')) f.querySelector('.f-remind').style.display = f.remind.value === 'custom' ? '' : 'none';
       if (e.target.name === 'push') f.querySelectorAll('.lvl').forEach(function (x) { x.classList.toggle('on', x.contains(e.target)); });
       pushVis(f);
@@ -2064,7 +2042,6 @@
     f.addEventListener('input', function (e) { if (e.target.name === 'due') pushVis(f); });
     f.addEventListener('submit', function (e) { e.preventDefault(); onSave(new FormData(f), f); });
     if (f.remind && f.querySelector('.f-remind')) f.querySelector('.f-remind').style.display = f.remind.value === 'custom' ? '' : 'none';
-    if (f.timer && f.querySelector('.f-minutes')) f.querySelector('.f-minutes').style.display = f.timer.checked ? '' : 'none';
     pushVis(f);
     if (onChange) onChange(f, {});
     return f;
@@ -2081,7 +2058,6 @@
   function readDone(t, fd, apps) {
     var rm = readRem(document.getElementById('editor')); if (rm.length) t.rem = rm; else delete t.rem;
     t.push = fd.get('push') || 'off'; t.lock = !!fd.get('lock'); t.rfrom = fd.get('rfrom') || '09:00'; t.rto = fd.get('rto') || '21:00';
-    t.kind = fd.get('timer') ? 'timer' : 'check'; t.minutes = Math.max(1, Math.min(240, Math.round(+fd.get('minutes') || 20)));
     delete t.tiny; delete t.level; delete t.start; delete t.dueEnd; delete t.desktop; delete t.allowApps; t.lockMode = fd.get('lockMode') || 'full';
     t.remind = fd.get('remind') === 'custom' ? Math.min(30 * 1440, Math.max(1, Math.round(+fd.get('remindN') || 30) * (+fd.get('remindU') || 1))) : +fd.get('remind');
   }
@@ -2152,10 +2128,10 @@
   function openHabitEditor(task, o) {
     o = o || {};
     var isNew = (!task || !task.id) && !o.was;
-    var t = Object.assign({ title: '', days: [], kind: 'check', minutes: 20, allowApps: [], active: true }, TYPE_DEF.habit(), task || {});
+    var t = Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), task || {});
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
     $modal.innerHTML = modalShell(isNew ? 'New task' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']].concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit') +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders']].concat(focusTab()).concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit') +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descField(t, 'Habit') + projField(t) + emojiField(t) + colorField(t), true) +
       epane('when',
         '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
@@ -2167,7 +2143,7 @@
         '<div class="two f-dl"><label class="field f-dltime">Time <input type="time" name="due" value="' + esc(dueOn && t.due !== '23:59' ? t.due || '' : '') + '"> <small>(blank = end of the day)</small></label></div>' +
         '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active (turn off to pause this habit)</label>') +
       epane('remind', pushField(t, 'habit')) +
-      epane('focus', lockField(t) + doneFields(t)) +
+      epane('focus', lockField(t)) +
       (isNew || o.was ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
     var drte = wireDesc();
     wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); }, { next: true, start: o.start || 'basics' });
@@ -2262,10 +2238,10 @@
   function openTodoEditor(task, o) {
     o = o || {};
     var isNew = (!task || !task.id) && !o.was;
-    var t = Object.assign({ title: '', date: '', due: '', kind: 'check', minutes: 20, allowApps: [] }, TYPE_DEF.todo(), task || {});
+    var t = Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), task || {});
     var apps = listApps(), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['focus', 'Focus']]) + typePane('todo') +
+      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders']].concat(focusTab())) + typePane('todo') +
       epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
         (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). To make it a habit, change its type.</p>' : '') +
@@ -2280,7 +2256,7 @@
           '<div class="two f-blk-f"><label class="field">Starts<input type="time" name="bstart" value="' + hm(Math.ceil((now() + 1) / 3600000) * 3600000) + '"></label>' +
           '<label class="field">Length<select name="blen">' + [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours']].map(function (o) { return '<option value="' + o[0] + '"' + sel(o[0], 60) + '>' + o[1] + '</option>'; }).join('') + '</select></label></div></div>' : '')) +
       epane('remind', pushField(t, 'todo')) +
-      epane('focus', lockField(t) + doneFields(t)), !isNew);
+      epane('focus', lockField(t)), !isNew);
     var drte = wireDesc();
     wireTabs(document.getElementById('editor'), null, { next: true, start: o.start || 'basics' });
     function read(fd) {
@@ -3987,17 +3963,12 @@
     document.querySelectorAll('[data-holdleft]').forEach(function (el) { el.textContent = Math.ceil((+el.getAttribute('data-holdleft') - n) / 1000) + ' s'; });
     document.querySelectorAll('[data-hold]').forEach(function (el) { if (el.disabled && +el.getAttribute('data-hold') <= n) { el.disabled = false; el.textContent = el.getAttribute('data-done') || 'Got it'; } });
   }
-  var lastMinute = -1, lastTimerFrac = -1, lastNotes = '';
+  var lastMinute = -1, lastNotes = '';
   setInterval(function () {
     tick();
     if (!S.local) return;
     var m = new Date().getMinutes();
-    var timer = S.local.timer;
     var busy = S.modalOpen || S.dragging || S.noteEdit || document.querySelector('.top-layer') || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
-    if (timer && timer.endsAt > now()) {
-      var total = (timer.minutes || 20) * 60000, frac = Math.round((1 - (timer.endsAt - now()) / total) * 400);
-      if (frac !== lastTimerFrac && !busy) { lastTimerFrac = frac; render(); }
-    } else if (timer && timer.endsAt <= now() && !busy) render();
     var notesNow = E.pendingNotes(S.state, now()).map(function (n) { return n.id + n.since; }).join();
     if (notesNow !== lastNotes) { lastNotes = notesNow; if (!busy) render(); }
     if (m !== lastMinute) { lastMinute = m; if (!busy) render(); }

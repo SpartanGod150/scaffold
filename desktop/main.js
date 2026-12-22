@@ -72,7 +72,7 @@ function loadAll() {
   local = Object.assign({
     deviceId: (process.platform === 'darwin' ? 'mac-' : 'pc-') + (hw ? hw.slice(0, 8) : crypto.randomBytes(4).toString('hex')),
     deviceName: process.platform === 'darwin' ? 'MacBook' : 'PC',
-    syncCode: '', since: '', timer: null, autostart: true, frozen: {},
+    syncCode: '', since: '', autostart: true, frozen: {},
     lastCheck: Date.now(), lastSnapSeen: 0, firstRun: true,
     vaultPath: '', vaultSig: '', ticked: {}, calUrl: '', calSecret: crypto.randomBytes(18).toString('hex'), calMap: {}
   }, readJSON(LOCAL_F, {}));
@@ -152,13 +152,6 @@ function evaluate() {
   // dev only: tests feed patches through this file
   const INJ = path.join(DATA, 'inject.json');
   if (process.env.SCAFFOLD_DEV && fs.existsSync(INJ)) { try { const p = JSON.parse(fs.readFileSync(INJ, 'utf8')); fs.unlinkSync(INJ); applyPatch(p, true); return; } catch (e) { console.error('inject', e); } }
-  // timer
-  if (local.timer && now >= local.timer.endsAt) {
-    const id = local.timer.taskId; local.timer = null; saveLocal();
-    applyPatch(Engine.opComplete(id, 'full', local.deviceId, now, state), true);
-    notify('✅ Timer done', (rec(id).title || 'Task') + ' counts as done.');
-    return;
-  }
   const full = Object.assign({}, state, { gev });   // with Google's events: a deadline "at the end of the event" follows them
   const r = Engine.compute(full, now);
   // reminders
@@ -544,8 +537,6 @@ ipcMain.on('get-launch', (e) => {
   const u = new URL(e.sender.getURL()); e.returnValue = JSON.stringify({ mode: u.searchParams.get('mode') || 'main', task: u.searchParams.get('task') || '' });
 });
 ipcMain.on('apply', (e, p) => { try { applyPatch(JSON.parse(p), true); } catch (err) { console.error(err); } });
-ipcMain.on('start-timer', (e, id, min) => { local.timer = { taskId: id, endsAt: Date.now() + min * 60000, minutes: min }; saveLocal(); notifyUI(); });
-ipcMain.on('stop-timer', () => { local.timer = null; saveLocal(); evaluate(); notifyUI(); });
 ipcMain.on('set-local', (e, k, v) => {
   if (!['syncCode', 'deviceName', 'blocklist', 'autostart', 'vaultPath', 'calUrl', 'deviceId'].includes(k)) return;
   local[k] = JSON.parse(v); saveLocal();
@@ -617,7 +608,7 @@ ipcMain.on('test', (e, k) => { if (k === 'remind') testRemind(); if (k === 'upda
 let pendingUpdate = null, updating = false;
 function updateSafe() {
   const r = Engine.compute(state, Date.now());
-  return !r.lock && !local.timer && !lockWin && !(closeWin && !closeWin.isDestroyed()) && !Object.keys(local.frozen || {}).length && !(noteWin && !noteWin.isDestroyed());
+  return !r.lock && !lockWin && !(closeWin && !closeWin.isDestroyed()) && !Object.keys(local.frozen || {}).length && !(noteWin && !noteWin.isDestroyed());
 }
 function applyPendingUpdate() {
   if (!pendingUpdate || !updateSafe()) return;

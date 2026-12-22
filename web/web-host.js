@@ -118,7 +118,7 @@
   }
   function nextPopup() {
     clearTimeout(popT);
-    if (cur && window.__webModeNow && window.__webModeNow() === 'main') cur = null;   // closed some other way (e.g. "Start timer")
+    if (cur && window.__webModeNow && window.__webModeNow() === 'main') cur = null;   // closed some other way
     if (cur || !pops.length) return;
     // not while the page is hidden, or while the user is in the middle of editing something: try again soon
     var p = pops[0], ok = !document.hidden && window.__webMode && window.__webMode(p.mode, p.task);
@@ -134,12 +134,6 @@
 
   function evaluate() {
     var now = Date.now();
-    if (local.timer && now >= local.timer.endsAt) {
-      var id = local.timer.taskId; local.timer = null; saveSoon('local');
-      applyPatch(E.opComplete(id, 'full', local.deviceId, now, state), true);
-      notify('✅ Timer done', (rec(id).title || 'Task') + ' counts as done.', 'timer');
-      return;
-    }
     var full = Object.assign({}, state, { gev: gev });   // with Google's events: a deadline "at the end of the event" follows them
     var r = E.compute(full, now);
     // a page that slept for hours must not replay every reminder it missed: only the last 10 minutes
@@ -292,8 +286,6 @@
     },
     getLaunch: function () { return JSON.stringify(launch); },
     apply: function (p) { try { applyPatch(JSON.parse(p), true); } catch (e) { console.error(e); } },
-    startTimer: function (id, min) { local.timer = { taskId: id, endsAt: Date.now() + min * 60000, minutes: min }; saveSoon('local'); notifyUI(); },
-    stopTimer: function () { local.timer = null; saveSoon('local'); evaluate(); notifyUI(); },
     setLocal: function (k, v) {
       if (['syncCode', 'deviceName', 'celebrate', 'deviceId'].indexOf(k) < 0) return;
       local[k] = JSON.parse(v); saveSoon('local');
@@ -338,7 +330,7 @@
     gev = parse(a[2], {});
     E.MAPS.forEach(function (m) { state[m] = state[m] || {}; });
     if (E.dropPulledCopies(state, Date.now())) saveSoon('state');
-    local = Object.assign({ deviceId: 'web-' + rid(4), deviceName: guessName(), syncCode: '', since: '', fbSince: 0, timer: null, lastCheck: Date.now(), lastCheckEv: Date.now(), lastSnapSeen: 0, celebrate: true }, parse(a[1], {}));
+    local = Object.assign({ deviceId: 'web-' + rid(4), deviceName: guessName(), syncCode: '', since: '', fbSince: 0, lastCheck: Date.now(), lastCheckEv: Date.now(), lastSnapSeen: 0, celebrate: true }, parse(a[1], {}));
     // opened from a join link (the QR code's page sends the phone here when it has no app): …/app/#join=K7MQ2P
     var m = /join=([0-9A-Za-z-]+)/.exec(location.hash || '');
     if (m) { launch = { mode: 'join', task: m[1] }; try { history.replaceState(null, '', location.pathname); } catch (e) {} }

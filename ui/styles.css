@@ -83,8 +83,8 @@ button { cursor: pointer; border: 0; background: none; }
 .link { color: var(--mute); text-decoration: underline; font-size: 14px; padding: 10px; }
 .row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* block / remind / timer screens */
-.block, .timer { position: fixed; inset: 0; z-index: 8; overflow-y: auto; background-color: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 8px; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 22%, transparent), transparent 60%); }
+/* block / remind screens */
+.block { position: fixed; inset: 0; z-index: 8; overflow-y: auto; background-color: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 8px; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 22%, transparent), transparent 60%); }
 .m-block #app, .m-main #app { }
 .block-emoji { font-size: 96px; line-height: 1; margin-bottom: 18px; animation: bob 3s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-8px); } }
@@ -95,10 +95,10 @@ button { cursor: pointer; border: 0; background: none; }
 .block-actions .btn { width: 100%; min-height: 54px; font-size: 17px; }
 .block-foot { margin-top: 30px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 /* These screens scroll when their content is taller than the window (the lock window is only 600 px): nothing inside may shrink to fit, and centring must never cut off the top. */
-.block > *, .timer > *, .remind > * { flex-shrink: 0; }
-.block > :first-child, .timer > :first-child, .remind > :first-child { margin-top: auto; }
-.block > :last-child, .timer > :last-child, .remind > :last-child { margin-bottom: auto; }
-.block, .timer, .remind { justify-content: flex-start; }
+.block > *, .remind > * { flex-shrink: 0; }
+.block > :first-child, .remind > :first-child { margin-top: auto; }
+.block > :last-child, .remind > :last-child { margin-bottom: auto; }
+.block, .remind { justify-content: flex-start; }
 @media (max-height: 700px) { .block { padding: 20px 8px; } .block-emoji { font-size: 64px; margin-bottom: 10px; animation: none; } .block h1 { font-size: 30px; } .block .task-desc { max-height: 26vh; margin-bottom: 8px; } .block-sub { margin-bottom: 14px; } .block-foot { margin-top: 18px; } .block-actions .btn { min-height: 46px; } }
 .remind { position: fixed; inset: 0; z-index: 8; overflow-y: auto; background-color: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; background: radial-gradient(circle at 50% 20%, color-mix(in srgb, var(--c) 25%, transparent), transparent 70%); }
 .remind-emoji { font-size: 64px; }
@@ -106,9 +106,6 @@ button { cursor: pointer; border: 0; background: none; }
 .remind-sub { color: var(--mute); }
 .remind-actions { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 340px; margin-top: 18px; }
 .warn { margin-top: 12px; background: #3a1f28; color: #ffb3c0; padding: 8px 12px; border-radius: 12px; font-size: 14px; font-weight: 600; }
-.timer-kicker { font-size: 22px; font-weight: 700; margin-bottom: 24px; }
-.timer .ring-in b { font-size: 56px; font-variant-numeric: tabular-nums; }
-.timer-hint { color: var(--mute); margin-top: 22px; }
 .m-remind #app, .m-block #app { padding-bottom: 0; }
 
 /* lists, sections */
@@ -503,10 +500,6 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .note-edit .md [data-t=cl]::before { border-color: rgba(0,0,0,.45); }
 
 /* v0.4.10 */
-.timer-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 46px; }
-.timer-row .check { margin: 0; }
-.timer-row .f-minutes { display: flex; align-items: center; gap: 8px; font-weight: 400; }
-.timer-row .f-minutes input { width: 80px; }
 .mm-g { touch-action: none; user-select: none; -webkit-user-select: none; }
 .mm-d.drag { background: #33407a; border-radius: 0; }
 .cal-grid.month .cal-day.out { opacity: .45; }

@@ -108,14 +108,14 @@ public final class Updater {
         installIfSafe(c);
     }
 
-    /** Hands the downloaded APK to Android, unless a lock or timer is running. */
+    /** Hands the downloaded APK to Android, unless a lock is running. */
     static synchronized void installIfSafe(Context c) {
         String path = Store.get(c, "updFile", "");
         if (path.isEmpty()) return;
         File f = new File(path);
         if (!f.exists()) { Store.put(c, "updFile", ""); return; }
         Engine.Result r = Store.now(c);
-        if (r.lock != null || Store.getLong(c, "timerEnds", 0) > System.currentTimeMillis()) return;
+        if (r.lock != null) return;
         // Android allows about 50 open install sessions per app. Each update used to leave one behind (waiting for "Install",
         // or failed), until no new one could start ("Too many active sessions"). Only one is ever needed: drop the others first.
         PackageInstaller pi = c.getPackageManager().getPackageInstaller();

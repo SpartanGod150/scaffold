@@ -11,7 +11,7 @@ import org.json.JSONObject;
 
 import java.util.List;
 
-/** Handles alarms (reminders, lock start, timer end), notification buttons and boot. */
+/** Handles alarms (reminders, lock start), notification buttons and boot. */
 public class AlarmReceiver extends BroadcastReceiver {
     static final String TICK = "com.scaffold.app.TICK", DONE = "com.scaffold.app.DONE", SNOOZE = "com.scaffold.app.SNOOZE",
             STOP = "com.scaffold.app.STOP", RESUME = "com.scaffold.app.RESUME", ACK = "com.scaffold.app.ACK";
@@ -54,19 +54,6 @@ public class AlarmReceiver extends BroadcastReceiver {
     }
 
     static void tick(Context c, long now) {
-        // timer finished?
-        long ends = Store.getLong(c, "timerEnds", 0);
-        if (ends > 0 && now >= ends) {
-            String id = Store.get(c, "timerTask", "");
-            Store.putLong(c, "timerEnds", 0);
-            JSONObject p;
-            synchronized (Store.class) { p = Engine.opComplete(Store.state(c), id, "full", Store.deviceId(c), now); }
-            Store.apply(c, p, true);
-            Notif.celebrate(c);
-            JSONObject t = Store.state(c).optJSONObject("tasks") != null ? Store.state(c).optJSONObject("tasks").optJSONObject(id) : null;
-            if (t == null && Store.state(c).optJSONObject("todos") != null) t = Store.state(c).optJSONObject("todos").optJSONObject(id);
-            Notif.simple(c, "✅ Timer done", (t != null ? t.optString("title") : "Task") + " counts as done.");
-        }
         long last = Store.getLong(c, "lastCheck", now - 60000), lastEv = Store.getLong(c, "lastCheckEv", now - 60000);
         List<Engine.Reminder> rem;
         List<Engine.EvRem> erem;
