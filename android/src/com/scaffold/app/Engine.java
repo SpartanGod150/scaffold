@@ -160,16 +160,57 @@ public final class Engine {
         for (int i = 0; i < days.length(); i++) if (days.optInt(i, -1) == wd) return true;
         return false;
     }
+    /** The box of a weekly / monthly habit ends on its deadline day; the next one starts at 00:00 the day after. No deadline: Sun → Sat, or the calendar month. Mirror of engine.js. */
+    static String[] habitBox(JSONObject task, String rep, long t) {
+        int dd = hasDue(task, "habit") && !task.isNull("dueDay") && !task.optString("dueDay", "").isEmpty() ? task.optInt("dueDay", -1) : -1;
+        if (rep.equals("week")) {
+            int wd = cal(t).get(Calendar.DAY_OF_WEEK) - 1;
+            long end = addDays(t, (((dd < 0 ? 5 : dd) + 1) % 7 - wd + 7) % 7); String first = dateKey(addDays(end, -6));
+            return new String[]{"W" + first, first, dateKey(end)};
+        }
+        Calendar c = cal(t); c.set(Calendar.DAY_OF_MONTH, 1); long m1 = c.getTimeInMillis();
+        if (dateKey(t).compareTo(monthEnd(m1, dd)) > 0) { c.add(Calendar.MONTH, 1); m1 = c.getTimeInMillis(); }
+        String end = monthEnd(m1, dd); c.setTimeInMillis(m1); c.add(Calendar.MONTH, -1);
+        return new String[]{"M" + end.substring(0, 7), dateKey(addDays(fromKey(monthEnd(c.getTimeInMillis(), dd)), 1)), end};
+    }
+    /** The deadline day (kept inside the month; none = its last day) of the month that starts at m1. */
+    private static String monthEnd(long m1, int dd) {
+        int last = cal(m1).getActualMaximum(Calendar.DAY_OF_MONTH);
+        return dateKey(m1).substring(0, 8) + String.format(Locale.US, "%02d", Math.min(dd > 0 ? dd : last, last));
+    }
+    private static JSONObject oldTickAt(JSONObject comps, String key, String a, String b, String[] p, JSONObject best) {
+        JSONObject c = comps.optJSONObject(key); if (c == null || c.optBoolean("undone", false)) return best;
+        String d = c.optString("on", ""); if (d.isEmpty()) d = dateKey(c.optLong("ts", 0));
+        if (d.compareTo(a) < 0) d = a; else if (d.compareTo(b) > 0) d = b;
+        if (d.compareTo(p[1]) < 0 || d.compareTo(p[2]) > 0) return best;
+        return best == null || c.optLong("ts", 0) > best.optLong("ts", 0) ? c : best;
+    }
+    /** The tick of the current box: its own record, or an older one (weeks Sun → Sat, calendar months, another deadline day) done inside it. Mirror of engine.js boxTick; its rule for past boxes isn't needed here. */
+    static JSONObject boxTick(JSONObject state, JSONObject task, String id, String[] p) {
+        JSONObject comps = map(state, "comps"), c = comps.optJSONObject(compKey(id, p[0])); String rep = task.optString("repeat", "");
+        if (c != null) return c;
+        if (rep.equals("week")) for (int k = -6; k <= 6; k++) { if (k == 0) continue; long x = addDays(fromKey(p[1]), k); String a = dateKey(x); c = oldTickAt(comps, compKey(id, "W" + a), a, dateKey(addDays(x, 6)), p, c); }
+        else if (rep.equals("month")) {
+            String m1 = p[1].substring(0, 7), m2 = p[2].substring(0, 7);
+            c = oldTickAt(comps, compKey(id, m1), m1 + "-01", m1 + "-31", p, c);
+            if (!m2.equals(m1)) c = oldTickAt(comps, compKey(id, m2), m2 + "-01", m2 + "-31", p, c);
+        }
+        return c;
+    }
+    private static JSONObject offOf(JSONObject state, JSONObject task, String id, String[] p, String day) {
+        JSONObject offs = map(state, "offs"), o = offs.optJSONObject(compKey(id, p != null ? p[0] : day));
+        if (o != null || p == null) return o;
+        String rep = task.optString("repeat", ""); long end = fromKey(p[2]);   // held before the boxes ended on their deadline
+        if (rep.equals("week")) return offs.optJSONObject(compKey(id, "W" + dateKey(addDays(end, 1 - cal(end).get(Calendar.DAY_OF_WEEK)))));
+        return rep.equals("month") ? offs.optJSONObject(compKey(id, p[2].substring(0, 7))) : null;
+    }
     /** {key, first, deadline} or null. */
     static String[] schedPeriod(JSONObject task, long t) {
         if (task == null || task.optBoolean("del", false) || !task.optBoolean("active", true)) return null;
         String today = dateKey(t), rep = task.optString("repeat", "weekdays");
         if (today.compareTo(task.optString("from", "0000-00-00")) < 0) return null;
+        if (rep.equals("week") || rep.equals("month")) return habitBox(task, rep, t);
         try {
-            if (rep.equals("week") || rep.equals("month")) {
-                JSONObject p = new JSONObject(); p.put("repeat", rep); if (task.has("dueDay") && !task.isNull("dueDay")) p.put("dueDay", task.opt("dueDay"));
-                return periodOf(p, t);
-            }
             if (rep.equals("every")) {
                 JSONObject p = new JSONObject(); p.put("repeat", "days"); p.put("every", task.optInt("every", 2));
                 String d = task.optString("date", ""); p.put("date", d.isEmpty() ? task.optString("from", "") : d);
@@ -190,7 +231,7 @@ public final class Engine {
         d.def = p != null;
         if (p != null && state != null && !id.isEmpty() && "event".equals(task.optString("dueMode", "")) && rep.equals("weekdays") && task.optBoolean("dueOn", true) && eventEnd(state, gevHint, "habit", id, day) == 0) d.def = false;
         boolean live = !task.optBoolean("del", false) && task.optBoolean("active", true);
-        JSONObject o = state != null && !id.isEmpty() && live ? map(state, "offs").optJSONObject(compKey(id, p != null ? p[0] : day)) : null;
+        JSONObject o = state != null && !id.isEmpty() && live ? offOf(state, task, id, p, day) : null;
         d.v = o == null ? "" : o.optString("v", "");
         if (p == null && d.v.equals("on") && rep.equals("weekdays") && live && day.compareTo(task.optString("from", "0000-00-00")) >= 0) p = new String[]{day, day, day};
         d.p = p; d.on = p == null ? false : d.v.equals("on") ? true : d.v.equals("off") ? false : d.def;
@@ -363,7 +404,7 @@ public final class Engine {
             String id = keys.next();
             JSONObject task = tasks.optJSONObject(id);
             String[] p = habitPeriod(state, task, now);
-            if (p != null) push(r, state, now, id, task, "habit", compKey(id, p[0]), p[2]);
+            if (p != null) push(r, state, now, id, task, "habit", compKey(id, p[0]), p[2], boxTick(state, task, id, p));
         }
         keys = todos.keys();
         while (keys.hasNext()) {
@@ -373,19 +414,19 @@ public final class Engine {
             if (!isNone(todo.optString("repeat", "none"))) {   // old repeating task
                 if (r.day.compareTo(todo.optString("from", "0000-00-00")) < 0) continue;
                 String[] p = periodOf(todo, now);
-                if (p != null) push(r, state, now, id, todo, "todo", compKey(id, p[0]), p[2]);
+                if (p != null) push(r, state, now, id, todo, "todo", compKey(id, p[0]), p[2], comps.optJSONObject(compKey(id, p[0])));
                 continue;
             }
             String key = compKey(id, "once"), date = todo.optString("date", "");
             String deadline = date.isEmpty() ? null : date;
             JSONObject c = comps.optJSONObject(key);
             if (c != null && !c.optBoolean("undone", false)) {
-                if (dateKey(c.optLong("ts", 0)).equals(r.day)) push(r, state, now, id, todo, "todo", key, deadline);
+                if (dateKey(c.optLong("ts", 0)).equals(r.day)) push(r, state, now, id, todo, "todo", key, deadline, c);
                 continue;
             }
             boolean off = "off".equals(pushOf(todo, "todo"));
             if (deadline == null ? off : (deadline.compareTo(r.day) > 0 && off)) continue;
-            push(r, state, now, id, todo, "todo", key, deadline);
+            push(r, state, now, id, todo, "todo", key, deadline, c);
         }
         Collections.sort(r.items, (a, b) -> {
             if (a.due != b.due) return a.due < b.due ? -1 : 1;
@@ -400,14 +441,13 @@ public final class Engine {
         return r;
     }
 
-    private static void push(Result r, JSONObject state, long now, String id, JSONObject task, String type, String key, String deadline) {
-        JSONObject comps = map(state, "comps"), snoozes = map(state, "snoozes");
+    private static void push(Result r, JSONObject state, long now, String id, JSONObject task, String type, String key, String deadline, JSONObject c) {
+        JSONObject snoozes = map(state, "snoozes");
         Timing w = timing(state, task, type, deadline, now);
         Item it = new Item();
         it.id = id; it.type = type; it.task = task; it.key = key; it.sKey = compKey(id, r.day);
         it.start = w.start; it.due = w.due; it.stop = w.stop; it.rEnd = w.rEnd; it.hasDue = w.hasDue; it.dueToday = w.dueToday; it.future = w.future; it.push = w.push;
         it.deadlineDay = w.hasDue ? deadline : null;
-        JSONObject c = comps.optJSONObject(key);
         it.done = c != null && !c.optBoolean("undone", false);
         it.doneKind = it.done ? c.optString("kind", "full") : null;
         JSONObject s = snoozes.optJSONObject(it.sKey);
@@ -810,7 +850,7 @@ public final class Engine {
                     else if (todoActive(t) && (once ? D.equals(t.optString("date", "")) : D.compareTo(t.optString("from", "0000-00-00")) >= 0)) p = periodOf(t, d);
                     if (p == null || !D.equals(p[2])) continue;
                     long due = timing(state, t, kind, p[2], d).due, at0 = due - m * MIN;
-                    JSONObject c = comps.optJSONObject(compKey(id, p[0]));
+                    JSONObject c = "habit".equals(kind) ? boxTick(state, t, id, p) : comps.optJSONObject(compKey(id, p[0]));
                     if (at0 <= lo || at0 > hi || (c != null && !c.optBoolean("undone", false))) continue;
                     EvRem h = new EvRem(); h.id = kind + ":" + id; h.kind = kind; h.ref = id; h.start = due; h.end = due; h.at = at0; h.m = m;
                     h.icon = t.optString("emoji", "").isEmpty() ? "⏰" : t.optString("emoji"); h.popup = "nag".equals(r.optString("push")); h.title = t.optString("title"); out.add(h);

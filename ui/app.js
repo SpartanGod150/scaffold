@@ -188,7 +188,7 @@
     undo: function (id) { apply(E.opUndo(id, by(), now(), S.state)); },
     // The "Task Completed" box next to the time square (Tasks and Habits lists): done for now / this period, with Undo.
     tickDone: function (id) {
-      var c = (S.state.comps || {})[E.itemKey(S.state, id, now())], was = !!(c && !c.undone);
+      var was = E.doneAt(S.state, id, now());
       if (was) { A.undo(id); toastUndo('Marked as not done', function () { A.done(id); }); }
       else { A.done(id); toastUndo('✅ Marked as done', function () { A.undo(id); }); }
     },
@@ -597,7 +597,7 @@
     var L = b.link, r = linkRec(L), key = esc(b.key); if (!r) return '';
     // A session is one day (key = first block id @ day): "Done for the Day" counts for that day, also when marked later.
     var dayT = sessDayT(b.key);
-    var done = function (id) { var c = (S.state.comps || {})[E.itemKey(S.state, id, dayT)]; return !!(c && !c.undone); };
+    var done = function (id) { return E.doneAt(S.state, id, dayT); };
     var end = b.done ? '<button type="button" class="chip done undoable" data-a="sessReopen" data-id="' + key + '" title="Tap to undo">✓ Session ended</button>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
     if (L.k === 'todo') return '<div class="sess-acts">' + end + (done(L.id) ? '<span class="chip done">✓ Task concluded</span>' : '<button type="button" class="btn primary sm" data-a="sessConclude" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Task Concluded</button>') + '</div>';
     if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<button type="button" class="chip done undoable" data-a="sessHabitUndo" data-id="' + key + '" data-k="' + esc(L.id) + '" title="Tap to undo">✓ Done for the Day</button>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for the Day</button>') + '</div>';
@@ -755,7 +755,7 @@
     var it = item(id), cur = null, day = E.dateKey(due);
     [day, E.dateKey(E.addDays(due, -1))].forEach(function (d) { var x = E.dueOnDay(S.state, kind, id, d); if (!cur && x && x.due === due) cur = x; });
     if (!cur) return '';   // the deadline was moved or removed
-    var c = (S.state.comps || {})[cur.key]; if (c && !c.undone) return '';   // done meanwhile
+    if (cur.done) return '';   // done meanwhile
     var act = it && it.key === cur.key ? actions(it, true) : E.itemKey(S.state, id, now()) === cur.key ? actions({ id: id, task: t }, true) : '';
     var when = (due > now() ? 'Due in <span data-left="' + due + '"></span> · ' : 'Late · deadline was ') + (day === E.dateKey(now()) ? '' : cap(niceDay(day)) + ' ') + hm(due);
     var lockWarn = strict() && E.lockOf(t) && due > now() ? '<div class="warn">🔒 Devices lock at ' + hm(due) + (day === E.dateKey(now()) ? '' : ' on ' + niceDay(day)) + ' if this is not done.</div>' : '';
@@ -1456,7 +1456,7 @@
   function tickBox(id, done) {
     var hb = (S.state.tasks || {})[id];
     if (hb && !E.habitPeriod(hb, now(), S.state)) return '<span class="tickbox off" title="Nothing due today"></span>';   // a habit's off day (or paused): nothing to tick
-    if (done == null) { var c = (S.state.comps || {})[E.itemKey(S.state, id, now())]; done = !!(c && !c.undone); }
+    if (done == null) done = E.doneAt(S.state, id, now());
     return '<button class="tickbox' + (done ? ' on' : '') + '" data-a="tickDone" data-id="' + esc(id) + '" title="' + (done ? 'Completed: tap to undo' : 'Task Completed') + '" aria-label="Task Completed">' + (done ? '✓' : '') + '</button>';
   }
   function todoRow(t) {
@@ -2119,17 +2119,17 @@
     var monthly = t.repeat === 'month', groups = [], byG = {};
     var short = function (k) { var d = new Date(E.fromKey(k)); return MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(); };
     h.forEach(function (x) {
-      var g = monthly ? x.first.slice(0, 4) : x.first.slice(0, 7);
+      var g = monthly ? x.deadline.slice(0, 4) : x.first.slice(0, 7);
       if (!byG[g]) { byG[g] = []; groups.push(g); }
       byG[g].unshift(x);
     });
     var out = groups.map(function (g) {
       var d = new Date(E.fromKey(g.length === 4 ? g + '-01-01' : g + '-01'));
       var cells = byG[g].map(function (x) {
-        var a = new Date(E.fromKey(x.first)), end = t.repeat === 'week' ? E.dateKey(E.addDays(E.fromKey(x.first), 6)) : x.deadline, b = new Date(E.fromKey(end));
-        var label = monthly ? MONTHS[a.getMonth()].slice(0, 3) : a.getDate() + '–' + b.getDate();
+        var a = new Date(E.fromKey(x.first)), end = x.deadline, b = new Date(E.fromKey(end));
+        var label = monthly ? MONTHS[b.getMonth()].slice(0, 3) : a.getDate() + '–' + b.getDate();
         var td = x.first <= today && today <= end ? ' today' : '';
-        return '<button type="button" class="hx hx-r hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" title="' + esc(short(x.first) + ' → ' + short(end) + (end !== x.deadline ? ' (deadline ' + short(x.deadline) + ')' : '') + ': ' + names[x.s] + ' (tap to change)') + '">' + label + '</button>';
+        return '<button type="button" class="hx hx-r hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" title="' + esc(short(x.first) + ' → ' + short(end) + ': ' + names[x.s] + ' (tap to change)') + '">' + label + '</button>';
       }).join('');
       return '<div class="hx-month"><b>' + (g.length === 4 ? g : MONTHS[d.getMonth()] + ' ' + d.getFullYear()) + '</b><div class="hx-grid">' + cells + '</div></div>';
     }).join('');

@@ -496,6 +496,41 @@ t('In Advance reminders: counted back from the deadline of habits and tasks', ()
   assert.deepStrictEqual(hits(N('30', '09:00')), [], 'nothing while stopped');
 });
 
+t('weekly and monthly boxes end on their deadline day; ticking marks the latest box; old ticks move in', () => {
+  const s = E.emptyState(), D = (k, h) => E.at(E.fromKey(k), h);
+  const add = (h) => Object.assign(s.tasks, E.opTask(Object.assign({ dueOn: true, due: '21:00', push: 'nudge' }, h), 'A', D(h.from, '06:00')).tasks);
+  const boxes = (id, k, h) => E.habitHistory(s, id, D(k, h)).map(x => x.first.slice(5) + '>' + x.deadline.slice(5) + ':' + x.s);
+  // the user's example: deadline Sunday the 27th = box 21-27
+  add({ id: 'w', title: 'Prepare', repeat: 'week', dueDay: 6, from: '2026-12-14' });
+  assert.deepStrictEqual(boxes('w', '2026-12-22', '12:00'), ['12-21>12-27:pending', '12-14>12-20:miss']);
+  assert.strictEqual(boxes('w', '2026-12-27', '20:59')[0], '12-21>12-27:pending');
+  assert.strictEqual(boxes('w', '2026-12-27', '21:00')[0], '12-21>12-27:miss', 'red as soon as the deadline is up');
+  E.merge(s, E.opComplete('w', 'full', 'A', D('2026-12-27', '23:30'), s));
+  assert.strictEqual(boxes('w', '2026-12-27', '23:31')[0], '12-21>12-27:full', 'late, but before the next box: this one');
+  E.merge(s, E.opComplete('w', 'full', 'A', D('2026-12-28', '00:01'), s));
+  assert.deepStrictEqual(boxes('w', '2026-12-28', '00:02').slice(0, 2), ['12-28>01-03:full', '12-21>12-27:full']);
+  // monthly, deadline the 15th; the 31st in short months; no deadline = calendar
+  add({ id: 'm', title: 'Bills', repeat: 'month', dueDay: 15, from: '2026-11-20' });
+  assert.deepStrictEqual(boxes('m', '2026-12-16', '09:00'), ['12-16>01-15:pending', '11-16>12-15:miss']);
+  add({ id: 'e', title: 'End', repeat: 'month', dueDay: 31, from: '2027-01-10' });
+  assert.deepStrictEqual(boxes('e', '2027-03-01', '09:00'), ['03-01>03-31:pending', '02-01>02-28:miss', '01-01>01-31:miss']);
+  add({ id: 'n', title: 'Any', repeat: 'week', dueDay: 1, dueOn: false, due: '', from: '2026-12-20' });
+  assert.deepStrictEqual(boxes('n', '2026-12-25', '09:00'), ['12-20>12-26:pending'], 'no deadline: the whole Sun-Sat week');
+  // old ticks: week keys on Sundays, month keys YYYY-MM
+  add({ id: 'o', title: 'Old', repeat: 'week', dueDay: 4, from: '2026-11-28' });   // Friday: Sat > Fri
+  const old = (id, key, day) => { s.comps[id + '@' + key] = { kind: 'full', ts: D(day, '12:00'), by: 'A' }; };
+  old('o', 'W2026-11-29', '2026-12-03'); old('o', 'W2026-12-06', '2026-12-12'); old('o', 'W2026-12-13', '2026-12-14');   // the 12th (Sat) and 14th are now in one box
+  assert.deepStrictEqual(boxes('o', '2026-12-20', '09:00'), ['12-19>12-25:pending', '12-12>12-18:full', '12-05>12-11:full', '11-28>12-04:full'], 'no old tick is lost');
+  old('o', 'W2026-12-20', '2026-12-21');
+  assert.ok(E.compute(s, D('2026-12-22', '09:00')).items.find(i => i.id === 'o').done);
+  E.merge(s, E.opUndo('o', 'A', D('2026-12-22', '09:01'), s));
+  assert.ok(!E.doneAt(s, 'o', D('2026-12-22', '09:02')), 'undoing an old tick works');
+  old('m', '2026-12', '2026-12-10');
+  assert.deepStrictEqual(boxes('m', '2026-12-16', '09:00'), ['12-16>01-15:pending', '11-16>12-15:full']);
+  s.offs['w@W2026-12-20'] = { v: 'off', ts: 1, by: 'A' };
+  assert.strictEqual(boxes('w', '2026-12-22', '12:00')[1], '12-14>12-20:off', 'a week held before stays held');
+});
+
 // Fixture for the Java mirror: same state, a list of instants, expected lock / next / reminders.
 const fx = base();
 E.merge(fx, E.opSnooze(fx, 'teeth', 'A', at('07:00')));
@@ -526,6 +561,13 @@ Object.assign(fx.events, E.opPut('events', { id: 'eve', title: 'Late', start: at
 addTodo(fx, { id: 'advt', title: 'AdvT', date: '2026-11-13', due: '14:00', push: 'off', rem: [{ m: 4 * 1440, push: 'nag' }, { m: 4 * 1440 + 60, push: 'nudge' }] });
 fx.tasks.gym.active = false;
 E.merge(fx, E.opAck('n1', 'B', at('13:00')));
+// weekly / monthly boxes: old ticks and old holds, on a Monday (Nov 9)
+[['b1', { repeat: 'week', dueDay: 6 }], ['b2', { repeat: 'week', dueDay: 3 }], ['b3', { repeat: 'month', dueDay: 5 }], ['b4', { repeat: 'month', dueDay: 20 }], ['b5', { repeat: 'week', dueDay: 0 }], ['b6', { repeat: 'week', dueDay: 2, dueOn: false }], ['b7', { repeat: 'month', dueDay: 31 }]].forEach(([id, h]) => Object.assign(fx.tasks, E.opTask(Object.assign({ id, title: id, dueOn: true, due: '18:30', push: 'nudge', rfrom: '18:00', rto: '19:00', remind: 30, from: '2026-10-01' }, h), 'A', at('06:00')).tasks));
+fx.comps['b2@W2026-11-01'] = { kind: 'full', ts: at('12:00') - 3 * E.DAY, by: 'A' };   // Fri 6th: inside Fri 6 > Thu 12
+fx.comps['b3@2026-11'] = { kind: 'full', ts: at('12:00') - 2 * E.DAY, by: 'A' };       // the 7th: inside Nov 6 > Dec 5
+fx.comps['b4@2026-10'] = { kind: 'full', ts: at('12:00') - 15 * E.DAY, by: 'A' };      // Oct 25th: inside Oct 21 > Nov 20
+fx.comps['b1@W2026-11-08'] = { kind: 'full', ts: at('12:00') - E.DAY, by: 'A' };       // Sun 8th: the box before
+fx.offs['b5@W2026-11-08'] = { v: 'off', ts: at('06:00'), by: 'A' };                    // held: Mon 9 is its deadline
 const instants = ['06:59', '07:00', '07:05', '07:10', '08:00', '09:00', '09:30', '09:45', '10:00', '10:30', '10:50', '12:00', '13:00', '13:10', '13:40', '13:59', '14:00', '15:00', '16:00', '17:00', '17:05', '17:30', '20:59', '21:00', '21:10', '23:00', '23:31', '23:59'];
 // Modes without the habit lock in the way: same events, no tasks.
 const fxm = JSON.parse(JSON.stringify(fx)); fxm.tasks = {}; fxm.todos = {};
