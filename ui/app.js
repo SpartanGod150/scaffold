@@ -780,7 +780,7 @@
       '<div class="card-top"><div class="emoji">' + esc(t.emoji || '•') + '</div>' +
       '<div class="card-main"><div class="kind">' + (it.type === 'habit' ? '🔁 Habit' : '✅ Task') + (proj ? ' · ' + esc(proj.emoji || '') + ' ' + esc(proj.name) : '') + '</div><h3>' + esc(t.title) + '</h3><div class="meta">' + when + pushLabel(t, it.type) + '</div>' +
       statusChip(it) + '</div>' + (it.done ? '' : periodSquare(it.type, it.id, t)) + '</div>' +
-      (!it.done && it.dueToday ? '<div class="time-bar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' : '') +
+      (!it.done && it.dueToday && Math.round(frac * 100) > 0 ? '<div class="time-bar"><i style="width:' + Math.round(frac * 100) + '%"></i></div>' : '') +
       '<div class="card-actions">' + actions(it) + '</div></article>';
   }
 
