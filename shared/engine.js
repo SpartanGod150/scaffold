@@ -629,7 +629,8 @@
         var c = {}; for (var f in g) c[f] = g[f];
         if (has('title')) c.title = e.title;
         if (has('desc')) c.desc = e.desc;
-        if (has('color')) c.color = e.color;
+        // cwas = { to, from: [colors] }: a color changed everywhere it is used, so occurrences with another color keep theirs
+        if (has('color') && !(e.cwas && e.cwas.to === e.color && e.cwas.from.indexOf(String(g.color || '').toLowerCase()) < 0)) c.color = e.color;
         if (has('cal')) c.cal = e.cal;
         if (has('time') && !e.allDay && !g.allDay) { c.start = os + (e.start - e.ostart); c.end = c.start + (e.end - e.start); }
         out[k] = c;

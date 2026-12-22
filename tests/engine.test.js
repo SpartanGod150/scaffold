@@ -637,4 +637,18 @@ t('off days by hand: a normal habit, a day not scheduled can be switched on; off
   assert.strictEqual(E.compute(st, D(4, '12:00')).items.some((x) => x.id === 'g'), true, 'a day switched on shows in Today');
 });
 
+t('a color changed everywhere: a series changes, its occurrences with another color keep theirs', () => {
+  const T = 1797900000000, g = (id, n, color) => ({ id, gid: 'S_' + n, series: 'S', title: 'Gym', start: T + n * E.DAY, end: T + n * E.DAY + 3600000, ostart: T + n * E.DAY, color, gupd: 5 });
+  const st = E.emptyState();
+  st.gev = { a: g('a', 1, '#d50000'), b: g('b', 2, '11'), c: g('c', 3, '#039be5'), d: g('d', 4, '#D50000'), _meta: { at: T } };
+  const e = Object.assign({}, st.gev.a, { color: '#123456', scope: 'all', chg: ['color'], cwas: { to: '#123456', from: ['#d50000', '11'] } }); delete e.gupd;
+  E.merge(st, E.opPut('events', e, 'T', T));
+  let ev = E.eventsFor(st);
+  assert.deepStrictEqual(['a', 'b', 'c', 'd'].map((k) => ev[k].color), ['#123456', '#123456', '#039be5', '#123456']);
+  // the same record edited later to another color for all events: the old filter no longer counts
+  E.merge(st, E.opPut('events', Object.assign({}, st.events.a, { color: '#ffffff' }), 'T', T + 1));
+  ev = E.eventsFor(st);
+  assert.deepStrictEqual(['a', 'b', 'c', 'd'].map((k) => ev[k].color), ['#ffffff', '#ffffff', '#ffffff', '#ffffff']);
+});
+
 console.log(pass + ' tests passed' + (process.exitCode ? ', some FAILED' : ''));

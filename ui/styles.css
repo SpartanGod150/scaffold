@@ -785,13 +785,7 @@ select[data-dd] { display: none !important; }
 .cp-more { display: grid; place-items: center; font-size: 20px; }
 .cp-edit { width: auto; padding: 0 12px; border-radius: 17px; font-size: 13px; font-weight: 700; color: var(--mute); background: var(--card); }
 .ecp.cp-edit { height: 28px; border-radius: 14px; }
-.cm-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow-y: auto; margin-top: 8px; }
-.cm-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 10px; background: var(--card); }
-.cm-sw { width: 26px; height: 26px; border-radius: 50%; flex: none; }
-.cm-n { flex: 1; font-size: 14px; font-family: ui-monospace, Menlo, Consolas, monospace; }
-.cm-b { width: 34px; height: 34px; border-radius: 8px; font-size: 13px; color: var(--txt); background: transparent; }
-.cm-b:disabled { opacity: .25; }
-.cm-x { color: var(--bad); }
+.cm-list { max-height: 56vh; overflow-y: auto; margin-top: 10px; }
 .pop-colors .pop-act { flex-wrap: wrap; }
 .ck-sv { position: relative; height: 170px; border-radius: 12px; touch-action: none; cursor: crosshair; }
 .ck-th { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5); pointer-events: none; }
@@ -820,3 +814,59 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .f-blk { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 .cl-group > p.muted { font-size: 13px; font-weight: 400; margin: 4px 0 0; }
+
+/* New event: the calendar preview (0.8) */
+.modal.evp { max-width: 860px; height: min(780px, 94vh); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+.evp > .sec-head, .evp-bar, .evp-foot { flex: none; }
+.evp-corner { display: flex; align-items: center; gap: 2px; }
+.evp-pen { display: grid; place-items: center; border-radius: 10px; }
+.evp-pen:hover { color: var(--pri); background: var(--card); }
+.evp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 10px; }
+.evp-bar > b { font-size: 16px; }
+.evp-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.evp-body .cv { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; background: var(--bg); }
+.evp-body .cv-row { flex: none; }
+.evp-body .cv-scroll { flex: 1; min-height: 0; max-height: none; height: auto; }
+.evp-body .cv-col { cursor: cell; }
+.evp-body .cv-ev, .evp-body .chip { opacity: .35; pointer-events: none; }
+.evp-body .cv-dh:hover b { background: var(--pri); color: #0f1117; }
+.evp-body .cal-grid.month { flex: 1; min-height: 0; }
+.evp-body .cal-week { flex: 1 0 70px; }
+.evp-body .cal-grid.month .cal-day { min-height: 0; }
+.evp-body .cal-day:hover { outline: 1px solid var(--pri); outline-offset: -1px; }
+.evp-new { position: absolute; left: 1px; right: 2px; z-index: 20; display: flex; flex-direction: column; padding: 3px 5px; overflow: hidden; border-radius: 7px; background: var(--pri); color: #0f1117; font-size: 12px; line-height: 1.2; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; box-shadow: 0 0 0 2px var(--bg2), 0 6px 18px rgba(0,0,0,.45); }
+.evp-new:active { cursor: grabbing; }
+.evp-new b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.evp-new small { font-size: 11px; }
+.evp-h { position: absolute; left: 0; right: 0; height: 9px; cursor: ns-resize; touch-action: none; }
+.evp-h.t { top: 0; } .evp-h.b { bottom: 0; }
+.evp-h.b::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 18px; height: 3px; margin-left: -9px; border-radius: 3px; background: rgba(15,17,23,.5); }
+.evp-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding-top: 10px; }
+@media (max-width: 520px) { .evp-new { padding: 2px 3px; font-size: 10.5px; } .evp-new b { display: none; } .evp-new small { font-size: 10.5px; } .evp-h { height: 14px; } .evp-bar .seg { margin-left: auto; } }
+/* A month day's number opens its week; the rest of the box makes an all-day event (Calendar page and preview). */
+.cal-grid.month .cal-day b { position: relative; align-self: center; min-width: 28px; border-radius: 99px; cursor: pointer; }
+.cal-grid.month .cal-day b::before { content: ''; position: absolute; inset: -5px -8px -2px; }   /* easier to hit than the number alone */
+.cal-grid.month .cal-day b:hover { background: var(--pri); color: #0f1117; }
+
+/* Color grid (event editor and "Edit colors"): one box per color */
+.cg-g { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; margin-top: 6px; padding: 5px 6px 0 0; }
+.pop-colors .cg-g { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 6px 6px 2px 2px; margin-top: 0; }
+.cg-b { position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; background: var(--card); border: 2px solid transparent; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cg-b[hidden] { display: none; }
+.cg-b i { width: 62%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); pointer-events: none; }
+.cg-b:hover, .cg-b:focus-visible { border-color: var(--line); background: #262b40; }
+.cg-b.on { border-color: #fff; }
+.cg-x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border-radius: 50%; background: var(--bad); color: #0f1117; font-size: 10px; font-weight: 800; line-height: 1; opacity: 0; pointer-events: none; }
+.cg-b:hover .cg-x { opacity: 1; pointer-events: auto; }
+.cg-src { opacity: .3; }
+.cg-src .cg-x, .cg-ghost .cg-x { display: none; }
+.cg-ghost { position: fixed; z-index: 500; pointer-events: none; cursor: grabbing; box-shadow: 0 8px 22px rgba(0,0,0,.55); transform: scale(1.08); }
+.cg-more { display: block; margin: 8px auto 0; padding: 6px 14px; border-radius: 99px; font-size: 13px; font-weight: 600; color: var(--mute); background: var(--card); }
+.cg-more:hover { color: var(--txt); }
+.cg-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cg-cal { display: inline-flex; align-items: center; gap: 7px; }
+.cg-cal i { width: 14px; height: 14px; border-radius: 50%; }
+.cg-cal.on { box-shadow: inset 0 0 0 2px #fff; }
+@media (max-width: 520px) { .cg-g { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+/* a finger can't hover: in "Edit colors" the ✕ always shows; in the event editor it stays out of the way */
+@media (hover: none) { .cg-b .cg-x, .cg-b:hover .cg-x { opacity: 0; pointer-events: none; } .pop-colors .cg-b .cg-x, .pop-colors .cg-b:hover .cg-x { opacity: 1; pointer-events: auto; } }

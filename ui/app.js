@@ -120,6 +120,8 @@
         else if (m === 'snoozes') r = { n: 0, until: 0 };
         else if (m === 'acks') r = { at: 0 };
         else { r = cur ? clone(cur) : { id: k }; delete r.synced; delete r.gupd; delete r.pushed; r.del = true; }
+        var w = m === 'events' && cur && cur.scope === 'all' && cur.cwas && cur.cwas.to === cur.color && r.series === cur.series ? cur : null;
+        if (w && !r.del) { r.scope = 'all'; r.keepRule = true; r.chg = ['color']; r.cwas = { to: r.color || '', from: colorKeys(colorHex(w.color)) }; if (!/^#/.test(r.color || '')) r.clr = 1; }   // a color changed on a whole series
         if (m === 'events' && r.series && !r.scope) r.scope = 'one';
         r.id = r.id || k; r.ts = t; r.by = me;
         (p[m] = p[m] || {})[k] = r;
@@ -271,6 +273,8 @@
       // Shift+click on an event inside a month day box picks it; a plain click opens it.
       if (c && S.clickEv.shiftKey && PLATFORM === 'desktop') return toggleSel(c.getAttribute('data-sel'));
       if (c) return A.editEvent(c.getAttribute('data-sel'));
+      // A month day's number: that day's week (the same in the new event preview).
+      if (cell && tg.closest('.cal-day > b')) { S.calDay = key; S.calView = 'week'; lsSet('scaffold-calview', 'week'); return render(); }
       // A month day box: a new all-day event on that day. "+N more" and the week view's day headers still open the day.
       if (cell && !(tg.closest('.chip.more'))) { var d0 = E.at(E.fromKey(key), '00:00'); return openEventEditor({ title: '', allDay: true, start: d0, end: E.at(E.addDays(d0, 1), '00:00') }); }
       S.calDay = key; S.calView = 'day'; lsSet('scaffold-calview', 'day'); render(); },
@@ -300,6 +304,7 @@
     calShow: function (el) { apply(E.opPut('marks', { id: 'cal:' + el.getAttribute('data-id'), hidden: !el.checked }, by(), now())); },
     calMode: function (m) { S.calList = m === 'list'; lsSet('scaffold-callist', S.calList ? '1' : '0'); render(); },
     editEvent: function (id) {
+      if (!id) { S.calSel = {}; return previewEvent(); }   // ＋ Event: first the calendar preview
       if (S.clickEv && S.clickEv.shiftKey && PLATFORM === 'desktop' && S.view === 'calendar') return toggleSel(id);   // Shift+click: add to / drop from the selection
       if (selCount()) S.calSel = {};
       var all = evAll(), e = id && all[id] ? JSON.parse(JSON.stringify(all[id])) : null;
@@ -644,8 +649,7 @@
   }
   function newPeriod(k, id) {
     var r = linkRec({ k: k, id: id }); if (!r) return;
-    var s0 = Math.ceil((now() + 1) / 3600000) * 3600000;
-    openEventEditor({ title: r.title || r.name, link: { k: k, id: id }, allDay: false, start: s0, end: s0 + 3600000 });
+    previewEvent({ title: r.title || r.name, link: { k: k, id: id } });
   }
   function sessDayT(key) { var d = String(key || '').split('@')[1]; return d ? E.at(E.fromKey(d), '12:00') : now(); }
   // The habit's period that the session's day belongs to (a weekly habit: that week), as the habit history keys it.
@@ -2829,9 +2833,115 @@
     });
     return normRem(out);
   }
+  // ---------- New event: the calendar preview (0.8) ----------
+  // The first step of every new event: pick a time on the week, or a day's number for all day (in the month: the day's box = all day, its number = its week). The pencil skips it.
+  // base: what the event already has (title, link). Opens on what the calendar was showing, else on the current week.
+  var PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>';
+  function previewEvent(base) {
+    base = base || {};
+    var onCal = S.view === 'calendar', key = onCal ? calAnchor() : E.dateKey(now()), view = onCal && calView() === 'month' ? 'month' : 'week';
+    var pick = null, h0 = new Date().getHours(), scroll = onCal && S.calScroll != null ? S.calScroll : Math.max(0, (h0 < 8 ? 7 : h0 - 1.5) * HOUR_PX);
+    var lr = base.link ? linkRec(base.link) : null, name = base.title || 'New event';
+    var clockOf = function (m) { return p2(m / 60 | 0) + ':' + p2(m % 60); };
+    var atMin = function (dk, m) { return m >= 1440 ? E.at(E.addDays(E.fromKey(dk), 1), '00:00') : E.at(E.fromKey(dk), clockOf(m)); };
+    var span = function () { return clockOf(pick.a) + '–' + clockOf(pick.b % 1440); };
+    var go = function (ev) { openEventEditor(Object.assign({}, base, ev)); };
+    var withPick = function () { go({ allDay: false, start: atMin(pick.day, pick.a), end: atMin(pick.day, pick.b) }); };
+    var allDay = function (k) { var d0 = E.at(E.fromKey(k), '00:00'); go({ allDay: true, start: d0, end: E.at(E.addDays(d0, 1), '00:00') }); };
+    S.modalOpen = true;
+    $modal.innerHTML = '<div class="modal-bg"><div class="modal evp" id="evprev"><div class="sec-head"><h2>' + (lr && lr.emoji ? esc(lr.emoji) + ' ' : '') + esc(name) + '</h2><div class="evp-corner">' +
+      '<button type="button" class="x evp-pen" data-evp="pen" title="Type the date and time" aria-label="Type the date and time">' + PENCIL + '</button><button type="button" class="x" data-evp="close" aria-label="Close">✕</button></div></div>' +
+      '<div class="evp-bar"></div><div class="evp-body"></div><div class="evp-foot"></div></div></div>';
+    var box = document.getElementById('evprev'), body = box.querySelector('.evp-body');
+
+    function foot() {
+      var d = pick && new Date(E.fromKey(pick.day));
+      box.querySelector('.evp-foot').innerHTML = pick ? '<span class="evp-pick"><b>' + DAYNAMES[d.getDay()] + ', ' + shortDay(pick.day) + '</b> ' + span() + '</span><button type="button" class="btn primary" data-evp="next">Continue ›</button>'
+        : '<span class="muted">' + (view === 'week' ? 'Pick a time. A day’s number = all day.' : 'Pick a day for all day. Its number = its week.') + '</span>';
+    }
+    function block() {   // the new event's time block, drawn on its day (when that day is on screen)
+      var old = body.querySelector('.evp-new'); if (old) old.remove();
+      var col = pick && body.querySelector('.cv-col[data-day="' + pick.day + '"]'); if (!col) return;
+      var el = document.createElement('div'); el.className = 'evp-new';
+      el.style.top = pick.a / 60 * HOUR_PX + 'px'; el.style.height = Math.max(10, (pick.b - pick.a) / 60 * HOUR_PX - 2) + 'px';
+      el.innerHTML = '<i class="evp-h t" data-h="a"></i><b>' + esc(name) + '</b><small>' + span() + '</small><i class="evp-h b" data-h="b"></i>';
+      col.appendChild(el);
+    }
+    function draw() {
+      var a = new Date(weekStart(key)), b = new Date(E.addDays(weekStart(key), 6)), m = new Date(E.fromKey(key));
+      var title = view === 'month' ? MONTHS[m.getMonth()] + ' ' + m.getFullYear()
+        : MONTHS[a.getMonth()].slice(0, 3) + ' ' + a.getDate() + ' – ' + (a.getMonth() !== b.getMonth() ? MONTHS[b.getMonth()].slice(0, 3) + ' ' : '') + b.getDate();
+      box.querySelector('.evp-bar').innerHTML = '<b>' + title + '</b><span class="sp"></span><div class="row-btns"><button type="button" class="btn ghost sm" data-evp="prev">‹</button><button type="button" class="btn ghost sm" data-evp="today">Today</button><button type="button" class="btn ghost sm" data-evp="nxt">›</button></div>' +
+        '<div class="seg"><button type="button" class="seg-b' + (view === 'month' ? ' on' : '') + '" data-evp="month">Month</button><button type="button" class="seg-b' + (view === 'week' ? ' on' : '') + '" data-evp="week">Week</button></div>';
+      var ks = []; for (var i = 0; i < 7; i++) ks.push(E.dateKey(E.addDays(weekStart(key), i)));
+      body.innerHTML = view === 'month' ? monthGrid(key) : calTimeline(ks, true);
+      // Look only: nothing of the calendar's own reacts here. The days keep their key for the clicks below.
+      body.querySelectorAll('[data-a]').forEach(function (x) { if (x.matches('.cal-day, .cv-dh')) x.setAttribute('data-pday', x.getAttribute('data-id')); x.removeAttribute('data-a'); });
+      if (view === 'month') fitChips(body);
+      else { var sc = body.querySelector('.cv-scroll'); sc.scrollTop = scroll; sc.addEventListener('scroll', function () { scroll = sc.scrollTop; }); block(); }
+      foot();
+    }
+    function step(n) {
+      if (view === 'week') key = E.dateKey(E.addDays(E.fromKey(key), 7 * n));
+      else { var d = new Date(E.fromKey(key)); key = E.dateKey(new Date(d.getFullYear(), d.getMonth() + n, 1, 12).getTime()); }
+      draw();
+    }
+    // Drawing the block: press on empty time (a mouse can keep going to stretch it), then drag it or its two ends.
+    var d = null, dragged = 0;
+    var minsAt = function (col, y, r) { return Math.max(0, Math.min(1440, r((y - col.getBoundingClientRect().top) / HOUR_PX * 60))); };
+    var to15 = function (m) { return Math.round(m / 15) * 15; }, to30 = function (m) { return Math.min(1410, Math.floor(m / 30) * 30); };
+    var place = function (col, y) { var a = minsAt(col, y, to30); pick = { day: col.dataset.day, a: a, b: Math.min(1440, a + 60) }; block(); foot(); };
+    body.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      var nw = e.target.closest('.evp-new'), col = e.target.closest('.cv-col'); if (!col) return;
+      if (!nw && e.pointerType !== 'mouse') return;   // a finger on empty time may be scrolling: the tap (click) places the block
+      var h = e.target.closest('.evp-h'), mode = nw ? h ? h.dataset.h : 'move' : 'new';
+      d = { mode: mode, col: col, x: e.clientX, y: e.clientY, a: pick && pick.a, b: pick && pick.b, on: false };
+      try { body.setPointerCapture(e.pointerId); } catch (x) {}
+      e.preventDefault();
+    });
+    body.addEventListener('pointermove', function (e) {
+      if (!d) return;
+      if (!d.on) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 5) return; d.on = true; if (d.mode === 'new') { place(d.col, d.y); d.a = pick.a; } }
+      if (d.mode === 'new') pick.b = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15));
+      else if (d.mode === 'a') pick.a = Math.min(d.b - 15, minsAt(d.col, e.clientY, to15));
+      else if (d.mode === 'b') pick.b = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15));
+      else {
+        var len = d.b - d.a; pick.a = Math.max(0, Math.min(1440 - len, d.a + to15((e.clientY - d.y) / HOUR_PX * 60))); pick.b = pick.a + len;
+        body.querySelectorAll('.cv-col').forEach(function (c) { var r = c.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX < r.right) pick.day = c.dataset.day; });
+      }
+      block(); foot();
+    });
+    var end = function (e) {
+      if (!d) return; var was = d; d = null; dragged = Date.now();
+      if (!was.on && was.mode === 'new' && e.type === 'pointerup') place(was.col, was.y);
+    };
+    body.addEventListener('pointerup', end); body.addEventListener('pointercancel', end);
+    body.addEventListener('click', function (e) {
+      if (Date.now() - dragged < 400) return;
+      var day = e.target.closest('[data-pday]'), col = e.target.closest('.cv-col');
+      if (day && view === 'week') return allDay(day.getAttribute('data-pday'));
+      if (day) { if (!e.target.closest('b')) return allDay(day.getAttribute('data-pday')); key = day.getAttribute('data-pday'); view = 'week'; return draw(); }
+      if (col && !e.target.closest('.evp-new')) place(col, e.clientY);
+    });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-evp]'); if (!b) return;
+      var w = b.getAttribute('data-evp');
+      if (w === 'close') closeModal();
+      else if (w === 'pen') { if (pick) withPick(); else go({ blank: true }); }
+      else if (w === 'next') withPick();
+      else if (w === 'prev') step(-1);
+      else if (w === 'nxt') step(1);
+      else if (w === 'today') { key = E.dateKey(now()); draw(); }
+      else { view = w; draw(); }
+    });
+    draw();
+  }
+
   function openEventEditor(ev) {
     var isNew = !ev || !ev.id, day = S.calDay || E.dateKey(now());
     var t = Object.assign({ title: '', allDay: false, start: E.at(E.fromKey(day), '10:00'), end: E.at(E.fromKey(day), '11:00') }, ev || {});
+    var blank = !!t.blank; delete t.blank;   // from the preview's pencil: no day and no time until they are typed
     var ro = !!t.ro, dis = ro ? ' disabled' : '', was = isNew ? false : monthlyOn(t);
     var cals = gcals().filter(function (c) { return !c.ro; }), v2 = cals.length > 0, myCal = t.cal || (gcal('') || {}).id || '';
     var rule = E.parseRule(t.rrule), canRule = !rule || rule.simple, desc0 = descMd(t.desc);
@@ -2856,37 +2966,20 @@
         cardRow('Projects', live('projects').map(function (x) { return cd('project', x, '🗂️'); }), link0) +
         '<p class="muted">Tap the picked card again to unlink it.</p></div><div class="field f-stasks"></div>';
     };
-    var pal = palette(), evUse = {};
-    var allEv = evAll(); Object.keys(allEv).forEach(function (id) { var c = (allEv[id] || {}).color; if (c) { c = String(c).toLowerCase(); evUse[c] = (evUse[c] || 0) + 1; } });
-    // Calendar color first; then the 11 standard colors and your own, the ones used most first.
-    // The colors on the list, in your order (set in the color manager); with no order set, the ones used most come first.
-    var evColorList = function () {
-      var cf = colorCfg(), hid = {}; cf.hide.forEach(function (k) { hid[String(k).toLowerCase()] = 1; });
-      var cands = Object.keys(pal).concat(cf.list.map(function (c) { return c.toLowerCase(); })).concat(Object.keys(evUse).filter(function (c) { return c.charAt(0) === '#'; })).filter(function (k) { return !hid[String(k).toLowerCase()]; });
-      var all = byUse(cands, evUse);
-      if (cf.order.length) { var ix = cf.order.map(function (k) { return String(k).toLowerCase(); }); all = all.map(function (k, i) { var j = ix.indexOf(String(k).toLowerCase()); return { k: k, j: j < 0 ? 1e6 + i : j }; }).sort(function (a, b) { return a.j - b.j; }).map(function (x) { return x.k; }); }
-      return all;
-    };
-    var colorBtns = function (cur) {
-      var all = evColorList(); if (cur && all.indexOf(String(cur).toLowerCase()) < 0) all.unshift(cur);
-      return '<button type="button" class="cp ecp' + (!cur ? ' on' : '') + '" data-ecolor="" title="Calendar color" style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></button>' +
-        all.map(function (k) { var hx = k.charAt(0) === '#'; return '<button type="button" class="cp ecp' + (String(cur || '').toLowerCase() === String(k).toLowerCase() ? ' on' : '') + '" data-ecolor="' + esc(k) + '" title="' + esc(hx ? k : GCOLOR_NAMES[k] || '') + '" style="background:' + esc(hx ? k : pal[k]) + '"></button>'; }).join('') +
-        '<button type="button" class="cp cp-more" data-ecolor-more title="Your own color">＋</button>' +
-        '<button type="button" class="cp cp-edit" data-ecolor-edit title="Add, remove and reorder colors">Edit</button>';
-    };
     var evTitle = '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>',
       evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
       evCal = v2 && !ro ? '<label class="field">Calendar<select name="cal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === myCal ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '',
       evAllDay = '<label class="check"><input type="checkbox" name="allDay"' + (t.allDay ? ' checked' : '') + dis + '> All day</label>',
-      evTimes = '<div class="ev-when"><div class="field">Starts<div class="pair"><input type="date" name="sdate" value="' + E.dateKey(t.start) + '" required' + dis + '><input type="time" name="start" class="f-t" value="' + hm(t.start) + '"' + dis + '></div></div>' +
-      '<div class="field">Ends<div class="pair"><input type="date" name="edate" value="' + E.dateKey(t.allDay ? Math.max(t.start, t.end - E.DAY) : t.end) + '" required' + dis + '><input type="time" name="end" class="f-t" value="' + hm(t.end) + '"' + dis + '></div></div></div>',
+      evTimes = '<div class="ev-when"><div class="field">Starts<div class="pair"><input type="date" name="sdate" value="' + (blank ? '' : E.dateKey(t.start)) + '" required' + dis + '><input type="time" name="start" class="f-t" value="' + (blank ? '' : hm(t.start)) + '"' + dis + '></div></div>' +
+      '<div class="field">Ends<div class="pair"><input type="date" name="edate" value="' + (blank ? '' : E.dateKey(t.allDay ? Math.max(t.start, t.end - E.DAY) : t.end)) + '" required' + dis + '><input type="time" name="end" class="f-t" value="' + (blank ? '' : hm(t.end)) + '"' + dis + '></div></div></div>',
       evRepeat = ro ? '' : '<label class="field">Repeat<select name="rf"' + (canRule ? '' : ' disabled') + '><option value="none"' + sel('none', rf) + '>Does not repeat</option><option value="daily"' + sel('daily', rf) + '>Daily</option><option value="weekly"' + sel('weekly', rf) + '>Weekly</option><option value="monthly"' + sel('monthly', rf) + '>Monthly</option><option value="yearly"' + sel('yearly', rf) + '>Yearly</option>' + (canRule ? '' : '<option value="custom" selected>' + esc(repeatText(t.rrule)) + '</option>') + '</select></label>' +
         '<div class="field f-rdays">On <div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp rdp' + (rdays.indexOf(i) >= 0 ? ' on' : '') + '" data-rday="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
         '<div class="two f-rend"><label class="field">Ends<select name="rend"><option value="never"' + sel('never', rend) + '>Never</option><option value="until"' + sel('until', rend) + '>On a date</option><option value="count"' + sel('count', rend) + '>After…</option></select></label>' +
         '<label class="field f-runtil">Last day<input type="date" name="runtil" value="' + esc(rule && rule.until || E.dateKey(E.addDays(t.start, 30))) + '"></label><label class="field f-rcount">Times<input type="number" name="rcount" min="1" max="999" value="' + esc(rule && rule.count || 10) + '"></label></div>',
       evRem = ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + rem0.map(remRow).join('') + '</div>' +
         '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>',
-      evColor = ro ? '' : '<div class="field">Color<div class="color-row" data-ecolor-row>' + colorBtns(t.color || '') + '</div></div>',
+      evColor = ro ? '' : '<div class="field">Color<div data-ecolor-grid></div><div class="cg-foot"><button type="button" class="btn sm cg-cal" data-ecolor-cal><i style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></i>Calendar color</button>' +
+        '<button type="button" class="btn sm" data-ecolor-more>＋ New</button><button type="button" class="btn sm" data-ecolor-edit>Edit colors</button></div></div>',
       evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…'),
       evMonthly = '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
@@ -2902,11 +2995,20 @@
     var whenOf = function (dk, tm) { return dk ? E.at(E.fromKey(dk), f.allDay.checked ? '00:00' : tm || '00:00') : null; };
     var s0 = whenOf(f.sdate.value, f.start.value);
     var keepLen = function () {
+      if (!f.edate.value || (!f.end.value && !f.allDay.checked)) {   // the end isn't set yet: same day, one hour after the start
+        var fill = !f.end.value && f.start.value, day0 = f.sdate.value || E.dateKey(now());
+        if (fill) f.end.value = hm(E.at(E.fromKey(day0), f.start.value) + 3600000);
+        if (f.sdate.value && (fill || !f.edate.value)) f.edate.value = E.dateKey(E.addDays(E.fromKey(f.sdate.value), f.start.value && f.end.value && f.end.value <= f.start.value ? 1 : 0));
+        s0 = whenOf(f.sdate.value, f.start.value); return;
+      }
       var ns = whenOf(f.sdate.value, f.start.value); if (ns == null || s0 == null) return;
       var ne = whenOf(f.edate.value, f.end.value), dl = ns - s0; s0 = ns;
       if (ne == null || !dl) return;
       ne += dl; f.edate.value = E.dateKey(ne); if (!f.allDay.checked) f.end.value = hm(ne);
     };
+    // Weekly repeat follows the day of a new event, until the user picks the weekdays.
+    var rdMine = !isNew || !!(rule && rule.days.length);
+    f.sdate.addEventListener('change', function () { if (rdMine || !f.sdate.value) return; rd = [new Date(E.fromKey(f.sdate.value)).getDay()]; f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); });
     f.sdate.addEventListener('change', keepLen); f.start.addEventListener('change', keepLen);
     f.allDay.addEventListener('change', function () { s0 = whenOf(f.sdate.value, f.start.value); });
     // A project event: pick the tasks for this one session.
@@ -2927,23 +3029,31 @@
       autoDesc = linkDesc(f.link.value); drte.set(autoDesc);
     });
     wireRem(f);
+    // A color changed or deleted for every event while this editor is open: this event follows too.
+    var recolored = function (hex, to) {
+      if (colorHex(color) === hex) color = to;
+      if (!isNew && colorHex(t.color) === hex) { t.color = to; var o = JSON.parse(orig); o[5] = to; orig = JSON.stringify(o); }
+    };
+    var gridBox = f.querySelector('[data-ecolor-grid]'), calBtn = f.querySelector('[data-ecolor-cal]');
+    var grid = gridBox && colorGrid(gridBox, { avoid: t.id, cur: function () { return color; }, recolored: recolored, pick: function (k) { color = k; }, drawn: function () { calBtn.classList.toggle('on', !color); } });
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
-      if (b.hasAttribute('data-ecolor')) { color = b.getAttribute('data-ecolor'); f.querySelectorAll('.ecp').forEach(function (x) { x.classList.toggle('on', x === b); }); }
-      if (b.hasAttribute('data-ecolor-edit')) colorManager(pal, evColorList, function () { f.querySelector('[data-ecolor-row]').innerHTML = colorBtns(color); });
+      if (b.hasAttribute('data-ecolor-cal')) { color = ''; grid.draw(); }
+      if (b.hasAttribute('data-ecolor-edit')) colorManager({ avoid: t.id, recolored: recolored, changed: grid.draw });
       if (b.hasAttribute('data-ecolor-more')) {
-        var cur = /^#/.test(color) ? color : color && pal[color] ? pal[color] : gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR;
-        pickColor(cur, function (c) { color = c; saveColor(c); f.querySelector('[data-ecolor-row]').innerHTML = colorBtns(color); });
+        pickColor(color ? colorHex(color) : gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR, function (c) { color = c; saveColor(c); grid.open(); });
       }
-      if (b.hasAttribute('data-rday')) { var d = +b.getAttribute('data-rday'), i = rd.indexOf(d); if (i >= 0) { if (rd.length > 1) rd.splice(i, 1); } else rd.push(d); f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); }
+      if (b.hasAttribute('data-rday')) { rdMine = true; var d = +b.getAttribute('data-rday'), i = rd.indexOf(d); if (i >= 0) { if (rd.length > 1) rd.splice(i, 1); } else rd.push(d); f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); }
     });
     wire(t, function (fd) {
       var monthly = !!fd.get('monthly');
       if (!ro) {
+        var need = !fd.get('sdate') ? 'Pick the day of the event' : !fd.get('allDay') && !fd.get('start') ? 'Pick a time, or turn on “All day”' : '';
+        if (need) { f.querySelector('[data-etab="when"]').click(); return toast(need); }
         var d = E.fromKey(fd.get('sdate')), d2 = E.fromKey(fd.get('edate') || fd.get('sdate')), c = JSON.parse(JSON.stringify(t));
         c.title = fd.get('title').trim(); c.allDay = !!fd.get('allDay');
         if (c.allDay) { c.start = E.at(d, '00:00'); c.end = E.at(E.addDays(d2, 1), '00:00'); }
-        else { c.start = E.at(d, fd.get('start') || '10:00'); c.end = E.at(d2, fd.get('end') || '11:00'); }
+        else { c.start = E.at(d, fd.get('start')); c.end = fd.get('end') ? E.at(d2, fd.get('end')) : c.start + 3600000; }
         if (c.end <= c.start) return toast('The end is before the start');
         if (v2) { var nc = fd.get('cal') || myCal; if (nc !== myCal) c.oldCal = myCal; c.cal = nc; }
         c.color = color;
@@ -3467,41 +3577,137 @@
     });
   }
   // What you changed in the color list is one synced record: list = your own colors, order = the order the event editor shows
-  // (empty: the ones used most first), hide = colors you took off the list (Google's 11 or your own).
+  // (empty: the ones used most first), hide = colors you deleted from the list (Google's 11 or your own).
   function colorCfg() { var c = (S.state.cfg || {}).colors; c = c && !c.del ? c : {}; return { list: (c.list || []).slice(), order: (c.order || []).slice(), hide: (c.hide || []).slice() }; }
-  function putColorCfg(c) { apply(E.opPut('cfg', { id: 'colors', list: c.list.slice(-24), order: c.order, hide: c.hide }, by(), now())); }
+  function colorCfgPatch(c) { return E.opPut('cfg', { id: 'colors', list: c.list.slice(-200), order: c.order, hide: c.hide }, by(), now()); }
+  // One of Google's 11 colors can be written two ways (its number, or its code once Google made it a label): the same color.
+  function colorHex(k) { k = String(k || '').toLowerCase(); return GCOLORS[k] || k; }
+  function colorKeys(hex) { return [hex].concat(Object.keys(GCOLORS).filter(function (k) { return GCOLORS[k] === hex; })); }
+  function notColor(hex) { return function (k) { return colorHex(k) !== hex; }; }
   function saveColor(c) {
-    c = String(c).toLowerCase(); var cf = colorCfg(), ch = false, h = cf.hide.map(function (x) { return String(x).toLowerCase(); }).indexOf(c);
-    if (h >= 0) { cf.hide.splice(h, 1); ch = true; }
-    if (COLORS.indexOf(c) < 0 && cf.list.map(function (x) { return x.toLowerCase(); }).indexOf(c) < 0) { cf.list.push(c); ch = true; }
-    if (ch) putColorCfg(cf);
+    c = String(c).toLowerCase(); var cf = colorCfg(), hidden = cf.hide.filter(notColor(c)), known = cf.list.some(function (k) { return colorHex(k) === c; });
+    if (known && hidden.length === cf.hide.length) return;
+    cf.hide = hidden; if (!known) cf.list.push(c);
+    apply(colorCfgPatch(cf));
   }
-  // The color manager (event editor): reorder with ▲ ▼, take a color off the list with ✕, add your own, or show them all again.
-  // Every change is saved at once; onChange redraws the color row behind it.
-  function colorManager(pal, listFn, onChange) {
-    var pop = popCard('pop-colors', '<h3>Colors</h3><p class="muted">The order here is the order in the event editor. ✕ takes a color off the list (events keep theirs).</p><div class="cm-list"></div>' +
-      '<div class="pop-act"><button type="button" class="btn ghost" data-cm="reset" title="Show every color again, the ones used most first">Reset</button><button type="button" class="btn" data-cm="new">＋ New</button><span class="sp"></span><button type="button" class="btn primary" data-cm="done">Done</button></div>');
-    var box = pop.box.querySelector('.cm-list');
+  // The event colors on the list, each color once, in your order; with no order set, the ones used most come first.
+  function evColorList() {
+    var cf = colorCfg(), hid = {}, use = {}, code = {}, all = evAll();
+    cf.hide.forEach(function (k) { hid[colorHex(k)] = 1; });
+    Object.keys(all).forEach(function (id) { var c = all[id].color; if (!c) return; var h = colorHex(c); use[h] = (use[h] || 0) + 1; if (String(c).charAt(0) === '#') code[h] = 1; });
+    var hexes = Object.keys(GCOLORS).map(colorHex).concat(cf.list.map(colorHex), Object.keys(use)).filter(function (h) { return !hid[h] && /^#[0-9a-f]{6}$/.test(h); });
+    hexes = byUse(hexes, use);
+    if (cf.order.length) { var at = {}; cf.order.forEach(function (k, i) { k = colorHex(k); if (at[k] == null) at[k] = i; }); hexes = hexes.map(function (h, i) { return [at[h] == null ? 1e6 + i : at[h], h]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }); }
+    return hexes.map(function (h) { var ks = colorKeys(h); return ks[1] && !code[h] ? ks[1] : h; });
+  }
+  // The events with this color that can be edited (read-only calendars can't).
+  function eventsOfColor(hex) { var all = evAll(); return Object.keys(all).filter(function (id) { var e = all[id]; return e.color && !e.ro && colorHex(e.color) === hex; }); }
+  // One color becomes another on every event that has it: { patch, n }. A repeating event changes as a series when most of it
+  // has the color (its other-colored occurrences stay), else only the occurrences that have it. avoid = the event open in the editor.
+  function recolorPatch(hex, to, avoid) {
+    var all = evAll(), ids = eventsOfColor(hex), patch = {}, series = {}, size = {}, done = {};
+    var put = function (e, more) { var c = Object.assign(JSON.parse(JSON.stringify(e)), more); ['synced', 'gupd', 'pushed', 'clr', 'fts'].forEach(function (k) { delete c[k]; }); c.color = to; mergePatch(patch, E.opPut('events', c, by(), now())); };
+    Object.keys(all).forEach(function (id) { var k = all[id].series; if (k) size[k] = (size[k] || 0) + 1; });
+    ids.forEach(function (id) {
+      var e = all[id];
+      if (e.series) return (series[e.series] = series[e.series] || []).push(id);
+      if (e.virt) { if (!done[e.virt]) put(S.state.events[e.virt]); done[e.virt] = 1; return; }   // not on Google yet: the series is one record
+      put(e);
+    });
+    Object.keys(series).forEach(function (k) {
+      var L = series[k];
+      if (L.length * 2 < size[k]) return L.forEach(function (id) { put(all[id], { scope: 'one', keepRule: true }); });
+      // The change travels on one occurrence: not the one being edited, nor one with a change still on its way to Google.
+      var free = L.filter(function (id) { var r = S.state.events[id]; return id !== avoid && !(r && !(r.synced && r.synced >= (r.ts || 0))); });
+      put(all[free[0] || L.filter(function (id) { return id !== avoid; })[0] || L[0]], { scope: 'all', keepRule: true, chg: ['color'], cwas: { to: to, from: colorKeys(hex) } });
+    });
+    return { patch: patch, n: ids.length };
+  }
+  // Changes (to = the new color) or deletes (to = '') a color of the list, on every event that has it. One step for Ctrl/⌘+Z.
+  function changeColor(hex, to, o) {
+    var cf = colorCfg(), L = evColorList(), white = '#ffffff', seen = {}, r = to || hex !== white ? recolorPatch(hex, to || white, o.avoid) : { patch: {}, n: 0 };
+    cf.order = L.map(function (k) { return colorHex(k) === hex ? to : k; }).filter(function (k) { var h = colorHex(k); return h && !seen[h] && (seen[h] = 1); });
+    cf.list = cf.list.filter(notColor(hex)); cf.hide = cf.hide.filter(notColor(hex)).concat(colorKeys(hex));
+    if (to) { cf.hide = cf.hide.filter(notColor(to)); if (!cf.list.some(function (k) { return colorHex(k) === to; })) cf.list.push(to); }
+    apply(mergePatch(r.patch, colorCfgPatch(cf))); S.ev = null; S.evIx = null;
+    if (o.recolored) o.recolored(hex, to || white);
+    if (r.n) toast('🎨 ' + r.n + (r.n === 1 ? ' event' : ' events') + (to ? ' changed color' : ' turned white'));
+  }
+  // The color grid (event editor and "Edit colors"): drag a box to move it, ✕ deletes the color. Clicking picks it
+  // (o.pick) or changes it on every event (no o.pick). The first 24 show; "Expand" shows the rest.
+  var GRID_N = 24;
+  function colorGrid(host, o) {
+    var open = false, d = null, dropped = 0;
+    host.classList.add('cg');
     function draw() {
-      var L = listFn();
-      box.innerHTML = L.map(function (k, i) {
-        var hx = String(k).charAt(0) === '#';
-        return '<div class="cm-row"><i class="cm-sw" style="background:' + esc(hx ? k : pal[k]) + '"></i><span class="cm-n">' + esc(hx ? k : GCOLOR_NAMES[k] || k) + '</span>' +
-          '<button type="button" class="cm-b" data-cm="up" data-i="' + i + '" aria-label="Move up"' + (i ? '' : ' disabled') + '>▲</button>' +
-          '<button type="button" class="cm-b" data-cm="down" data-i="' + i + '" aria-label="Move down"' + (i < L.length - 1 ? '' : ' disabled') + '>▼</button>' +
-          '<button type="button" class="cm-b cm-x" data-cm="del" data-i="' + i + '" aria-label="Remove">✕</button></div>';
-      }).join('') || '<p class="muted">No colors on the list. Add one, or show them all again.</p>';
+      var L = evColorList(), cur = o.cur ? colorHex(o.cur()) : '';
+      if (cur && !L.some(function (k) { return colorHex(k) === cur; })) L.unshift(cur);
+      var more = L.length - GRID_N;
+      host.innerHTML = '<div class="cg-g">' + L.map(function (k, i) {
+        var h = colorHex(k);
+        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= GRID_N && !open ? ' hidden' : '') + ' title="' + esc(GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(h) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
+      }).join('') + '</div>' + (more > 0 ? '<button type="button" class="cg-more">' + (open ? 'Collapse' : 'Expand · ' + more + ' more') + '</button>' : '') + (L.length ? '' : '<p class="muted">No colors on the list.</p>');
+      if (o.drawn) o.drawn();
     }
-    function change(fn) { var cf = colorCfg(), L = listFn(); fn(cf, L); putColorCfg(cf); draw(); onChange(); }
+    var changed = function () { draw(); if (o.changed) o.changed(); };
+    var act = function (box) {
+      var k = box.getAttribute('data-k'), h = colorHex(k);
+      if (o.pick) { o.pick(k); return draw(); }
+      pickColor(h, function (c) { c = c.toLowerCase(); if (c !== h) { changeColor(h, c, o); changed(); } });
+    };
+    host.addEventListener('click', function (e) {
+      if (Date.now() - dropped < 350) return;
+      if (e.target.closest('.cg-more')) { open = !open; return draw(); }
+      var box = e.target.closest('.cg-b'); if (!box) return;
+      if (!e.target.closest('.cg-x')) return act(box);
+      var h = colorHex(box.getAttribute('data-k')), n = h === '#ffffff' ? 0 : eventsOfColor(h).length, del = function () { changeColor(h, '', o); changed(); };
+      if (n) confirmBox('Delete this color?', (n === 1 ? '1 event has it and turns' : n + ' events have it and turn') + ' white.', 'Delete', del, true); else del();
+    });
+    host.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('cg-b')) { e.preventDefault(); act(e.target); } });
+    // Dragging: a mouse moves the box right away, a finger holds it first (so the page still scrolls).
+    function begin() {
+      var r = d.box.getBoundingClientRect(); d.on = true;
+      d.ghost = d.box.cloneNode(true); d.ghost.classList.add('cg-ghost'); d.ghost.style.width = r.width + 'px'; d.ghost.style.height = r.height + 'px';
+      d.dx = d.x - r.left; d.dy = d.y - r.top; document.body.appendChild(d.ghost); d.box.classList.add('cg-src'); at(d.x, d.y);
+    }
+    function at(x, y) { d.ghost.style.left = x - d.dx + 'px'; d.ghost.style.top = y - d.dy + 'px'; }
+    var move = function (e) {
+      if (!d || e.pointerId !== d.pid) return;
+      if (!d.on) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return; if (d.touch) return stop(); begin(); }
+      at(e.clientX, e.clientY);
+      var over = document.elementFromPoint(e.clientX, e.clientY); over = over && over.closest('.cg-b');
+      if (!over || over === d.box || over.parentNode !== d.box.parentNode) return;
+      var after = !!(d.box.compareDocumentPosition(over) & 4); over.parentNode.insertBefore(d.box, after ? over.nextSibling : over);
+    };
+    var hold = function (e) { if (d && d.on) e.preventDefault(); };
+    function stop(e) {
+      if (!d) return; var was = d; d = null; clearTimeout(was.timer);
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', stop); document.removeEventListener('pointercancel', stop); document.removeEventListener('touchmove', hold);
+      if (!was.on) return;
+      was.ghost.remove(); dropped = Date.now();
+      if (e && e.type === 'pointerup') { var cf = colorCfg(); cf.order = [].map.call(host.querySelectorAll('.cg-b'), function (b) { return b.getAttribute('data-k'); }); apply(colorCfgPatch(cf)); }
+      changed();
+    }
+    host.addEventListener('pointerdown', function (e) {
+      var box = e.target.closest('.cg-b'); if (!box || d || e.target.closest('.cg-x') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      d = { box: box, x: e.clientX, y: e.clientY, pid: e.pointerId, touch: e.pointerType !== 'mouse', on: false };
+      if (d.touch) d.timer = setTimeout(function () { if (d && !d.on) { begin(); try { navigator.vibrate && navigator.vibrate(15); } catch (x) {} } }, 380);
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', stop); document.addEventListener('pointercancel', stop); document.addEventListener('touchmove', hold, { passive: false });
+    });
+    host.addEventListener('contextmenu', function (e) { if (d && d.touch) e.preventDefault(); });
     draw();
+    return { draw: draw, open: function () { open = true; draw(); } };
+  }
+  // "Edit colors" (event editor): the same grid; a click changes the color. Every change is saved at once.
+  function colorManager(o) {
+    var pop = popCard('pop-colors', '<h3>Colors</h3><p class="muted">Click a color to change it on all its events. Drag to reorder.</p><div class="cm-list"></div>' +
+      '<div class="pop-act"><button type="button" class="btn ghost" data-cm="reset" title="Show every color again, the ones used most first">Reset</button><button type="button" class="btn" data-cm="new">＋ New</button><span class="sp"></span><button type="button" class="btn primary" data-cm="done">Done</button></div>');
+    var grid = colorGrid(pop.box.querySelector('.cm-list'), o);
     pop.box.addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b) return;
-      var w = b.getAttribute('data-cm'), i = +b.getAttribute('data-i');
+      var b = e.target.closest('[data-cm]'), w = b && b.getAttribute('data-cm'); if (!w) return;
       if (w === 'done') pop.close();
-      else if (w === 'up' || w === 'down') change(function (cf, L) { var j = w === 'up' ? i - 1 : i + 1; if (j < 0 || j >= L.length) return; var t = L[i]; L[i] = L[j]; L[j] = t; cf.order = L; });
-      else if (w === 'del') change(function (cf, L) { var k = String(L[i]).toLowerCase(); cf.hide.push(L[i]); cf.list = cf.list.filter(function (x) { return x.toLowerCase() !== k; }); cf.order = L.filter(function (x, j) { return j !== i; }); });
-      else if (w === 'reset') change(function (cf) { cf.hide = []; cf.order = []; });
-      else if (w === 'new') pickColor('', function (c) { saveColor(c); draw(); onChange(); });
+      else if (w === 'reset') { var cf = colorCfg(); cf.hide = []; cf.order = []; apply(colorCfgPatch(cf)); grid.draw(); o.changed(); }
+      else if (w === 'new') pickColor('', function (c) { saveColor(c); grid.open(); o.changed(); });
     });
   }
 
