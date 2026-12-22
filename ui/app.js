@@ -267,6 +267,7 @@
     S.r = E.compute(S.state, now());
     S.lb = null; S.gc = null;
     S.act = E.activeMode(S.state, now(), S.r);
+    if (S.act && S.act.src === 'lock' && E.opStartsOver(S.state, by(), now())) setTimeout(function () { apply(E.opStartsOver(S.state, by(), now()), true); }, 0);
   }
 
   // ---------- actions ----------
@@ -297,6 +298,14 @@
       if (S.mode === 'remind' || S.mode === 'evremind') B.closeWindow();
     },
     stepsClose: function () { closeSteps(); },
+    start: function (id) {
+      var t = rec(id); if (!t || E.startOf(S.state, id, now())) return;
+      if (S.r.paused) return toast('Everything is stopped. Resume first.');
+      var m = strict() && t.mode ? allModes().filter(function (x) { return x.id === t.mode; })[0] : null, held = m && S.act && (S.act.src === 'event' || S.act.src === 'lock') && S.act.mode.id !== m.id;
+      var go = function () { apply(E.opStart(id, m && !held ? m.id : '', by(), now())); closeSteps(); openSteps(id); toast('▶ Started' + (held ? '. ' + S.act.mode.name + ' Mode stays on.' : '')); };
+      if (!m || held) return go();
+      confirmBox('Start “' + t.title + '”?', (m.emoji || '🛡️') + ' ' + m.name + ' Mode stays on until every small task is checked.', '▶ Start', go);
+    },
     snooze: function (id) {
       var p = E.opSnooze(S.state, id, by(), now());
       if (!p) return toast('No snoozes left today');
@@ -458,11 +467,11 @@
     },
     editMode: function (id) { openModeEditor(id && S.state.modes[id] ? JSON.parse(JSON.stringify(S.state.modes[id])) : null); },
     editUnblock: function (id) { openUnblockEditor(id); },
-    modeOn: function (id) { if (S.act && S.act.src !== 'manual') return toast('A mode from an event or a deadline lock is on'); turnOnBox(id); },
+    modeOn: function (id) { if (S.act && S.act.src !== 'manual') return toast('A mode from an event, a started task or a deadline lock is on'); turnOnBox(id); },
     modeOff: function () { if (!S.act || S.act.src !== 'manual') return; apply(E.opPut('cfg', { id: 'modeOn', mode: '', at: now(), until: 0 }, by(), now())); toast('Mode off'); },
     modeChip: function () {
       var a = S.act; if (!a) return;
-      if (a.src !== 'manual') return toast(a.src === 'lock' ? 'Do the task to end the lock' : 'Only ⛔ Emergency stop ends an event’s mode early');
+      if (a.src !== 'manual') return toast(a.src === 'task' ? 'It ends when “' + a.title + '” is done' : a.src === 'lock' ? 'Do the task to end the lock' : 'Only ⛔ Emergency stop ends an event’s mode early');
       confirmBox('Turn off ' + a.mode.name + ' Mode?', 'You turned it on by hand, so you can turn it off.', 'Turn off', function () { A.modeOff(); });
     },
     guardAct: function (what, id) { B.guard(what, id); },
@@ -682,7 +691,7 @@
     if (it.done) return '<button class="btn ghost sm" data-a="undo" data-id="' + it.id + '">' + (E.stepsOf(it.task) ? '☑ Open list' : 'Undo') + '</button>';
     var t = it.task, h = '';
     if (!E.stepsOf(t)) h += '<button class="btn primary" data-a="done" data-id="' + it.id + '">✓ I did it</button>';
-    else if (!it.inList) h += '<button class="btn primary" data-a="steps" data-id="' + it.id + '">☑ Open list · ' + stepCount(it.id) + '</button>';
+    else if (!it.inList) h += '<button class="btn primary" data-a="steps" data-id="' + it.id + '">☑ Open list · ' + stepCount(it.id) + '</button>' + (E.startOf(S.state, it.id, now()) ? '' : '<button class="btn" data-a="start" data-id="' + it.id + '">▶ Start</button>');
     if (!compact && it.status !== 'upcoming' && (it.push !== 'off' || it.locked) && it.snoozesLeft > 0 && !it.snoozedUntil) h += '<button class="btn ghost sm" data-a="snooze" data-id="' + it.id + '">⏸ ' + E.SNOOZE_MIN + ' min (' + it.snoozesLeft + ' left)</button>';
     return h;
   }
@@ -867,6 +876,13 @@
   }
 
   // ---------- complex tasks: the list of small tasks ----------
+  // ▶ Start of a complex task, or since when it runs.
+  function startPart(id) {
+    var g = E.startOf(S.state, id, now()); if (E.doneAt(S.state, id, now())) return '';
+    var on = S.act && S.act.src === 'task' && S.act.item === id;
+    return g ? '<p class="muted cx-on">▶ Started ' + (E.dateKey(g.at) === E.dateKey(now()) ? '' : niceDay(E.dateKey(g.at)) + ' ') + hm(g.at) + (on ? ' · ' + esc((S.act.mode.emoji || '🛡️') + ' ' + S.act.mode.name) + ' Mode until it is done' : '') + '</p>'
+      : '<button type="button" class="btn primary cx-go" data-a="start" data-id="' + esc(id) + '">▶ Start</button>';
+  }
   function liveSteps(id, t) { return '<div data-steps-live="' + esc(id) + '|' + t + '">' + stepsHtml(id, t) + '</div>'; }   // inside an open editor: repainted after a tick
   function paintLive() { document.querySelectorAll('[data-steps-live]').forEach(function (el) { var v = el.getAttribute('data-steps-live'), i = v.lastIndexOf('|'); el.innerHTML = stepsHtml(v.slice(0, i), +v.slice(i + 1)); }); }
   function inList(it) { return Object.assign({}, it, { inList: true }); }   // its list is already on screen: no "Open list" button
@@ -892,7 +908,7 @@
       el.addEventListener('click', function (e) { if (e.target === el) closeSteps(); });
       document.body.appendChild(el);
     }
-    el.innerHTML = '<div class="modal small" style="--c:' + taskColor(r) + '"><div class="sec-head"><h2>' + esc((r.emoji ? r.emoji + ' ' : '') + r.title) + '</h2><span class="muted">' + stepCount(o.id, o.t) + '</span><button type="button" class="x" data-a="stepsClose">✕</button></div>' + stepsHtml(o.id, o.t) + '</div>';
+    el.innerHTML = '<div class="modal small" style="--c:' + taskColor(r) + '"><div class="sec-head"><h2>' + esc((r.emoji ? r.emoji + ' ' : '') + r.title) + '</h2><span class="muted">' + stepCount(o.id, o.t) + '</span><button type="button" class="x" data-a="stepsClose">✕</button></div>' + stepsHtml(o.id, o.t) + (o.t && E.itemKey(S.state, o.id, o.t) !== E.itemKey(S.state, o.id, now()) ? '' : startPart(o.id)) + '</div>';
     el.querySelector('.cx-steps').scrollTop = top;
   }
 
@@ -1767,23 +1783,23 @@
   }
   function modeChip() {
     var a = S.act; if (!a) return '';
-    return '<button class="pill mode-chip" data-a="modeChip" style="--c:' + esc(a.mode.color || '#7c9cff') + '" title="' + esc(a.src === 'event' ? 'From the event “' + a.title + '”' : a.src === 'lock' ? 'Deadline lock' : 'Turned on by hand') + '">' + esc(a.mode.emoji || '🛡️') + ' ' + esc(a.mode.name) + (a.until ? '<small> · until ' + hm(a.until) + '</small>' : '') + '</button>';
+    return '<button class="pill mode-chip" data-a="modeChip" style="--c:' + esc(a.mode.color || '#7c9cff') + '" title="' + esc(a.src === 'event' ? 'From the event “' + a.title + '”' : a.src === 'lock' ? 'Deadline lock' : a.src === 'task' ? 'On until “' + a.title + '” is done' : 'Turned on by hand') + '">' + esc(a.mode.emoji || '🛡️') + ' ' + esc(a.mode.name) + (a.until ? '<small> · until ' + hm(a.until) + '</small>' : '') + '</button>';
   }
   function modeSummary(m) {
     var ds = devices().map(function (d) { var l = E.modeList(m, d.id); return (DEV_ICON[d.platform] || '•') + ' ' + l.apps.length + (d.platform !== 'android' ? ' + ' + l.sites.length + ' sites' : ''); }).join(' · ');
     return m.builtin ? 'Blocks everything except the unblockable apps' : (m.list === 'white' ? 'Allows only: ' : 'Blocks: ') + ds;
   }
   function modesView() {
-    var a = S.act, eventOn = a && (a.src === 'event' || a.src === 'lock');
+    var a = S.act, eventOn = a && a.src !== 'manual';
     var head = '<div class="sec-head"><h2>Restriction modes</h2><button class="btn primary sm" data-a="editMode">＋ Mode</button></div>' +
       (strict() ? '' : '<div class="callout"><p>🔒 Presence features are off, so modes don’t block anything. You can still make and edit them. To use them, turn on <b>Presence features</b> in Settings → Setup.</p></div>') +
       (a ? '<section class="hero mode-hero" style="--c:' + esc(a.mode.color || '#7c9cff') + '"><span class="proj-e big">' + esc(a.mode.emoji || '🛡️') + '</span><div class="hero-txt"><div class="big">' + esc(a.mode.name) + ' Mode is on</div>' +
-        '<div class="goal">' + (a.src === 'event' ? 'From the event “' + esc(a.title) + '” · ends ' + hm(a.until) : a.src === 'lock' ? 'Deadline lock: ' + esc(a.title) + ' · until it is done' : 'Turned on by hand · ' + (a.until ? 'until ' + hm(a.until) : 'until you turn it off')) + '</div>' +
+        '<div class="goal">' + (a.src === 'event' ? 'From the event “' + esc(a.title) + '” · ends ' + hm(a.until) : a.src === 'lock' ? 'Deadline lock: ' + esc(a.title) + ' · until it is done' : a.src === 'task' ? 'Started with “' + esc(a.title) + '” · until it is done' : 'Turned on by hand · ' + (a.until ? 'until ' + hm(a.until) : 'until you turn it off')) + '</div>' +
         (a.src === 'manual' ? '<button class="btn sm" data-a="modeOff">Turn off</button>' : '<div class="goal muted">Only ⛔ Emergency stop ends it early.</div>') + '</div></section>' : '<p class="muted">No mode is on. Turn one on below, or give an event a mode in the calendar.</p>');
     var rows = allModes().map(function (m) {
       var on = a && a.mode.id === m.id;
       return '<div class="row-wrap"><button class="row' + (on ? ' on' : '') + '" ' + (m.builtin ? '' : 'data-a="editMode" data-id="' + esc(m.id) + '"') + ' style="--c:' + esc(m.color || '#7c9cff') + '"><span class="emoji sm">' + esc(m.emoji || '🛡️') + '</span><span class="row-main"><b>' + esc(m.name) + (on ? ' · on' : '') + '</b><small>' + esc(modeSummary(m)) + '</small></span></button>' +
-        (on || !strict() ? '' : '<button class="btn sm" data-a="modeOn" data-id="' + esc(m.id) + '"' + (eventOn ? ' disabled title="A mode from an event or a deadline lock is on"' : '') + '>Turn on</button>') + '</div>';
+        (on || !strict() ? '' : '<button class="btn sm" data-a="modeOn" data-id="' + esc(m.id) + '"' + (eventOn ? ' disabled title="A mode from an event, a started task or a deadline lock is on"' : '') + '>Turn on</button>') + '</div>';
     }).join('');
     var ub = devices().map(function (d) {
       var u = E.unblockOf(S.state, d.id), set = u || presetFor(d), names = {}; (d.apps || []).forEach(function (x) { names[x.id] = x.label; });
@@ -2346,7 +2362,8 @@
     });
     paint(); vis();
     return { read: function (t) {
-      if (!f.cx.checked) { delete t.steps; readDesc(t, drte); return; }
+      if (!f.cx.checked) { delete t.steps; delete t.cx; readDesc(t, drte); return; }
+      if (!E.stepsOf(t) || !t.cx) t.cx = now();   // its events start it from now on
       t.steps = pull().filter(function (x) { return x.t; }); delete t.desc;
     }, missing: function () { return f.cx.checked && !pull().some(function (x) { return x.t; }); } };
   }

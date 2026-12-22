@@ -244,9 +244,48 @@
         }
         var d = dateKey(e.start), en = e.end || e.start;
         if (!map[d] || en > map[d]) map[d] = en;
+        if (!e.allDay) (map.starts = map.starts || []).push(e.start);
       });
     }
     return map[day] || 0;
+  }
+  // ---------- starting a complex task ----------
+  // By hand: steps['<id>@start#go'] = { on, at, mode }. By its event: when one starts (only events after `cx`, when it got its list;
+  // all-day ones don't start it). It runs until its list is finished (a habit's: any later day's list), or Stop All.
+  // The mode of a start by hand (as it was then) also ends when a different mode starts; an event's mode is the event's own.
+  function startKey(id) { return id + '@start#go'; }
+  function startEnded(state, id, t0, now) {
+    var p = state.pause, comps = state.comps || {}, pre = id + '@';
+    if ((p && (p.ts || 0) > t0) || doneAt(state, id, now)) return true;
+    return Object.keys(comps).some(function (k) { return k.indexOf(pre) === 0 && (comps[k].ts || 0) > t0 && itemKey(state, id, comps[k].ts) === k; });
+  }
+  function startOf(state, id, now) {
+    var h = (state.tasks || {})[id], t = (state.todos || {})[id] || h; if (!t || t.del || t.active === false || !stepsOf(t)) return null;
+    var g = (state.steps || {})[startKey(id)];
+    if (g && g.on && !g.none && g.at <= now && !startEnded(state, id, g.at, now)) return { at: g.at, hand: true, mode: g.mode || '' };
+    if (!t.cx) return null;
+    var k = (state.todos || {})[id] ? 'todo' : 'habit', best = 0; eventEnd(state, k, id, '');
+    (_evEnd.m[k + ':' + id].starts || []).forEach(function (s) { if (s <= now && s > t.cx && s > best) best = s; });
+    return best && !startEnded(state, id, best, now) ? { at: best, hand: false, mode: '' } : null;
+  }
+  function opStart(id, mode, by, now) { return one('steps', startKey(id), { on: true, at: now, mode: mode || '', ts: now, by: by }); }
+  // A deadline lock took over: the modes started by hand are over for good (the lock itself leaves no trace once it ends).
+  function opStartsOver(state, by, now) {
+    var a = activeMode(state, now), p = null, st = state.steps || {}; if (!a || a.src !== 'lock') return null;
+    Object.keys(st).forEach(function (k) { var g = st[k]; if (/@start#go$/.test(k) && g.on && g.mode && g.mode !== a.mode.id && g.at < a.start) (p = p || { steps: {} }).steps[k] = { on: true, at: g.at, mode: '', ts: now, by: by }; });
+    return p;
+  }
+  function startModes(state, now, r) {
+    var st = state.steps || {}, all = Object.keys(st).filter(function (k) { return /@start#go$/.test(k) && st[k].on && !st[k].none && st[k].mode; }).sort(), mo = (state.cfg || {}).modeOn, out = [];
+    all.forEach(function (k) {
+      var id = k.slice(0, -9), g = startOf(state, id, now), t = (state.todos || {})[id] || (state.tasks || {})[id]; if (!g || !g.hand || !g.mode) return;
+      if (mo && !mo.del && mo.mode && mo.mode !== g.mode && (mo.at || 0) > g.at) return;
+      if (all.some(function (o) { return o !== k && st[o].mode !== g.mode && st[o].at > g.at && st[o].at <= now; })) return;
+      if (modeEvents(state, now, g.at).some(function (e) { return e.mode !== g.mode && modeById(state, e.mode); })) return;
+      if (r.items.some(function (i) { return i.dueToday && lockOf(i.task) && (i.task.lockMode || 'full') !== g.mode && i.due > g.at && i.due <= now && !(i.done && ((state.comps || {})[i.key] || {}).ts <= i.due); })) return;
+      out.push({ id: id, at: g.at, mode: g.mode, title: t.title || '' });
+    });
+    return out;
   }
   // One day of a habit: its period (null = nothing scheduled), whether it counts by default, any by-hand switch, and whether it counts now.
   // By default a day counts when it is scheduled, and (with the deadline at the end of the event) when an event is linked that day.
@@ -300,6 +339,13 @@
   // exactly at the deadline, then every 20 min while late. No reminders when push is off.
   function reminderTimes(task, w) {
     if (w.push === 'off') return [];
+    if (w.began) {   // a started complex task: when it started, then every `remind` minutes until it is done, at any hour
+      var o = [], ev = Math.max(1, task.remind || 30) * MIN, d0 = at(w.start, '00:00'), d1 = midnightAfter(w.start), x = w.began;
+      if (x < d0) x += Math.ceil((d0 - x) / ev) * ev;
+      for (; x < d1 && o.length < 1500; x += ev) o.push(x);
+      if (w.dueToday) for (x = w.due; x < w.stop; x += 20 * MIN) o.push(x);
+      return o.sort(function (a, b) { return a - b; });
+    }
     var out = [], every = Math.max(1, task.remind || 30), lastHour = w.dueToday ? w.due - 60 * MIN : Infinity;
     var end = w.dueToday ? Math.min(w.rEnd, w.due) : w.rEnd, t = w.start;
     // Every N days (N > 1): reminders only on every Nth day, counted from the day the item was last saved.
@@ -365,6 +411,7 @@
         snoozedUntil: snoozedUntil, snoozesLeft: MAX_SNOOZES - (s ? s.n || 0 : 0),
         locked: !paused && !done && w.lock && now >= w.due && now < w.stop && !snoozedUntil
       };
+      var g = done ? null : startOf(state, id, now); if (g) it.began = g.at;
       items.push(it);
     }
     Object.keys(state.tasks || {}).forEach(function (id) {
@@ -519,6 +566,7 @@
     patch[from] = opDel(from, gone, by, now)[from];
     var p = to === 'habit' ? schedPeriod(patch.tasks[n.id], now) : { key: 'once' }, ok = itemKey(state, id, now);
     if (p) (stepsOf(n) || []).forEach(function (x) { var r = stepRec(state, ok, x.i); if (r) (patch.steps = patch.steps || {})[compKey(n.id, p.key) + '#' + x.i] = { on: !!r.on, ts: now, by: by }; });
+    var go = startOf(state, id, now); if (go && go.hand) (patch.steps = patch.steps || {})[startKey(n.id)] = { on: true, at: go.at, mode: go.mode, ts: now, by: by };
     if (c && !c.undone) {
       if (p && (to === 'todo' || (c.on || dateKey(c.ts || 0)) >= p.first)) { patch.comps = {}; patch.comps[compKey(n.id, p.key)] = { kind: 'full', ts: now, by: by }; }
     }
@@ -884,7 +932,9 @@
   }
   // Events running at `now` that turn on a mode. Scaffold's own records count until Google has them; Google's copies find their
   // mode through those records (by id, gid or series), like links do.
-  function modeEvents(state, now) {
+  // since: those that started after it instead, over or not.
+  function modeEvents(state, now, since) {
+    var hit = function (a, b) { return a <= now && (since == null ? now < b : a > since); };
     var ix = linkIndex(state), out = [], gev = state.gev || {}, local = state.events || {}, mine = {};
     Object.keys(local).forEach(function (id) {
       var e = local[id];
@@ -893,12 +943,12 @@
       if (e.del) return;
       var len = (e.end || e.start) - e.start, m = modeOfRec(ix, e);
       if (!m) return;
-      (e.rrule && !e.series ? expandRule(e, 400) : [e.start]).forEach(function (t) { if (t <= now && now < t + len) out.push({ id: id, start: t, end: t + len, mode: m, title: e.title || '' }); });
+      (e.rrule && !e.series ? expandRule(e, 400) : [e.start]).forEach(function (t) { if (hit(t, t + len)) out.push({ id: id, start: t, end: t + len, mode: m, title: e.title || '' }); });
     });
     Object.keys(gev).forEach(function (id) {
       var g = gev[id];
       if (id.charAt(0) === '_' || !g || mine['i:' + id] || (g.gid && mine['g:' + g.gid])) return;
-      if (g.start <= now && now < (g.end || g.start)) { var m = modeOfRec(ix, g); if (m) out.push({ id: id, start: g.start, end: g.end, mode: m, title: g.title || '' }); }
+      if (hit(g.start, g.end || g.start)) { var m = modeOfRec(ix, g); if (m) out.push({ id: id, start: g.start, end: g.end, mode: m, title: g.title || '' }); }
     });
     return out;
   }
@@ -1025,7 +1075,7 @@
     return (h.m ? 'Starts in ' + remLead(h.m) : h.allDay ? 'Today' : 'Starting now') + ' · ' + span;
   }
 
-  // The mode running now: { mode, src: 'lock' | 'event' | 'manual', start, until (0 = no set end), item / event, title } or null.
+  // The mode running now: { mode, src: 'lock' | 'event' | 'task' (a complex task started by hand) | 'manual', start, until (0 = no set end), item / event, title } or null.
   function activeMode(state, now, r) {
     if ((state.pause && state.pause.on) || !strictOn(state)) return null;
     r = r || compute(state, now);
@@ -1034,6 +1084,7 @@
     function cand(c) { if (!best || c.start > best.start || (c.start === best.start && (c.src === 'event' && best.src !== 'event' || (c.src === best.src && (c.event || '') > (best.event || ''))))) best = c; }
     var mo = (state.cfg || {}).modeOn;
     if (mo && !mo.del && mo.mode && (!mo.until || mo.until > now) && (mo.at || 0) <= now) { var mm = modeById(state, mo.mode); if (mm) cand({ mode: mm, src: 'manual', start: mo.at || 0, until: mo.until || 0, title: '' }); }
+    startModes(state, now, r).forEach(function (s) { var m = modeById(state, s.mode); if (m) cand({ mode: m, src: 'task', start: s.at, until: 0, item: s.id, title: s.title }); });
     modeEvents(state, now).forEach(function (e) { var m = modeById(state, e.mode); if (m) cand({ mode: m, src: 'event', start: e.start, until: e.end, event: e.id, title: e.title }); });
     return best;
   }
@@ -1301,7 +1352,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    startOf: startOf, startKey: startKey, opStart: opStart, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });

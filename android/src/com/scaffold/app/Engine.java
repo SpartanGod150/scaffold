@@ -25,7 +25,7 @@ public final class Engine {
     static final class Item {
         String id, type, key, sKey, status, doneKind, deadlineDay;
         JSONObject task;
-        long start, due, stop, rEnd, snoozedUntil;
+        long start, due, stop, rEnd, snoozedUntil, began;
         boolean done, locked, hasDue, dueToday, future;
         String push;
         int snoozesLeft;
@@ -290,6 +290,70 @@ public final class Engine {
         JSONObject g = e.optJSONObject("glink");
         return g != null && !g.optString("k", "").isEmpty() ? g : null;
     }
+    // ---------- starting a complex task (mirror of engine.js) ----------
+    static final class Started { long at; boolean hand; String id, mode = "", title = ""; }
+    private static boolean startEnded(JSONObject state, String id, long t0, long now) {
+        JSONObject p = state.optJSONObject("pause"), comps = map(state, "comps");
+        if (p != null && p.optLong("ts", 0) > t0) return true;
+        if (doneAt(state, map(state, "todos").has(id) ? "todo" : "habit", id, now)) return true;
+        Iterator<String> k = comps.keys();
+        while (k.hasNext()) { String c = k.next(); if (!c.startsWith(id + "@")) continue; JSONObject o = comps.optJSONObject(c); long ts = o == null ? 0 : o.optLong("ts", 0); if (ts > t0 && itemKey(state, id, ts).equals(c)) return true; }
+        return false;
+    }
+    static Started startOf(JSONObject state, String id, long now) {
+        boolean todo = map(state, "todos").optJSONObject(id) != null; JSONObject t = anyRec(state, id);
+        if (t == null || t.optBoolean("del", false) || !t.optBoolean("active", true) || stepsOf(t) == null) return null;
+        JSONObject g = map(state, "steps").optJSONObject(id + "@start#go");
+        if (g != null && g.optBoolean("on", false) && !g.optBoolean("none", false) && g.optLong("at", 0) <= now && !startEnded(state, id, g.optLong("at", 0), now)) {
+            Started s = new Started(); s.at = g.optLong("at", 0); s.hand = true; s.id = id; s.mode = g.optString("mode", ""); s.title = t.optString("title"); return s;
+        }
+        long cx = t.optLong("cx", 0); if (cx == 0) return null;
+        long b = lastStart(state, gevHint, todo ? "todo" : "habit", id, cx, now);
+        if (b == 0 || startEnded(state, id, b, now)) return null;
+        Started s = new Started(); s.at = b; s.id = id; s.title = t.optString("title"); return s;
+    }
+    /** The last start in (lo, hi] of an event linked to this habit / task (0 = none; all-day ones don't count). */
+    private static long lastStart(JSONObject state, JSONObject gev, String kind, String id, long lo, long hi) {
+        long best = 0; Map<String, JSONObject> ix = modeIndex(state);
+        JSONObject sess = map(state, "sess"), todo = "todo".equals(kind) ? map(state, "todos").optJSONObject(id) : null, local = map(state, "events");
+        String pid = todo == null ? "" : todo.optString("project", ""); java.util.Set<String> mine = new java.util.HashSet<>();
+        for (int src = 0; src < 2; src++) {
+            JSONObject evs = src == 0 ? local : gev; if (evs == null) continue;
+            Iterator<String> k = evs.keys();
+            while (k.hasNext()) {
+                String eid = k.next(); JSONObject e = evs.optJSONObject(eid); if (e == null) continue; String gid = e.optString("gid");
+                if (src == 0) {
+                    if (e.has("synced") && e.optLong("synced", 0) >= e.optLong("ts", 0)) continue;
+                    mine.add("i:" + eid); if (!gid.isEmpty()) mine.add("g:" + gid);
+                    if (e.optBoolean("del", false)) continue;
+                } else if (eid.startsWith("_") || mine.contains("i:" + eid) || (!gid.isEmpty() && mine.contains("g:" + gid))) continue;
+                if (e.optBoolean("allDay", false)) continue;
+                long st = e.optLong("start", 0);
+                List<Long> ts = !e.optString("rrule").isEmpty() && e.optString("series").isEmpty() ? expandRule(e, 400) : Collections.singletonList(st);
+                for (long t : ts) if (t > lo && t <= hi && t > best && blockEnd(ix, sess, kind, id, pid, dateKey(t), e, eid, todo) > 0) best = t;
+            }
+        }
+        return best;
+    }
+    private static List<Started> startModes(JSONObject state, JSONObject gev, long now, Result r) {
+        List<Started> out = new ArrayList<>(); JSONObject st = map(state, "steps"), mo = map(state, "cfg").optJSONObject("modeOn"); List<String> all = new ArrayList<>();
+        Iterator<String> it = st.keys();
+        while (it.hasNext()) { String k = it.next(); JSONObject g = st.optJSONObject(k); if (k.endsWith("@start#go") && g != null && g.optBoolean("on", false) && !g.optBoolean("none", false) && !g.optString("mode").isEmpty()) all.add(k); }
+        Collections.sort(all);
+        for (String k : all) {
+            Started g = startOf(state, k.substring(0, k.length() - 9), now); if (g == null || !g.hand || g.mode.isEmpty()) continue;
+            if (mo != null && !mo.optBoolean("del", false) && !mo.optString("mode").isEmpty() && !g.mode.equals(mo.optString("mode")) && mo.optLong("at", 0) > g.at) continue;
+            boolean over = false;
+            for (String o : all) { JSONObject x = st.optJSONObject(o); if (!o.equals(k) && !g.mode.equals(x.optString("mode")) && x.optLong("at", 0) > g.at && x.optLong("at", 0) <= now) over = true; }
+            if (!over) for (ModeEvent e : modeEvents(state, gev, now, g.at)) if (!g.mode.equals(e.mode) && modeById(state, e.mode) != null) over = true;
+            if (!over) for (Item i : r.items) {
+                String lm = i.task.optString("lockMode", "full"); if (lm.isEmpty()) lm = "full"; JSONObject c = map(state, "comps").optJSONObject(i.key);
+                if (i.dueToday && lockOf(i.task) && !g.mode.equals(lm) && i.due > g.at && i.due <= now && !(i.done && c != null && c.optLong("ts", 0) <= i.due)) over = true;
+            }
+            if (!over) out.add(g);
+        }
+        return out;
+    }
     /** When the last block linked to this habit / task that starts on `day` ends (0 = none). */
     static long eventEnd(JSONObject state, JSONObject gev, String kind, String id, String day) {
         long best = 0;
@@ -374,6 +438,13 @@ public final class Engine {
     static List<Long> reminderTimes(JSONObject task, Item w) {
         List<Long> out = new ArrayList<>();
         if ("off".equals(w.push)) return out;
+        if (w.began > 0) {   // a started complex task (see engine.js)
+            long ev = Math.max(1, task.optInt("remind", 30)) * MIN, d0 = at(w.start, "00:00"), d1 = midnightAfter(w.start), x = w.began;
+            if (x < d0) x += ((d0 - x + ev - 1) / ev) * ev;
+            for (; x < d1 && out.size() < 1500; x += ev) out.add(x);
+            if (w.dueToday) for (x = w.due; x < w.stop; x += 20 * MIN) out.add(x);
+            Collections.sort(out); return out;
+        }
         long every = Math.max(1, task.optInt("remind", 30));
         long lastHour = w.dueToday ? w.due - 60 * MIN : Long.MAX_VALUE, end = w.dueToday ? Math.min(w.rEnd, w.due) : w.rEnd, t = w.start;
         // Every N days (N > 1): reminders only on every Nth day, counted from the day the item was last saved.
@@ -496,6 +567,7 @@ public final class Engine {
         it.snoozesLeft = MAX_SNOOZES - (s != null ? s.optInt("n", 0) : 0);
         it.status = it.done ? "done" : (w.hasDue && now >= w.due) ? "late" : now < w.start ? "upcoming" : "open";
         it.locked = !r.paused && !it.done && w.lock && now >= w.due && now < w.stop && it.snoozedUntil == 0;
+        if (!it.done) { Started g = startOf(state, id, now); if (g != null) it.began = g.at; }
         r.items.add(it);
     }
 
@@ -811,7 +883,10 @@ public final class Engine {
         return out;
     }
     static final class ModeEvent { String id, mode, title; long start, end; }
-    static List<ModeEvent> modeEvents(JSONObject state, JSONObject gev, long now) {
+    static List<ModeEvent> modeEvents(JSONObject state, JSONObject gev, long now) { return modeEvents(state, gev, now, -1); }
+    private static boolean modeHit(long a, long b, long now, long since) { return a <= now && (since < 0 ? now < b : a > since); }
+    /** since >= 0: those that started after it instead, over or not. */
+    static List<ModeEvent> modeEvents(JSONObject state, JSONObject gev, long now, long since) {
         List<ModeEvent> out = new ArrayList<>();
         Map<String, JSONObject> ix = modeIndex(state);
         java.util.Set<String> mine = new java.util.HashSet<>();
@@ -826,7 +901,7 @@ public final class Engine {
             String m = modeOfRec(ix, e, id);
             if (m.isEmpty()) continue;
             List<Long> ts = !e.optString("rrule").isEmpty() && e.optString("series").isEmpty() ? expandRule(e, 400) : java.util.Collections.singletonList(st);
-            for (long t : ts) if (t <= now && now < t + len) { ModeEvent me = new ModeEvent(); me.id = id; me.start = t; me.end = t + len; me.mode = m; me.title = e.optString("title"); out.add(me); }
+            for (long t : ts) if (modeHit(t, t + len, now, since)) { ModeEvent me = new ModeEvent(); me.id = id; me.start = t; me.end = t + len; me.mode = m; me.title = e.optString("title"); out.add(me); }
         }
         if (gev != null) {
             k = gev.keys();
@@ -834,7 +909,7 @@ public final class Engine {
                 String id = k.next(); JSONObject g = gev.optJSONObject(id);
                 if (id.startsWith("_") || g == null || mine.contains("i:" + id) || (!g.optString("gid").isEmpty() && mine.contains("g:" + g.optString("gid")))) continue;
                 long st = g.optLong("start", 0), en = g.has("end") ? g.optLong("end", st) : st;
-                if (st <= now && now < en) { String m = modeOfRec(ix, g, id); if (!m.isEmpty()) { ModeEvent me = new ModeEvent(); me.id = id; me.start = st; me.end = en; me.mode = m; me.title = g.optString("title"); out.add(me); } }
+                if (modeHit(st, en, now, since)) { String m = modeOfRec(ix, g, id); if (!m.isEmpty()) { ModeEvent me = new ModeEvent(); me.id = id; me.start = st; me.end = en; me.mode = m; me.title = g.optString("title"); out.add(me); } }
             }
         }
         return out;
@@ -1007,6 +1082,10 @@ public final class Engine {
         if (mo != null && !mo.optBoolean("del", false) && !mo.optString("mode").isEmpty() && (mo.optLong("until", 0) == 0 || mo.optLong("until", 0) > now) && mo.optLong("at", 0) <= now) {
             JSONObject m = modeById(state, mo.optString("mode"));
             if (m != null) { best = new Active(); best.mode = m; best.modeId = mo.optString("mode"); best.src = "manual"; best.start = mo.optLong("at", 0); best.until = mo.optLong("until", 0); best.event = ""; best.title = ""; }
+        }
+        for (Started s : startModes(state, gev, now, r)) {
+            JSONObject m = modeById(state, s.mode); if (m == null || (best != null && s.at <= best.start)) continue;
+            best = new Active(); best.mode = m; best.modeId = s.mode; best.src = "task"; best.start = s.at; best.until = 0; best.item = s.id; best.event = ""; best.title = s.title;
         }
         for (ModeEvent e : modeEvents(state, gev, now)) {
             JSONObject m = modeById(state, e.mode); if (m == null) continue;

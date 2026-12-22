@@ -989,3 +989,5 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .cx-in input, .cx-in textarea { width: 100%; box-sizing: border-box; margin: 0; }
 .cx-grip { flex: none; width: 24px; line-height: 42px; text-align: center; color: var(--mute); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cx-b { flex: none; width: 32px; height: 42px; color: var(--mute); font-size: 14px; }
+.cx-go { display: block; margin: 0 auto; }
+.cx-on { text-align: center; margin: 0; }

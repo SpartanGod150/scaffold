@@ -486,6 +486,34 @@ t('a task and its events share reminders, mode and text; events before "Do it ag
   assert.deepStrictEqual(hits(), ['e1 09:55', 'e2 11:55', 'e3 13:55', 'e4 17:45']);
 });
 
+t('a started complex task: reminds at the start and every X until done; its mode ends when done, when another mode starts, or with Stop All', () => {
+  const mk = () => { const s = base(); Object.keys(s.tasks).forEach((k) => { s.tasks[k].active = false; }); const put = (m, r) => E.merge(s, JSON.parse(JSON.stringify(E.opPut(m, r, 'A', at('06:00')))));
+    ['m1', 'm2'].forEach((id) => put('modes', { id, name: id, list: 'black' })); put('cfg', { id: 'strict', on: true });
+    put('tasks', { id: 'h', title: 'H', push: 'nag', remind: 20, rfrom: '12:00', rto: '13:00', steps: [{ i: 'a', t: 'A' }, { i: 'b', t: 'B' }], cx: at('06:00'), from: '2026-01-01' }); return { s, put }; };
+  const act = (s, t) => { const a = E.activeMode(s, t); return a ? a.src + ' ' + a.mode.id : ''; }, D = E.DAY;
+  const times = (s, a, b) => { const o = []; for (let q = a; q < b; q += E.MIN) E.dueReminders(s, q, q + E.MIN).filter((h) => h.id === 'h').forEach((h) => o.push(E.hhmm(h.at))); return o; };
+  let { s, put } = mk(); E.merge(s, E.opStart('h', 'm1', 'A', at('09:05')));
+  assert.deepStrictEqual(times(s, at('09:00'), at('10:00')), ['09:05', '09:25', '09:45']);
+  assert.strictEqual(act(s, at('09:10')), 'task m1');
+  E.merge(s, E.opStep(s, 'h', 'a', true, 'A', at('09:30'), at('09:30'))); assert.strictEqual(act(s, at('09:31')), 'task m1');
+  assert.strictEqual(act(s, at('08:00') + D), 'task m1', 'the next day: until that list is finished');
+  assert.deepStrictEqual(times(s, at('00:00') + D - 1, at('00:30') + D), ['00:05', '00:25']);
+  ['a', 'b'].forEach((i, n) => E.merge(s, E.opStep(s, 'h', i, true, 'A', at('08:10') + D + n, at('08:10') + D)));
+  assert.strictEqual(act(s, at('08:11') + D), ''); assert.strictEqual(act(s, at('08:11') + 2 * D), '', 'finished for good');
+  ({ s, put } = mk()); E.merge(s, E.opStart('h', 'm1', 'A', at('09:05')));
+  put('events', { id: 'e', title: 'e', start: at('10:00'), end: at('11:00'), mode: 'm2' });
+  assert.deepStrictEqual(['09:59', '10:30', '11:30'].map((h) => act(s, at(h))), ['task m1', 'event m2', '']);
+  delete s.events.e; put('events', { id: 'e', title: 'e', start: at('10:00'), end: at('11:00'), mode: 'm1' }); assert.strictEqual(act(s, at('11:30')), 'task m1', 'the same mode');
+  E.merge(s, E.opPause(true, 'A', at('12:00'))); E.merge(s, E.opPause(false, 'A', at('12:05'))); assert.strictEqual(act(s, at('12:10')), '');
+  ({ s, put } = mk()); put('tasks', { id: 'l', title: 'L', dueOn: true, due: '10:00', lock: true, push: 'off', from: '2026-01-01' }); E.merge(s, E.opStart('h', 'm1', 'A', at('09:05')));
+  assert.strictEqual(act(s, at('10:05')), 'lock full'); const over = E.opStartsOver(s, 'A', at('10:05')); assert.ok(over);
+  E.merge(s, E.opComplete('l', 'full', 'A', at('10:10'), s)); assert.strictEqual(act(s, at('10:11')), '');
+  E.merge(s, over); assert.strictEqual(act(s, at('08:00') + D), '');
+  ({ s, put } = mk()); put('events', { id: 'e', title: 'e', start: at('10:00'), end: at('10:30'), mode: 'm2', link: { k: 'habit', id: 'h', o: 'e' } });
+  assert.deepStrictEqual([act(s, at('10:10')), act(s, at('10:40'))], ['event m2', ''], 'an event’s mode ends with it');
+  assert.deepStrictEqual(times(s, at('09:50'), at('10:55')), ['10:00', '10:20', '10:40']);
+});
+
 t('habits in a project leave its progress to the singles', () => {
   const s = base();
   addTodo(s, { id: 'a', title: 'A', project: 'p1' });
@@ -700,6 +728,10 @@ E.merge(fx, E.opTurn(fx, 'habit', 'turnA', { id: 'turnB', title: 'Back', date: '
 // Shared details: reminders that count from the event's start, and the task's mode.
 Object.assign(fx.tasks, E.opTask({ id: 'grpH', title: 'Shared', grp: 1, solo: ['gB'], mode: 'draw', push: 'off', rem: [{ m: 10, push: 'nag', at: 'start' }, { m: 5, push: 'nudge' }] }, 'A', at('06:00')).tasks);
 [['gA', '09:10'], ['gB', '10:45']].forEach(([id, h]) => Object.assign(fx.events, E.opPut('events', { id, title: id, start: at(h), end: at(h) + 6e5, mode: 'full', rem: [{ m: 15, push: 'nudge' }], link: { k: 'habit', id: 'grpH', o: id } }, 'A', at('06:00')).events));
+// Started complex tasks: by hand with a mode, and by an event.
+['goH', 'goE'].forEach((id) => Object.assign(fx.tasks, E.opTask({ id, title: id, push: 'nag', remind: 25, steps: [{ i: 'a', t: 'A' }], cx: at('06:00') }, 'A', at('06:00')).tasks));
+fx.steps = Object.assign(fx.steps || {}, E.opStart('goH', 'draw', 'A', at('07:00')).steps);
+Object.assign(fx.events, E.opPut('events', { id: 'gE', title: 'gE', start: at('13:05'), end: at('13:20'), link: { k: 'habit', id: 'goE', o: 'gE' } }, 'A', at('06:00')).events);
 fx.tasks.gym.active = false;
 E.merge(fx, E.opAck('n1', 'B', at('13:00')));
 // weekly / monthly boxes: old ticks and old holds, on a Monday (Nov 9)
