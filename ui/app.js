@@ -305,6 +305,7 @@
     miniNext: function () { var m = S.miniMonth; S.miniMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); render(); },
     calShow: function (el) { apply(E.opPut('marks', { id: 'cal:' + el.getAttribute('data-id'), hidden: !el.checked }, by(), now())); },
     calMode: function (m) { S.calList = m === 'list'; lsSet('scaffold-callist', S.calList ? '1' : '0'); render(); },
+    dayTag: function (k, x, el) { var r = el.getBoundingClientRect(); dayMenu(el, r.left, r.bottom + 4, true); },
     templates: function () { S.tpl = { ed: null }; S.calSel = {}; render(); window.scrollTo(0, 0); },
     tplBack: function () { S.tpl = null; render(); },
     tplNew: function () { tplNew(); },
@@ -934,7 +935,7 @@
     var cal = S.local.cal || {};
     var pv = S.pv;
     return '<div class="cal-layout' + (pv && pv.out ? ' noside' : '') + '">' + (pv && pv.out ? '' : calSide(v, key)) + '<div class="cal-main' + (pv ? ' pv' : '') + '">' +
-      '<div class="sec-head cal-top"><h2>' + esc(title) + '</h2><div class="row-btns"><button class="btn ghost sm" data-a="calPrev">‹</button><button class="btn ghost sm" data-a="calToday">Today</button><button class="btn ghost sm" data-a="calNext">›</button></div></div>' +
+      '<div class="sec-head cal-top"><h2>' + esc(title) + (v === 'day' ? dayTag(key) : '') + '</h2><div class="row-btns"><button class="btn ghost sm" data-a="calPrev">‹</button><button class="btn ghost sm" data-a="calToday">Today</button><button class="btn ghost sm" data-a="calNext">›</button></div></div>' +
       '<div class="cal-bar">' + seg([['month', 'Month'], ['week', 'Week'], ['day', 'Day']].concat(calRange() ? [['range', calRange().n + ' days']] : []), 'calView', v) +
       (v === 'day' && !pv ? seg([['cv', 'Timeline'], ['list', 'List']], 'calMode', calList() ? 'list' : 'cv') : '') +
       (gcals().length ? '<button class="btn ghost sm cal-cals-btn" data-a="calCals">Calendars</button>' : '') +
@@ -980,7 +981,7 @@
     });
     // Every event goes in; fitChips() hides what doesn't fit the box and shows "+N more" instead.
     var shown = chips.length ? chips.concat('<i class="chip more" style="display:none"></i>') : chips;
-    return '<button class="cal-day' + (k === E.dateKey(now()) ? ' today' : '') + (due ? ' due' : '') + (out ? ' out' : '') + '" style="--lanes:' + lanes + '" data-a="calPick" data-id="' + k + '"><b>' + label + '</b><span class="chips">' + shown.join('') + '</span></button>';
+    return '<button class="cal-day' + (k === E.dateKey(now()) ? ' today' : '') + (due ? ' due' : '') + (out ? ' out' : '') + '" style="--lanes:' + lanes + '" data-a="calPick" data-id="' + k + '"><b>' + label + '</b>' + dayTag(k) + '<span class="chips">' + shown.join('') + '</span></button>';
   }
   // One week row of the month grid. days: 7 of { t, label, out } or null (blank). Multi-day events are bars across it.
   function monthWeek(days) {
@@ -1083,7 +1084,7 @@
         }
       });
       var d = new Date(t);
-      heads += '<div class="cv-dh' + (k === today ? ' today' : '') + '" data-a="calPick" data-id="' + k + '"><small>' + DAYNAMES[d.getDay()] + '</small><b>' + d.getDate() + '</b></div>';
+      heads += '<div class="cv-dh' + (k === today ? ' today' : '') + '" data-a="calPick" data-id="' + k + '"><small>' + DAYNAMES[d.getDay()] + '</small><b>' + d.getDate() + '</b>' + (viewOnly ? '' : dayTag(k)) + '</div>';
       var blocks = layoutDay(items).map(function (it) {
         var a = it.a, r = a.rec, top = (it.s - d0) / 3600000 * HOUR_PX, h = Math.max(6, (it.e - it.s) / 3600000 * HOUR_PX - 2);   // true to the time: a 15-minute block is half a 30-minute one (the text shrinks, the box doesn't grow)
         var cls = 'cv-ev ' + (a.kind === 'habit' ? 'hb' + (a.done ? ' dn' : '') : 'ev') + (it.drag ? ' drag' : '') + (h < 34 ? ' short' : '') + (h < 20 ? ' tiny' : '') + (it.link ? ' lk' : '') + (it.sdone ? ' sdn' : '') + (it.hi ? ' hi' : '') + (it.col > 0 ? ' ov' : '') + (a.kind === 'event' && S.calSel && S.calSel[a.id] ? ' picked' : '');
@@ -3249,7 +3250,8 @@
   function applyRun(t, o) {   // o: { keys: the picked days } or { start }. → what it would do: { patch, gone, over: [events that stay in the way] }
     var all = evAll(), evs = {}, p = {}, placed = [], runs = [];
     Object.keys(all).forEach(function (id) { var e = all[id]; if (e && !e.del && !e.task && !calHidden(e.cal)) evs[id] = e; });
-    if (o.keys) o.keys.forEach(function (k) { var w = E.tplEvents(t, o.keys[0], k); placed = placed.concat(w); runs.push({ rec: { id: 'tday:' + k, tpl: t.id, from: o.keys[0], key: k, ev: {} }, w: w }); });
+    var from = o.keys && (o.from || o.keys[0]);
+    if (o.keys) o.keys.forEach(function (k) { var w = E.tplEvents(t, from, k); placed = placed.concat(w); runs.push({ rec: { id: 'tday:' + k, tpl: t.id, from: from, key: k, ev: {} }, w: w }); });
     else { placed = E.chainEvents(t, o.start); runs.push({ rec: { id: 'tch:' + E.uid(), tpl: t.id, start: o.start, ev: {} }, w: placed }); }
     var sw = E.tplSweep(evs, o.keys ? { days: o.keys } : { from: o.start, to: placed[placed.length - 1].end }, function (e) { return !e.ro && subOn(e); }), gone = {};
     sw.del.forEach(function (id) { gone[id] = 1; delEv(p, evs[id]); });
@@ -3286,7 +3288,7 @@
   function tplApply(t, o) {
     if (!(t.items || []).length && t.kind === 'chain') return toast('This chain has no events yet');
     if (t.kind === 'chain') return chainWhen(t, o || {});
-    if (o && o.keys) return applyConfirm(t, { keys: o.keys });
+    if (o && o.keys) return applyConfirm(t, { keys: o.keys, from: o.from });
     var L = E.tplDays(t), td = E.dateKey(now()), a = '', b = '', armed = false, down = null, m = new Date(E.fromKey(td)), y = m.getFullYear(), mo = m.getMonth();
     var plus = function (k, n) { return E.dateKey(E.addDays(E.fromKey(k), n)); };
     var pop = popCard('pop-date pop-days', '<h3>Which days?</h3><div class="dp-head"><button type="button" class="dp-n" data-n="-1">‹</button><b class="dp-t"></b><button type="button" class="dp-n" data-n="1">›</button></div><div class="dp-wd">' + DAYNAMES.map(function (d) { return '<i>' + d.slice(0, 2) + '</i>'; }).join('') + '</div><div class="dp-grid"></div>' +
@@ -3324,33 +3326,43 @@
       '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>Continue ›</button></div>');
     pop.box.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-no')) pop.close(); else if (b.hasAttribute('data-ok')) { var d = pop.box.querySelector('[name=d]').value, s = pop.box.querySelector('[name=s]').value; if (!d || !s) return; pop.close(); applyConfirm(t, { start: E.at(E.fromKey(d), s) }); } });
   }
+  // The Full Day template a day came from: { t: the template, run: that day's record }. It stays when the day's events are edited by hand.
+  function dayTpl(k) { var c = S.state.cfg || {}, run = c['tday:' + k], t = run && !run.del && c[run.tpl]; return t && !t.del ? { t: t, run: run } : null; }
+  function dayTag(k) {
+    var x = dayTpl(k); if (!x) return ''; var c = tplColor(x.t);
+    return '<span class="day-tag" data-a="dayTag" data-id="' + k + '" title="Template: ' + esc(tplName(x.t)) + '" style="--c:' + esc(c) + ';--ink:' + inkOn(c) + '">' + (x.t.emoji ? '<i>' + esc(x.t.emoji) + '</i>' : '') + '<em>' + esc(x.t.name || '') + '</em></span>';
+  }
+  // o.kind: only the templates of that type. On a day that has a template already, picking the same one puts the day back as it was.
   function tplPick(o) {   // from the calendar's right-click: which template
-    var L = tplList();
-    var pop = popCard('pop-tnew', '<h3>Apply a template</h3><p class="muted">' + keysText(o.keys) + '</p>' + (L.length ? '<div class="tm-list">' + L.map(function (t) {
-      return '<button type="button" class="tm-opt" data-t="' + esc(t.id) + '" style="--c:' + esc(tplColor(t)) + '"><i class="tm-dot" style="background:' + esc(tplColor(t)) + '"></i><span><b>' + esc(tplName(t)) + '</b><small>' + (t.kind === 'chain' ? 'Event Chain' : 'Full Day') + ' · ' + esc(tplSpan(t)) + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">No templates yet.</p>') +
+    var cur = o.keys.length === 1 && o.kind === 'day' ? dayTpl(o.day) : null, L = tplList().filter(function (t) { return !o.kind || (t.kind === 'chain') === (o.kind === 'chain'); });
+    var pop = popCard('pop-tnew', '<h3>' + (cur ? 'Change template' : o.kind === 'chain' ? 'Apply an Event Chain' : 'Apply a template') + '</h3><p class="muted">' + keysText(o.keys) + '</p>' + (L.length ? '<div class="tm-list">' + L.map(function (t) {
+      return '<button type="button" class="tm-opt' + (cur && cur.t.id === t.id ? ' on' : '') + '" data-t="' + esc(t.id) + '" style="--c:' + esc(tplColor(t)) + '"><i class="tm-dot" style="background:' + esc(tplColor(t)) + '"></i><span><b>' + esc(tplName(t)) + '</b><small>' + (t.kind === 'chain' ? 'Event Chain' : 'Full Day') + ' · ' + esc(tplSpan(t)) + (cur && cur.t.id === t.id ? ' · on this day now' : '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">No templates yet.</p>') +
       '<div class="pop-act"><button type="button" class="btn" data-all>Templates</button><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
     pop.box.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return; pop.close();
       if (b.hasAttribute('data-all')) return A.templates();
       var t = b.dataset.t && S.state.cfg[b.dataset.t]; if (!t) return;
-      tplApply(t, t.kind === 'chain' ? { day: o.day, time: o.time } : { keys: o.keys });
+      tplApply(t, t.kind === 'chain' ? { day: o.day, time: o.time } : { keys: o.keys, from: cur && cur.t.id === t.id ? cur.run.from : '' });
     });
   }
   // Right-click on the days (a finger: hold). A picked range of days is one thing: "Apply template to all".
-  function dayMenu(target, x, y) {
+  // solo: only that day (its tag was clicked).
+  function dayMenu(target, x, y, solo) {
     if (S.view !== 'calendar' || S.pv || S.tpl || S.modalOpen || document.querySelector('.top-layer')) return false;
-    var el = target.closest('.cal-main .cal-day[data-id], .cal-main .cv-dh[data-id], .cal-main .cv-col[data-day], .mm-g [data-mm]'); if (!el) return false;
+    var el = target.closest('.cal-main h2 .day-tag, .cal-main .cal-day[data-id], .cal-main .cv-dh[data-id], .cal-main .cv-col[data-day], .mm-g [data-mm]'); if (!el) return false;
     var k = el.getAttribute('data-id') || el.getAttribute('data-day'), col = el.matches('.cv-col'), v = calView(), all = null, a = calAnchor();
     if (v === 'range') all = rangeKeys(calRange()); else if (v === 'week') { all = []; for (var i = 0; i < 7; i++) all.push(E.dateKey(E.addDays(weekStart(a), i))); }
-    if (all && all.indexOf(k) < 0) all = null;
+    if (all && (solo || all.indexOf(k) < 0)) all = null;
     var m = col ? Math.max(0, Math.min(1425, Math.round((y - el.getBoundingClientRect().top) / HOUR_PX * 4) * 15)) : null, one = { keys: [k], day: k, time: m == null ? '' : clockOf(m) }, many = all && all.length > 1 ? { keys: all, day: k, time: one.time } : null;
     var dn = DAYNAMES[new Date(E.fromKey(k)).getDay()] + ', ' + shortDay(k);
     closeCalMenu();
     var b = document.createElement('div'); b.className = 'cal-menu'; b.id = 'cal-menu';
-    b.innerHTML = '<b class="cm-t">' + (many ? keysText(all) : dn) + '</b>' + (many ? '<button type="button" data-cm="all">📋 Apply template to all</button>' : '') + (!many || v === 'week' || v === 'range' ? '<button type="button" data-cm="one">📋 Apply template' + (many ? ' to ' + dn : '') + '</button>' : '');
+    var has = dayTpl(k), to = many ? ' to ' + dn : '', chains = tplList().some(function (t) { return t.kind === 'chain'; });
+    b.innerHTML = '<b class="cm-t">' + (many ? keysText(all) : dn) + (!many && has ? ' · ' + esc(tplName(has.t)) : '') + '</b>' + (many ? '<button type="button" data-cm="all">📋 Apply template to all</button>' : '') +
+      (has ? '<button type="button" data-cm="day">🔄 Change template' + (many ? ' of ' + dn : '') + '</button>' + (chains ? '<button type="button" data-cm="chain">⛓️ Apply an Event Chain' + to + '</button>' : '') : '<button type="button" data-cm="one">📋 Apply template' + to + '</button>');
     document.body.appendChild(b);
     b.style.left = Math.max(8, Math.min(window.innerWidth - b.offsetWidth - 8, x)) + 'px'; b.style.top = Math.max(8, Math.min(window.innerHeight - b.offsetHeight - 8, y)) + 'px';
-    b.addEventListener('click', function (e) { e.stopPropagation(); var q = e.target.closest('button'); if (!q) return; closeCalMenu(); tplPick(q.getAttribute('data-cm') === 'all' ? many : one); });
+    b.addEventListener('click', function (e) { e.stopPropagation(); var q = e.target.closest('button'); if (!q) return; closeCalMenu(); var w = q.getAttribute('data-cm'); tplPick(w === 'all' ? many : w === 'one' ? one : Object.assign({ kind: w }, one)); });
     setTimeout(function () { document.addEventListener('click', outsideCalMenu, true); }, 0);
     return true;
   }
