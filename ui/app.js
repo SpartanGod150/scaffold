@@ -1937,7 +1937,7 @@
     function next() {
       var t = tabs(), i = cur(); if (i >= t.length - 1) return false;
       show(t[i + 1].getAttribute('data-etab'));
-      if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] select'); if (el) el.focus(); }
+      if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] .dd'); if (el) el.focus(); }
       return true;
     }
     function prev() {
@@ -3316,9 +3316,77 @@
       });
     });
   }
+  // Drop-down lists: every <select> gets a button and our own list. The <select> stays (hidden) and keeps the value.
+  var ddClose = null;
+  function openDrop(sel, btn) {
+    if (ddClose) ddClose();
+    var m = document.createElement('div'), opts = [].slice.call(sel.options), at = Math.max(0, sel.selectedIndex), typed = '', typedAt = 0;
+    m.className = 'dd-list'; m.setAttribute('role', 'listbox');
+    m.innerHTML = opts.map(function (o, i) { return '<button type="button" tabindex="-1" role="option" class="dd-o' + (i === sel.selectedIndex ? ' on' : '') + '" aria-selected="' + (i === sel.selectedIndex) + '" data-i="' + i + '"><i>✓</i><span>' + esc(o.text) + '</span></button>'; }).join('');
+    document.body.appendChild(m); btn.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
+    var r;
+    function place() {
+      r = btn.getBoundingClientRect(); m.style.maxHeight = '340px'; var below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+      m.style.minWidth = Math.min(r.width, window.innerWidth - 16) + 'px';
+      var up = m.offsetHeight > below && above > below; m.style.maxHeight = Math.max(120, Math.min(340, up ? above : below)) + 'px';
+      m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, r.left)) + 'px';
+      m.style.top = (up ? r.top - m.offsetHeight - 6 : r.bottom + 6) + 'px';
+    }
+    place();
+    var mark = function (i, see) { at = i; [].forEach.call(m.children, function (b, k) { b.classList.toggle('at', k === i); }); if (see && m.children[i]) m.children[i].scrollIntoView({ block: 'nearest' }); };
+    var pick = function (i) {
+      close(); if (i === sel.selectedIndex) return;
+      sel.selectedIndex = i; sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    var key = function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var k = e.key, n = opts.length;
+      if (k === 'Tab') return close();
+      e.stopImmediatePropagation(); e.preventDefault();
+      if (k === 'Escape') close();
+      else if (k === 'Enter' || (k === ' ' && !typed)) pick(at);
+      else if (k === 'ArrowDown') mark(Math.min(n - 1, at + 1), true);
+      else if (k === 'ArrowUp') mark(Math.max(0, at - 1), true);
+      else if (k === 'Home') mark(0, true);
+      else if (k === 'End') mark(n - 1, true);
+      else if (k.length === 1) {   // typing jumps to the option that starts with it
+        var t = Date.now(); typed = (t - typedAt > 900 ? '' : typed) + k.toLowerCase(); typedAt = t;
+        for (var i = 0; i < n; i++) if (opts[i].text.toLowerCase().replace(/^[^\p{L}\p{N}]+/u, '').indexOf(typed) === 0) { mark(i, true); break; }
+      }
+    };
+    var out = function (e) { if (m.contains(e.target)) return; if (e.type === 'resize') return place();   // e.g. the phone's keyboard going away
+      if (e.type === 'scroll') { if (Math.abs(btn.getBoundingClientRect().top - r.top) > 2) close(); return; }
+      e.stopPropagation(); e.preventDefault(); close(); };   // a click outside only closes the list
+    function close() {
+      ddClose = null; m.remove(); btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
+      window.removeEventListener('keydown', key, true); ['click', 'scroll', 'resize'].forEach(function (ev) { window.removeEventListener(ev, out, true); });
+    }
+    ddClose = close; mark(at, true);
+    m.addEventListener('mousemove', function (e) { var b = e.target.closest('.dd-o'); if (b) mark(+b.getAttribute('data-i')); });
+    m.addEventListener('mousedown', function (e) { e.preventDefault(); });   // the focus stays on the button
+    m.addEventListener('click', function (e) { e.stopPropagation(); var b = e.target.closest('.dd-o'); if (b) pick(+b.getAttribute('data-i')); });
+    window.addEventListener('keydown', key, true);
+    ['click', 'scroll', 'resize'].forEach(function (ev) { window.addEventListener(ev, out, true); });   // the click that opened it is already past this point
+  }
+  var SELDESC = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+  function upgradeSelects(root) {
+    (root.matches && root.matches('select') ? [root] : [].slice.call(root.querySelectorAll ? root.querySelectorAll('select') : [])).forEach(function (sel) {
+      if (sel.hasAttribute('data-dd')) return;
+      sel.setAttribute('data-dd', '');
+      var btn = document.createElement('button'), text = document.createElement('span'); btn.type = 'button'; btn.className = 'dd ' + (sel.className || ''); btn.disabled = sel.disabled;
+      btn.setAttribute('aria-haspopup', 'listbox'); btn.setAttribute('aria-expanded', 'false'); btn.appendChild(text);
+      var paint = function () { var o = sel.options[sel.selectedIndex]; text.textContent = o ? o.text : ''; };
+      Object.defineProperty(sel, 'value', { configurable: true, get: function () { return SELDESC.get.call(sel); }, set: function (v) { SELDESC.set.call(sel, v); paint(); } });
+      sel.addEventListener('change', paint);
+      sel.insertAdjacentElement('afterend', btn); paint();
+      btn.addEventListener('click', function (e) { e.preventDefault(); openDrop(sel, btn); });
+      btn.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openDrop(sel, btn); } });
+    });
+  }
   (function () {
-    var mo = new MutationObserver(function (muts) { muts.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) upgradePickers(n); }); }); });
-    mo.observe(document.body, { childList: true, subtree: true }); upgradePickers(document.body);
+    var up = function (n) { upgradePickers(n); upgradeSelects(n); };
+    var mo = new MutationObserver(function (muts) { muts.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) up(n); }); if (ddClose && m.removedNodes.length && !document.querySelector('.dd.open')) ddClose(); }); });
+    mo.observe(document.body, { childList: true, subtree: true }); up(document.body);
   })();
 
   // ---- emoji: most used first, then a full picker with a box for any emoji ----
