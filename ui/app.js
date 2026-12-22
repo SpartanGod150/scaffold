@@ -315,7 +315,7 @@
     tplInfo: function () { tplInfoBox(S.tpl.ed, 'OK', function (t) { S.tpl.ed = t; S.tpl.dirty = true; render(); }); },
     tplCopy: function () { tplCopyDay(); },
     tplPage: function (n) { S.tpl.page = (S.tpl.page || 0) + (+n); render(); },
-    tplCancel: function () { var out = function () { S.tpl = { ed: null }; render(); }; if (S.tpl.dirty) confirmBox('Leave without saving?', S.tpl.isNew ? 'This template isn’t saved yet.' : 'Your changes to this template will be lost.', 'Leave', out, true); else out(); },
+    tplCancel: function () { var out = function () { S.tpl = S.tpl.back ? null : { ed: null }; render(); }; if (S.tpl.dirty) confirmBox('Leave without saving?', S.tpl.isNew ? 'This template isn’t saved yet.' : 'Your changes to this template will be lost.', 'Leave', out, true); else out(); },
     tplSave: function () { tplSave(); },
     chainAdd: function () { tplItemEdit({ len: 60 }); },
     chainLen: function (i, by5) { var x = tplItem(i); x.len = Math.max(5, Math.min(1435, (by5 > 0 ? Math.floor(x.len / 5) : Math.ceil(x.len / 5)) * 5 + (+by5))); S.tpl.dirty = true; render(); },
@@ -1205,6 +1205,7 @@
     var n = selCount(), m = document.createElement('div'); m.className = 'cal-menu'; m.id = 'cal-menu';
     m.innerHTML = '<b class="cm-t">' + n + ' event' + (n > 1 ? 's' : '') + ' picked</b>' +
       '<button type="button" data-cm="move">📅 Move all events to…</button>' +
+      '<button type="button" data-cm="tpl">📋 Save in template…</button>' +
       '<button type="button" class="cm-danger" data-cm="delete">🗑️ Delete all events</button>';
     document.body.appendChild(m);
     m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, x)) + 'px';
@@ -1213,7 +1214,7 @@
       e.stopPropagation();
       var b = e.target.closest('button'); if (!b) return;
       closeCalMenu();
-      if (b.getAttribute('data-cm') === 'move') moveSelTo(); else delSel();
+      var w = b.getAttribute('data-cm'); if (w === 'move') moveSelTo(); else if (w === 'tpl') selToTpl(); else delSel();
     });
     setTimeout(function () { document.addEventListener('click', outsideCalMenu, true); }, 0);
   }
@@ -3051,7 +3052,7 @@
   function wireSrc(main, to) {
     var side = main.querySelector('.tm-side'), d = null, ended = 0; if (!side) return;
     side.scrollTop = S.tpl.sy || 0; side.scrollLeft = S.tpl.sx || 0;
-    side.addEventListener('scroll', function () { S.tpl.sy = side.scrollTop; S.tpl.sx = side.scrollLeft; });
+    side.addEventListener('scroll', function () { if (S.tpl) S.tpl.sy = side.scrollTop, S.tpl.sx = side.scrollLeft; });
     side.addEventListener('contextmenu', function (e) { if (e.target.closest('.tm-src')) e.preventDefault(); });
     side.addEventListener('click', function (e) { var b = e.target.closest('[data-src]'); if (!b || Date.now() - ended < 400) return; var x = srcItem(b.getAttribute('data-src')); if (x) to.click(x); });
     function begin() {
@@ -3121,7 +3122,7 @@
     if (S.tpl.ed.kind === 'chain') return wireChain(main);
     var sc = main.querySelector('.cv-scroll'), body = sc.querySelector('.cv-body'), t = S.tpl.ed, d = null, ended = 0;
     fitTimeline(); if (S.tpl.scroll == null) S.tpl.scroll = 7 * HOUR_PX; sc.scrollTop = S.tpl.scroll;
-    sc.addEventListener('scroll', function () { S.tpl.scroll = sc.scrollTop; });
+    sc.addEventListener('scroll', function () { if (S.tpl) S.tpl.scroll = sc.scrollTop; });
     var add = function (col, a, b) { tplItemEdit({ d: +col.dataset.tcol, a: a, b: b }); };
     main.addEventListener('click', function (e) {
       if (Date.now() - ended < 400) return;
@@ -3280,11 +3281,58 @@
     return c;
   }
   function dayItems(dk, d) {
-    var d0 = E.at(E.fromKey(dk), '00:00');
-    return shownAgenda(E.fromKey(dk)).filter(function (a) { return a.kind === 'event' && E.dateKey(a.rec.start) === dk && (a.rec.allDay ? (a.rec.end || 0) - a.rec.start < 1.5 * E.DAY : (a.rec.end || 0) - a.rec.start < E.DAY); }).map(function (a) {
-      var r = a.rec, x = Object.assign({ i: E.uid(), d: d }, evPlain(r)), of = function (t) { var n = new Date(t); return n.getHours() * 60 + n.getMinutes(); };
-      if (r.allDay) { x.allDay = true; x.a = 540; x.b = 600; } else { x.a = of(r.start); x.b = x.a + Math.max(5, Math.round(((r.end || r.start) - r.start) / E.MIN)); }
-      return x;
+    return shownAgenda(E.fromKey(dk)).filter(function (a) { return a.kind === 'event' && E.dateKey(a.rec.start) === dk && !evWide(a.rec); }).map(function (a) { return evItem(a.rec, d); });
+  }
+  function evWide(r) { var len = (r.end || r.start) - r.start; return r.allDay ? len >= 1.5 * E.DAY : len >= E.DAY; }   // it takes several days
+  function evItem(r, d) {
+    var x = Object.assign({ i: E.uid(), d: d }, evPlain(r)), n = new Date(r.start);
+    if (r.allDay) { x.allDay = true; x.a = 540; x.b = 600; } else { x.a = n.getHours() * 60 + n.getMinutes(); x.b = x.a + Math.max(5, Math.round(((r.end || r.start) - r.start) / E.MIN)); }
+    return x;
+  }
+  // ---- picked events → "Save in template…": a template you have, or a new one. It opens with the events in it; nothing is saved before Save.
+  function selToTpl() {
+    var all = evAll(), evs = Object.keys(S.calSel || {}).map(function (id) { return all[id]; }).filter(function (e) { return e && !e.del; }).sort(function (a, b) { return a.start - b.start || (a.end || 0) - (b.end || 0); });
+    var wide = evs.filter(evWide).length; evs = evs.filter(function (e) { return !evWide(e); });
+    if (!evs.length) return toast('Events that take several days can’t go in a template');
+    var k0 = E.dateKey(evs[0].start), off = function (e) { return E.daysBetween(E.fromKey(k0), E.fromKey(E.dateKey(e.start))); }, need = off(evs[evs.length - 1]) + 1, dow = new Date(evs[0].start).getDay();
+    var timed = evs.filter(function (e) { return !e.allDay; }), many = function (n, w) { return n + ' ' + w + (n > 1 ? 's' : ''); };
+    var open = function (t, items, page, isNew, notes) {
+      t.items = (t.items || []).concat(items); if (wide) notes.push(many(wide, 'event') + ' left out (several days long)');
+      S.calSel = {}; S.tpl = { ed: t, page: 0, dirty: true, isNew: isNew, back: true };
+      if (t.kind !== 'chain') { tplPages(t).some(function (p, i) { if (p.indexOf(page) < 0) return false; S.tpl.page = i; return true; }); var a = items.filter(function (x) { return !x.allDay; })[0]; if (a) S.tpl.scroll = Math.max(0, a.a / 60 - 1) * HOUR_PX; }
+      render(); window.scrollTo(0, 0); toast('📋 ' + many(items.length, 'event') + ' added. Press Save to keep ' + (items.length > 1 ? 'them' : 'it') + (notes.length ? ' · ' + notes.join(' · ') : ''));
+    };
+    var chain = function (t, isNew) {
+      if (!timed.length) return toast('All-day events can’t go in an Event Chain');
+      var gap = timed.some(function (e, i) { return i && e.start > timed[i - 1].end; }), notes = [];
+      if (gap) notes.push('the free time between them isn’t kept'); if (timed.length < evs.length) notes.push(many(evs.length - timed.length, 'all-day event') + ' left out');
+      open(t, timed.map(function (e) { var x = evItem(e, 0); x.len = Math.min(1439, x.b - x.a); delete x.a; delete x.b; delete x.d; return x; }), 0, isNew, notes);
+    };
+    // Full Day: which day of the template the first event goes to. Locked to weekdays: its own weekday.
+    var full = function (t, isNew) {
+      var tot = E.tplDays(t), lock = t.unit === 'weeks' && t.lock;
+      if (need > tot) {
+        var u = t.unit || 'days', size = tot / Math.max(1, +t.n || 1), n = Math.ceil(need / size); if (n > 12) return toast('These events are too many days apart for this template');
+        return confirmBox('Make it longer?', 'These events cover ' + need + ' days, but “' + t.name + '” lasts ' + tplSpan(t).split(' · ')[0] + '. It would last ' + n + ' ' + u + '.', 'Make it longer', function () { t.n = n; t.unit = u; full(t, isNew); });
+      }
+      var put = function (d0) { open(t, evs.map(function (e) { return evItem(e, (d0 + off(e)) % tot); }), d0, isNew, []); }, at = [];
+      for (var d = 0; d < tot; d++) if (lock ? d % 7 === dow : d + need <= tot) at.push(d);
+      if (at.length < 2 || isNew) return put(at[0]);
+      var pop = popCard('pop-tcopy', '<h3>' + esc(tplName(t)) + '</h3><label class="field">' + (need > 1 ? 'The first event goes on' : evs.length > 1 ? 'They go on' : 'It goes on') + '<select name="to">' + at.map(function (d) { return '<option value="' + d + '">' + tplDayName(t, d) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>Add</button></div>');
+      pop.box.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-no')) pop.close(); else if (b.hasAttribute('data-ok')) { var v = +pop.box.querySelector('[name=to]').value; pop.close(); put(v); } });
+    };
+    var opt = function (attr, c, name, sub) { return '<button type="button" class="tm-opt" ' + attr + ' style="--c:' + esc(c) + '"><i class="tm-dot" style="background:' + esc(c) + '"></i>' + '<span><b>' + name + '</b><small>' + sub + '</small></span></button>'; };
+    var L = tplList(), pop = popCard('pop-tnew', '<h3>Save in template</h3><p class="muted">' + many(evs.length, 'event') + (need > 1 ? ' · ' + need + ' days' : '') + '</p><div class="tm-list">' +
+      L.map(function (t) { return opt('data-t="' + esc(t.id) + '"', tplColor(t), esc(tplName(t)), (t.kind === 'chain' ? 'Event Chain' : 'Full Day') + ' · ' + esc(tplSpan(t))); }).join('') +
+      '</div><div class="tm-new"><span>New:</span><button type="button" class="btn sm" data-k="day">＋ Full Day</button>' + (timed.length ? '<button type="button" class="btn sm" data-k="chain">＋ Event Chain</button>' : '') +
+      '</div><div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return; pop.close();
+      var k = b.getAttribute('data-k'), t = b.dataset.t && S.state.cfg[b.dataset.t];
+      if (t) { t = JSON.parse(JSON.stringify(t)); return t.kind === 'chain' ? chain(t, false) : full(t, false); }
+      if (!k) return;
+      tplInfoBox(Object.assign({ id: 'tpl:' + E.uid(), kind: k, items: [] }, k === 'chain' ? {} : { n: need > 12 ? Math.ceil(need / 7) : need, unit: need > 12 ? 'weeks' : 'days' }), 'Continue', function (n) { return k === 'chain' ? chain(n, true) : full(n, true); });
     });
   }
   function tplCopyDay() {
@@ -3337,7 +3385,7 @@
       });
       mergePatch(p, E.opPut('cfg', Object.assign({}, run, { ev: u.ev }), by(), now()));
     });
-    apply(p); S.ev = null; S.evIx = null; S.tpl = { ed: null }; render();
+    apply(p); S.ev = null; S.evIx = null; S.tpl = S.tpl.back ? null : { ed: null }; render();   // back: it was opened from the calendar
     if (days) toastUndo('Saved · ' + days + (days > 1 ? ' coming days follow it' : ' coming day follows it'), undoThis(), 8000); else toast('Saved');
   }
   // Undo of one precise step, even if something else changed after it.

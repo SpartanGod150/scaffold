@@ -956,3 +956,5 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
   .tm-side h4, .tm-side h4:first-child { margin: 10px 2px 2px; } .tm-side h4:first-child { margin-top: 4px; }
   .tm-src { max-width: none; touch-action: pan-y; }
 }
+.tm-new { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.tm-new span { color: var(--mute); font-size: 14px; }
