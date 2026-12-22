@@ -317,7 +317,7 @@
     tplPage: function (n) { S.tpl.page = (S.tpl.page || 0) + (+n); render(); },
     tplCancel: function () { var out = function () { S.tpl = S.tpl.back ? null : { ed: null }; render(); }; if (S.tpl.dirty) confirmBox('Leave without saving?', S.tpl.isNew ? 'This template isn’t saved yet.' : 'Your changes to this template will be lost.', 'Leave', out, true); else out(); },
     tplSave: function () { tplSave(); },
-    chainAdd: function () { tplItemEdit({ len: 60 }); },
+    chainAdd: function () { tplItemEdit({ len: 60 }, true); },
     chainLen: function (i, by5) { var x = tplItem(i); x.len = Math.max(5, Math.min(1435, (by5 > 0 ? Math.floor(x.len / 5) : Math.ceil(x.len / 5)) * 5 + (+by5))); S.tpl.dirty = true; render(); },
     pvPen: function () { if (S.pv.pick) pvWithPick(); else pvGo({ blank: true }); },
     pvNext: function () { if (S.pv.pick) pvWithPick(); },
@@ -1960,6 +1960,7 @@
   // Tabs for the habit and task editors: every field stays in the one form (so saving reads them all); a tab only shows its own part.
   function etabs(list) { return '<div class="seg etabs">' + list.map(function (x, i) { return '<button type="button" class="seg-b' + (i ? '' : ' on') + '" data-etab="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
   function epane(id, html, on) { return '<div class="etab" data-etab-pane="' + id + '"' + (on ? '' : ' style="display:none"') + '>' + html + '</div>'; }
+  // opts.start: the tab it opens on; going back (Backspace) stops there.
   // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
@@ -1979,7 +1980,7 @@
       return true;
     }
     function prev() {
-      var t = tabs(), i = cur(); if (i <= 0) return false;
+      var t = tabs(), i = cur(); if (i <= 0 || (opts.start && t[i].getAttribute('data-etab') === opts.start)) return false;
       show(t[i - 1].getAttribute('data-etab')); return true;
     }
     if (opts && opts.next) {
@@ -2004,6 +2005,7 @@
     }
     f.addEventListener('click', function (e) { var b = e.target.closest('[data-etab]'); if (b) show(b.getAttribute('data-etab')); if (e.target.closest('[data-etab-next]')) next(); });
     f.addEventListener('invalid', function (e) { var p = e.target.closest && e.target.closest('[data-etab-pane]'); if (p) show(p.getAttribute('data-etab-pane')); }, true);   // a required field on another tab opens its tab
+    if (opts && opts.start) show(opts.start);
   }
   // "Deadline at": a fixed time, or the end of the event linked to the habit / task (the deadline then follows the event when it moves).
   function dlModeField(t) {
@@ -3110,9 +3112,9 @@
   }
   function tplItem(i) { return (S.tpl.ed.items || []).filter(function (x) { return x.i === i; })[0]; }
   // The event editor, on an event of the template (x: an existing one, or { d, a, b } / { len } for a new one).
-  function tplItemEdit(x) {
+  function tplItemEdit(x, askWhen) {   // askWhen: nobody picked its time yet, so it opens on When
     var t = S.tpl.ed, old = x.i ? x : null, ev = JSON.parse(JSON.stringify(x)); delete ev.i;
-    openEventEditor(Object.assign({ title: '' }, ev), { tpl: t, item: old, x: ev,
+    openEventEditor(Object.assign({ title: '' }, ev), { tpl: t, item: old, x: ev, askWhen: !!askWhen,
       save: function (n) { n.i = old ? old.i : E.uid(); if (old) t.items[t.items.indexOf(old)] = n; else (t.items = t.items || []).push(n); S.tpl.dirty = true; },
       del: function () { t.items.splice(t.items.indexOf(old), 1); S.tpl.dirty = true; closeModal(); } });
   }
@@ -3150,7 +3152,7 @@
       click: function (it) {   // no drag: the editor, on the first free hour of the first day on screen
         var day = tplPages(t)[S.tpl.page || 0][0], a = 480, busy = function (m) { return (t.items || []).some(function (x) { return !x.allDay && (x.d || 0) === day && x.a < m + 60 && x.b > m; }); };
         while (a < 1380 && busy(a)) a += 15; if (busy(a)) a = 480;
-        tplItemEdit(Object.assign(it, { d: day, a: a, b: a + 60 }));
+        tplItemEdit(Object.assign(it, { d: day, a: a, b: a + 60 }), true);
       }
     });
     function begin() { d.on = true; S.dragging = true; if (d.el) d.el.classList.add('dragging'); try { body.setPointerCapture(d.pid); } catch (x) {} }
@@ -3202,7 +3204,7 @@
       },
       out: clear,
       drop: function (it) { it.len = 60; tplPush(it); var L = S.tpl.ed.items; L.splice(at, 0, L.pop()); },
-      click: function (it) { it.len = 60; tplItemEdit(it); }
+      click: function (it) { it.len = 60; tplItemEdit(it, true); }
     });
     main.addEventListener('click', function (e) { var it = e.target.closest('[data-titem]'); if (it) tplItemEdit(tplItem(it.getAttribute('data-titem'))); });
     box.addEventListener('pointerdown', function (e) {
@@ -3599,13 +3601,14 @@
       evSub = ro ? '' : '<label class="check"><input type="checkbox" name="sub"> Substitutable by template <small class="muted">(applying a template can replace it)</small></label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
     if (tp) { evRepeat = evMonthly = evSub = evSync = ''; if (tp.tpl.kind === 'chain') evAllDay = ''; evTimes = tplWhen(tp); }
-    // Tabs (0.7.22, the user's pick): Basics · When · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
+    // Tabs (0.7.22, the user's pick; a new event starts with When): Basics · When · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
     var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' + evTitle + evAllDay + evTimes + evDesc + evMonthly
-      : sessBox + etabs([['basics', 'Basics'], ['when', 'When'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['focus', 'Focus']] : [])) +
+      : sessBox + etabs((isNew && !(tp && tp.item) ? [['when', 'When'], ['basics', 'Basics']] : [['basics', 'Basics'], ['when', 'When']]).concat([['links', 'Links'], ['remind', 'Reminders']], strict() ? [['focus', 'Focus']] : [])) +
         epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
         epane('links', linkSel()) + epane('remind', evRem) + epane('focus', evMode);
     $modal.innerHTML = modalShell(tp ? tp.item ? 'Edit template event' : 'New template event' : isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, tp ? !!tp.item : !isNew && !ro);
-    if (!ro) wireTabs(document.getElementById('editor'), null, { next: true });
+    // A new event: When comes before Basics (user, 2026-12-22). When the day and time were picked on the calendar already, it opens on Basics.
+    if (!ro) wireTabs(document.getElementById('editor'), null, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics' });
     var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     var rdMine = false; if (!tp) whenRules(); else if (f.start) { var len0 = minOf(f.end.value) - minOf(f.start.value); f.start.addEventListener('change', function () { f.end.value = clockOf(minOf(f.start.value) + len0); }); f.end.addEventListener('change', function () { len0 = minOf(f.end.value) - minOf(f.start.value); }); }
     function whenRules() {
