@@ -554,7 +554,7 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .hi-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--card); border-left: 4px solid var(--c); }
 .cv.hiing .cv-ev:not(.hi) { opacity: .3; }
 .cv-ev.hi { box-shadow: 0 0 0 2px #fff, 0 0 12px var(--c); z-index: 2; }
-.cv-ev.sdn { opacity: .55; }
+.cv-ev.sdn, .chip.ev.sdn { opacity: .55; }
 
 /* v0.5: restriction modes */
 .pill.mode-chip { background: var(--card); border: 1px solid var(--c); color: var(--txt); }

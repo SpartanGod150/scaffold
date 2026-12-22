@@ -976,7 +976,7 @@
   function monthCell(t, label, out, lanes) {
     var k = E.dateKey(t), chips = [], due = false;
     shownAgenda(t).forEach(function (a) {
-      if (a.kind === 'event' && monthlyOn(a.rec)) { if (!multiDay(a.rec)) chips.push('<i class="chip ev' + mDrag(a) + ' data-sel="' + esc(a.id) + '" style="background:' + evColor(a.rec) + ';color:' + inkOn(evColor(a.rec)) + '">' + esc(a.rec.title) + '</i>'); }
+      if (a.kind === 'event' && monthlyOn(a.rec)) { if (!multiDay(a.rec)) { var dn = evDone(a.rec); chips.push('<i class="chip ev' + (dn ? ' sdn' : '') + mDrag(a) + ' data-sel="' + esc(a.id) + '" style="background:' + evColor(a.rec) + ';color:' + inkOn(evColor(a.rec)) + '">' + (dn ? '✓ ' : '') + esc(a.rec.title) + '</i>'); } }
       else if (a.kind === 'todo' && a.rec.monthly && !a.done) { due = true; chips.push('<i class="chip dl">' + esc(a.rec.title) + ' Deadline</i>'); }
     });
     // Every event goes in; fitChips() hides what doesn't fit the box and shows "+N more" instead.
@@ -992,7 +992,7 @@
     return '<div class="cal-week" style="--lanes:' + bars.lanes + '">' + days.map(function (x) { return x ? monthCell(x.t, x.label, x.out, used(x)) : '<i class="cal-blank"></i>'; }).join('') +
       bars.map(function (b) {
         var c = evColor(b.a.rec);
-        return '<button class="chip ev mbar' + (b.cl ? ' bar cl' : '') + (b.cr ? ' bar cr' : '') + mDrag(b.a) + ' data-a="editEvent" data-id="' + b.a.id + '" style="--c0:' + (c0 + b.i0) + ';--n:' + (b.i1 - b.i0 + 1) + ';--lane:' + b.lane + ';background:' + c + ';color:' + inkOn(c) + '">' + esc(b.a.rec.title) + '</button>';
+        var dn = evDone(b.a.rec); return '<button class="chip ev mbar' + (dn ? ' sdn' : '') + (b.cl ? ' bar cl' : '') + (b.cr ? ' bar cr' : '') + mDrag(b.a) + ' data-a="editEvent" data-id="' + b.a.id + '" style="--c0:' + (c0 + b.i0) + ';--n:' + (b.i1 - b.i0 + 1) + ';--lane:' + b.lane + ';background:' + c + ';color:' + inkOn(c) + '">' + (dn ? '✓ ' : '') + esc(b.a.rec.title) + '</button>';
       }).join('') + '</div>';
   }
   // Month view: events can be dragged to another day (same time). Not repeats made here (edit the series) or read-only calendars.
@@ -1067,6 +1067,13 @@
     return out;
   }
 
+  // An event whose task / habit is done (or whose session ended): shown faded with a ✓, in the all-day row and the month too.
+  var _dix = null;
+  function evDone(r) {
+    if (!_dix) { _dix = E.linkIndex(S.state); setTimeout(function () { _dix = null; }, 0); }   // one look-up per drawing
+    var L = E.linkOf(_dix, r), ss = L && (S.state.sess || {})[E.sessKey(L, r)]; return !!(L && ((ss && ss.done) || E.linkDone(S.state, L.link, r.start)));
+  }
+
   // Week / day timeline: events solid, habits dotted and see-through (done ones stronger). Tap empty time = new event.
   function calTimeline(keys, viewOnly) {
     var today = E.dateKey(now()), heads = '', cols = '', ix = E.linkIndex(S.state), hi = !viewOnly && S.calHi;
@@ -1102,7 +1109,7 @@
       (keys.length > 1 ? '<div class="cv-row" style="' + grid + '"><i></i>' + heads + '</div>' : '') +
       (anyAll ? '<div class="cv-row cv-alls" style="' + grid + '"><i class="cv-gut" style="grid-row:1 / span ' + bars.lanes + '">all day</i>' + bars.map(function (b) {
         var c = evColor(b.a.rec);
-        return '<button class="chip ev bar' + (b.cl ? ' cl' : '') + (b.cr ? ' cr' : '') + (S.calSel && S.calSel[b.a.id] ? ' picked' : '') + '" data-a="editEvent" data-id="' + b.a.id + '" style="grid-column:' + (b.i0 + 2) + ' / ' + (b.i1 + 3) + ';grid-row:' + (b.lane + 1) + ';background:' + c + ';color:' + inkOn(c) + '">' + esc(b.a.rec.title) + '</button>';
+        var dn = evDone(b.a.rec); return '<button class="chip ev bar' + (dn ? ' sdn' : '') + (b.cl ? ' cl' : '') + (b.cr ? ' cr' : '') + (S.calSel && S.calSel[b.a.id] ? ' picked' : '') + '" data-a="editEvent" data-id="' + b.a.id + '" style="grid-column:' + (b.i0 + 2) + ' / ' + (b.i1 + 3) + ';grid-row:' + (b.lane + 1) + ';background:' + c + ';color:' + inkOn(c) + '">' + (dn ? '✓ ' : '') + esc(b.a.rec.title) + '</button>';
       }).join('') + '</div>' : '') +
       '<div class="cv-scroll"><div class="cv-body" style="' + grid + ';height:' + 24 * HOUR_PX + 'px"><div class="cv-hours">' + hours + '</div>' + cols + '</div></div></div>';
   }
@@ -1740,23 +1747,15 @@
   // Settings in groups (user, 2026-12-01): Setup, This device, Updates, and Developer on the dev's devices only.
   // No Emergency stop panel: the top bar's "Stop all" / "Resume" button does it.
   // "What's new" for the latest main version (user, 2026-12-01: Claude drafts each one, the user approves; small updates get none).
-  var WHATS_NEW = { v: '0.7', items: [
-    '<b>Connecting devices:</b> Settings → Setup → ＋ Add a device shows a QR code for phones and a 6-character code for computers.',
-    '<b>Presence features</b> (locks and blocking) start off. Turn them on in Settings → Setup.',
-    '<b>Sign in with Google:</b> your Google Calendar shows up in Scaffold with one tap, on any device, and events you make in Scaffold go to Google.',
-    '<b>Website blocking</b> now works in Chrome, Edge, Firefox, Brave, Vivaldi, Safari and Opera.',
-    '<b>Projects:</b> add tasks you already have, and set the progress bar by hand if you want.',
-    '<b>Pop-ups:</b> “Later” and “Got it” close them on every device. On phones, a pop-up left alone closes after a minute (its notification stays).',
-    '<b>Lock screen:</b> allowed apps open from a home-screen-style picker.',
-    '<b>Habits:</b> the % now comes from each habit’s last 10 times.',
-    '<b>Settings</b> are sections: tap Setup, This device or Updates to open it.',
-    '<b>Habit, task and event editors</b> have tabs (Basics, When, Reminders, Focus; events also Links).',
-    '<b>Own pickers:</b> dates, times, emojis and colors use Scaffold’s own pickers. Your own colors are saved, and the emojis and colors you use most come first.',
-    '<b>Event colors:</b> pick any color for an event (＋ in the color row). It shows in Google Calendar as a custom color. The Edit button next to ＋ lets you reorder, remove and add colors.',
-    '<b>iPhone:</b> open Scaffold in Safari and tap Share → Add to Home Screen. It’s the same app, without the locks.',
-    '<b>Android:</b> the phone buzzes when you mark something done (Settings → This device turns it off).',
-    '<b>Deadline “at the end of the event”:</b> the deadline follows the event linked to a habit or task, even when you move it.',
-    '<b>Off days:</b> hold a day in a habit’s Tracking tab to turn it off (it stops counting) or back on.'] };
+  var WHATS_NEW = { v: '0.8', items: [
+    '<b>New events start on the calendar:</b> press ＋ Event, then click or drag a time block. The pencil lets you type the time instead.',
+    '<b>Templates</b> (next to ＋ Event): build a day, or a chain of events, once, then apply it to any days. Undo if it isn’t what you wanted.',
+    '<b>Make a template</b> from scratch, from a day you already had, or by dragging in your habits and tasks. On a computer, also from selected events (right-click → Save in template…).',
+    '<b>Changed plans?</b> Each day shows its template. Click it to swap the whole day for another one.',
+    '<b>Substitutable by template</b> (event editor, Basics): choose which events a template may replace.',
+    '<b>Month view:</b> click a day’s number to open its week, or its box to add an all-day event.',
+    '<b>Event colors</b> are a grid: drag to reorder. Changing or deleting a color updates every event that uses it.'
+  ] };
   function whatsNewPanel() {
     return '<section class="panel"><h3>✨ What’s new in ' + WHATS_NEW.v + '</h3><ul class="whats-new">' + WHATS_NEW.items.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></section>';
   }
