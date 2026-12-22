@@ -723,6 +723,38 @@ button.hx { cursor: pointer; color: #fff; font-weight: 700; }
 .dtp:disabled { opacity: .55; cursor: default; }
 .field > .dtp { margin-top: 6px; }
 .pair .dtp { width: auto; min-width: 0; flex: 1 1 0; padding: 9px 8px; text-align: center; }
+/* checkboxes, round options, number boxes and sliders in the app's look (user rule: no default controls); :where keeps them weaker than special ones, like the calendar list's */
+input:where([type=checkbox]), input:where([type=radio]) { -webkit-appearance: none; appearance: none; flex: none; width: 20px; height: 20px; margin: 0; padding: 0; border: 2px solid #4a5270; border-radius: 6px; background: var(--card) center / 14px no-repeat; cursor: pointer; transition: background-color .12s, border-color .12s; }
+input:where([type=radio]) { border-radius: 50%; }
+input:where([type=checkbox]:hover), input:where([type=checkbox]:focus-visible), input:where([type=radio]:hover), input:where([type=radio]:focus-visible) { border-color: var(--pri); }
+input:where([type=checkbox]:checked) { border-color: var(--pri); background-color: var(--pri); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%230f1117' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7.5l3 3 6-7'/%3E%3C/svg%3E"); }
+input:where([type=radio]:checked) { border-color: var(--pri); box-shadow: inset 0 0 0 3px var(--card); background-color: var(--pri); }
+input:where([type=checkbox]:disabled), input:where([type=radio]:disabled) { opacity: .5; cursor: default; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.f-prog input[type=range] { -webkit-appearance: none; appearance: none; height: 8px; padding: 0; border: 0; border-radius: 8px; background: var(--line); cursor: pointer; }
+.f-prog input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--pri); border: 3px solid var(--card); box-shadow: 0 0 0 1px var(--pri); }
+/* drop-down lists: our own button and list (the <select> stays hidden and keeps the value) */
+select[data-dd] { display: none !important; }
+.dd { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; font-weight: 500; color: var(--txt); white-space: nowrap; }
+.dd > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: inherit !important; font-weight: inherit !important; }
+.dd::after { content: ''; flex: none; width: 7px; height: 7px; margin: -4px 2px 0 0; border: solid var(--mute); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+.dd.open::after { transform: rotate(-135deg); margin-top: 4px; }
+.dd:hover, .dd:focus-visible, .dd.open { border-color: var(--pri); outline: none; }
+.dd:disabled { opacity: .55; cursor: default; border-color: var(--line); }
+.field > .dd { margin-top: 6px; }
+.pair .dd { width: auto; padding: 9px 8px; }
+.erem .dd { width: auto; padding: 8px 9px; }
+.f-lockmode .dd { display: inline-flex; width: auto; max-width: 100%; vertical-align: middle; }
+.dd-list { position: fixed; z-index: 410; overflow-y: auto; max-width: calc(100vw - 16px); background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px; box-shadow: 0 12px 34px rgba(0,0,0,.55); display: flex; flex-direction: column; gap: 2px; animation: dd-in .12s ease-out; }
+@keyframes dd-in { from { opacity: 0; transform: translateY(-4px); } }
+.dd-o { flex: none; display: flex; align-items: center; gap: 8px; text-align: left; padding: 10px 12px 10px 8px; border-radius: 9px; font-weight: 500; color: var(--txt); }
+.dd-o i { flex: none; width: 16px; font-style: normal; font-weight: 800; color: var(--pri); opacity: 0; }
+.dd-o span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-o.at { background: var(--line); }
+.dd-o.on { color: var(--pri); font-weight: 700; }
+.dd-o.on i { opacity: 1; }
+@media (max-width: 520px) { .pair .dd { padding: 9px 7px; font-size: 15px; gap: 5px; } .erem { gap: 5px; } .erem .dd { padding: 8px 7px; font-size: 14px; gap: 5px; } .erem-c { gap: 3px; } .erem-c span { font-size: 14px; } .erem-c input[type=number] { width: 44px; } }
 .modal.pop { max-height: 88vh; overflow: auto; width: min(360px, calc(100vw - 32px)); margin: 16px; }
 .pop-act { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .pop-act .sp { flex: 1; }
