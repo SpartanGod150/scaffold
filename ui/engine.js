@@ -174,6 +174,8 @@
       Object.keys(evs).forEach(function (eid) {
         var e = evs[eid]; if (!e || e.del) return;
         var L = linkOf(ix, e); if (!L) return;
+        var rec = k === 'todo' ? (state.todos || {})[id] : null;
+        if (isPast(rec, L.o) || isPast(rec, sessKey(L, e))) return;
         if (L.link.k !== k || L.link.id !== id) {
           var s = sess[sessKey(L, e)];
           if (!(k === 'todo' && L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
@@ -465,6 +467,19 @@
     });
     return patch;
   }
+  // "Do it again" on a finished favorite: open again, without its old deadline; what was linked to it so far stays done, on its own.
+  function opAgain(state, id, by, now) {
+    var t = JSON.parse(JSON.stringify(state.todos[id])), past = (t.past || []).slice(), ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {};
+    function add(k) { if (k && past.indexOf(k) < 0) past.push(k); }
+    [evs, state.events || {}].forEach(function (m) {
+      Object.keys(m).forEach(function (eid) { var e = m[eid], L = e && !e.del ? linkOf(ix, e.id ? e : Object.assign({ id: eid }, e)) : null; if (L && L.link.k === 'todo' && L.link.id === id) add(L.o); });
+    });
+    Object.keys(sess).forEach(function (k) { if (sess[k] && !sess[k].del && (sess[k].tasks || []).indexOf(id) >= 0) add(k); });
+    if (past.length) t.past = past;
+    t.date = ''; t.due = ''; delete t.dueMode; delete t.monthly; t.from = dateKey(now);
+    var patch = opPut('todos', t, by, now); patch.comps = opUndo(id, by, now, state).comps;
+    return patch;
+  }
   function itemKey(state, id, now) {
     var todo = (state.todos || {})[id], habit = (state.tasks || {})[id];
     if (todo) { var p = (todo.repeat || 'none') !== 'none' ? periodOf(todo, now) : null; return compKey(id, p ? p.key : 'once'); }
@@ -715,12 +730,15 @@
   }
   // The settings entry (link / mode) of an event: its own record, its own Google id, or its repeating series.
   function entryOf(ix, e) { return ix['i:' + (e.virt || e.id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]) || null; }
+  // Favorites: a single that can be done again ("Do it again"). Its events up to then belong to the time it was finished: past holds
+  // where they start from (link.o) and the project sessions it was in (session keys). They stay done and are no longer the task's.
+  function isPast(todo, key) { return !!(todo && todo.past && key && todo.past.indexOf(key) >= 0); }
   // A single turned into a habit (or back) is a new record; the old one says which (to). Events linked to the old one follow it,
   // so changing the type never has to rewrite the events themselves.
   function liveLink(state, link) {
     for (var n = 0; link && n < 20; n++) {
       var m = link.k === 'todo' ? 'todos' : link.k === 'habit' ? 'tasks' : '', r = m && state && (state[m] || {})[link.id];
-      if (!r || !r.del || !r.to || !r.to.id) break;
+      if (!r || !r.del || !r.to || !r.to.id || isPast(r, link.o)) break;
       link = { k: r.to.k, id: r.to.id, o: link.o };
     }
     return link;
@@ -741,6 +759,7 @@
   // A time block counts as done once its task / habit is done for the cycle the block falls in (undoing that undoes this too).
   function linkDone(state, link, t) {
     if (!link || !link.id || (link.k !== 'todo' && link.k !== 'habit')) return false;
+    if (link.k === 'todo' && isPast((state.todos || {})[link.id], link.o)) return true;
     return doneAt(state, link.id, t);
   }
   // The time blocks of one task / habit / project between from and to, soonest first. A task also gets the project
@@ -751,7 +770,8 @@
       var e = evs[eid];
       if (!e || e.del || e.start >= to || (e.end || e.start) <= from) return;
       var L = linkOf(ix, e); if (!L) return;
-      var key = sessKey(L, e), s = sess[key], via = '';
+      var key = sessKey(L, e), s = sess[key], via = '', rec = k === 'todo' ? (state.todos || {})[id] : null;
+      if (isPast(rec, L.o) || isPast(rec, key)) return;
       if (L.link.k !== k || L.link.id !== id) {
         if (!(k === 'todo' && L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
         via = 'project';
@@ -1202,7 +1222,7 @@
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
-    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
+    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };

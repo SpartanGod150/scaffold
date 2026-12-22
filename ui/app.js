@@ -225,6 +225,12 @@
     setSec: function (id) { S.setSec = id || ''; render(); window.scrollTo(0, 0); },
     nav: function (v) { if (S.pv) pvEnd(); if (S.tpl && !S.tpl.ed && v === 'calendar') S.tpl = null; if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
     editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },   // no id: the Habits list's ＋
+    favTodo: function (id) {
+      var t = S.state.todos[id]; if (!t) return;
+      var c = clone(t); if (c.fav) delete c.fav; else c.fav = true;
+      apply(E.opPut('todos', c, by(), now())); render(); toast(c.fav ? '⭐ Saved as Favorite' : 'Removed from Favorites');
+    },
+    again: function (id) { if (!S.state.todos[id]) return; apply(E.opAgain(S.state, id, by(), now())); render(); toastUndo('↻ Ready to do again', undoStep); },
     newTask: function (id, k) { openTodoEditor(k ? JSON.parse(k) : null, { start: 'type' }); },   // from anywhere but the lists: the type comes first (Single picked)
     tkSec: function (v) { lsSet('scaffold-tasks', v); render(); window.scrollTo(0, 0); },
     tkAll: function () { lsSet('scaffold-tasks-all', tkAll() ? '' : '1'); render(); window.scrollTo(0, 0); },
@@ -594,8 +600,9 @@
   // ---------- designated periods (events linked to a task, habit or project) and their sessions ----------
   function allBlocks() { if (!S.lb) S.lb = E.linkedBlocks(S.state, now() - E.DAY, now() + 120 * E.DAY); return S.lb; }
   function blockMatch(b, k, id) {
-    if (b.link.k === k && b.link.id === id) return true;
     var td = k === 'todo' && (S.state.todos || {})[id];
+    if (td && (E.isPast(td, b.link.o) || E.isPast(td, b.key))) return false;   // from before "Do it again"
+    if (b.link.k === k && b.link.id === id) return true;
     return !!(td && b.link.k === 'project' && b.link.id === td.project && (b.tasks || []).indexOf(id) >= 0);
   }
   function myBlocks(k, id) { return allBlocks().filter(function (b) { return blockMatch(b, k, id); }); }
@@ -615,7 +622,7 @@
     var L = b.link, r = linkRec(L), key = esc(b.key); if (!r) return '';
     // A session is one day (key = first block id @ day): "Done for the Day" counts for that day, also when marked later.
     var dayT = sessDayT(b.key);
-    var done = function (id) { return E.doneAt(S.state, id, dayT); };
+    var done = function (id) { var td = (S.state.todos || {})[id]; return E.isPast(td, L.k === 'todo' ? L.o : b.key) || E.doneAt(S.state, id, dayT); };
     var end = b.done ? '<button type="button" class="chip done undoable" data-a="sessReopen" data-id="' + key + '" title="Tap to undo">✓ Session ended</button>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
     if (L.k === 'todo') return '<div class="sess-acts">' + end + (done(L.id) ? '<span class="chip done">✓ Task concluded</span>' : '<button type="button" class="btn primary sm" data-a="sessConclude" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Task Concluded</button>') + '</div>';
     if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<button type="button" class="chip done undoable" data-a="sessHabitUndo" data-id="' + key + '" data-k="' + esc(L.id) + '" title="Tap to undo">✓ Done for the Day</button>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for the Day</button>') + '</div>';
@@ -1471,10 +1478,11 @@
   }
   function singlesList() {
     var todos = live('todos').filter(function (t) { return !t.test; });
-    var today = E.dateKey(now()), groups = { now: [], later: [], repeat: [], someday: [], done: [] };
+    var today = E.dateKey(now()), groups = { fav: [], now: [], later: [], repeat: [], someday: [], done: [] };
     todos.forEach(function (t) {
       var rep = t.repeat || 'none', c = (S.state.comps || {})[E.itemKey(S.state, t.id, now())], done = c && !c.undone;
-      if (rep !== 'none') groups.repeat.push(t);
+      if (t.fav && rep === 'none') groups.fav.push(t);
+      else if (rep !== 'none') groups.repeat.push(t);
       else if (done) groups.done.push(t);
       else if (!t.date) groups.someday.push(t);
       else if (t.date <= today) groups.now.push(t);
@@ -1485,7 +1493,7 @@
     groups.done.sort(function (a, b) { return doneAt(b) - doneAt(a); });
     function sec(title, list) { return list.length ? '<h3 class="mt">' + title + '</h3><div class="grid-cards">' + list.map(todoRow).join('') + '</div>' : ''; }
     return '<div class="sec-head"><h2>Singles</h2><button class="btn primary sm" data-a="editTodo">＋ Task</button></div>' +
-      (todos.length ? sec('Today and overdue', groups.now) + sec('Coming up', groups.later) + sec('Repeating (old: will become habits)', groups.repeat) + sec('No deadline', groups.someday) + sec('Done', groups.done.slice(0, 10)) : '<p class="empty">No singles yet.</p>');
+      (todos.length ? sec('⭐ Favorites', groups.fav.sort(function (a, b) { return a.title.localeCompare(b.title); })) + sec('Today and overdue', groups.now) + sec('Coming up', groups.later) + sec('Repeating (old: will become habits)', groups.repeat) + sec('No deadline', groups.someday) + sec('Done', groups.done.slice(0, 10)) : '<p class="empty">No singles yet.</p>');
   }
 
   function todoWhen(t) {
@@ -1506,9 +1514,10 @@
   function todoRow(t) {
     var proj = projectOf(t), c = (S.state.comps || {})[E.itemKey(S.state, t.id, now())], done = c && !c.undone;
     var late = !done && (t.repeat || 'none') === 'none' && t.date && t.date < E.dateKey(now());
-    return '<div class="row-wrap"><button class="row' + (done ? ' dn' : '') + '" data-a="editTodo" data-id="' + t.id + '" style="--c:' + taskColor(t) + '">' +
+    var star = (t.repeat || 'none') !== 'none' ? '' : '<button class="fav-b' + (t.fav ? ' on' : '') + '" data-a="favTodo" data-id="' + t.id + '" title="' + (t.fav ? 'Remove from Favorites' : 'Save as Favorite') + '" aria-label="Favorite">' + (t.fav ? '★' : '☆') + '</button>';
+    return '<div class="row-wrap">' + (star ? '<div class="fav-card">' : '') + '<button class="row' + (done ? ' dn' : '') + '" data-a="editTodo" data-id="' + t.id + '" style="--c:' + taskColor(t) + '">' +
       '<span class="emoji sm">' + esc(t.emoji || '✅') + '</span><span class="row-main"><b>' + (done ? '✓ ' : '') + esc(t.title) + '</b><small' + (late ? ' class="late-t"' : '') + '>' + esc(todoWhen(t)) + (proj ? ' · ' + esc(proj.name) : '') + '</small></span>' +
-      '<span class="row-lvl">' + pushIcons(t, 'todo') + '</span></button>' + (done ? '' : periodSquare('todo', t.id, t)) + tickBox(t.id, done) + '</div>';
+      '<span class="row-lvl">' + pushIcons(t, 'todo') + '</span></button>' + star + (star ? '</div>' : '') + (done ? (t.fav ? '<button class="btn sm" data-a="again" data-id="' + t.id + '">↻ Do it again</button>' : '') : periodSquare('todo', t.id, t)) + tickBox(t.id, done) + '</div>';
   }
 
   // A project's progress: from its tasks (done / all) by default, or a percentage the user sets by hand.
@@ -2245,6 +2254,7 @@
       epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descField(t, 'Task') +
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
         (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). To make it a habit, change its type.</p>' : '') +
+        (old ? '' : '<div class="field"><button type="button" class="btn sm fav-save' + (t.fav ? ' on' : '') + '" data-fav aria-pressed="' + !!t.fav + '">' + (t.fav ? '★ Saved as Favorite' : '☆ Save as Favorite') + '</button></div>') +
         projField(t) +
         emojiField(t) + colorField(t), true) +
       epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' :
@@ -2291,6 +2301,11 @@
       var bk = f.querySelector('.f-blk'); if (bk) { bk.style.display = on ? '' : 'none'; bk.querySelector('.f-blk-f').style.display = f.blk.checked ? '' : 'none'; }
       f.querySelector('.f-dlmode').style.display = on ? '' : 'none';
       var ev = f.dueMode.value === 'event'; f.querySelector('.f-dlevent').style.display = on && ev ? '' : 'none'; f.querySelector('.f-dltime').style.display = ev ? 'none' : '';
+    });
+    f0.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-fav]'); if (!b) return;
+      if (t.fav) delete t.fav; else t.fav = true;
+      b.classList.toggle('on', !!t.fav); b.setAttribute('aria-pressed', !!t.fav); b.textContent = t.fav ? '★ Saved as Favorite' : '☆ Save as Favorite';
     });
     wireType(f0, 'todo', t, o, isNew, read);
   }

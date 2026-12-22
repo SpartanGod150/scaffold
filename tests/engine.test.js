@@ -399,6 +399,28 @@ t('changing the type: events follow, the tick carries, templates move, history c
   assert.strictEqual(E.doneAt(s, s.todos.z.to.id, at('12:00')), false);
 });
 
+t('do it again: open without its deadline; earlier events stay done and separate, new ones are its own', () => {
+  const s = base(), put = (m, r, h) => E.merge(s, JSON.parse(JSON.stringify(E.opPut(m, r, 'A', at(h)))));
+  addTodo(s, { id: 'f', title: 'Pack', fav: true, project: 'p1', date: '2026-11-09', due: '20:00', rem: [{ m: 15, push: 'nudge' }] });
+  const block = (id, t0, d) => ({ id, title: 'Pack', start: at(t0) + (d || 0) * E.DAY, end: at(t0) + (d || 0) * E.DAY + 3600e3, link: { k: 'todo', id: 'f', o: id } });
+  put('events', block('e1', '09:00'), '08:00'); put('events', block('e2', '09:00', 3), '08:00');
+  put('events', { id: 'pe', title: 'P', start: at('10:00'), end: at('11:00'), link: { k: 'project', id: 'p1', o: 'pe' } }, '08:00');
+  put('sess', { id: 'pe@2026-11-09', tasks: ['f'] }, '08:30');
+  assert.strictEqual(E.blocksFor(s, 'todo', 'f', 0, 1e15).length, 3);
+  E.merge(s, E.opComplete('f', 'full', 'A', at('12:00'), s));
+  E.merge(s, E.opAgain(s, 'f', 'A', at('13:00')));
+  assert.strictEqual(E.doneAt(s, 'f', at('13:00')), false);
+  assert.deepStrictEqual([s.todos.f.date, s.todos.f.due, s.todos.f.fav, s.todos.f.rem.length], ['', '', true, 1]);
+  assert.strictEqual(E.blocksFor(s, 'todo', 'f', 0, 1e15).length, 0);
+  assert.deepStrictEqual(E.linkedBlocks(s, 0, 1e15).filter((b) => b.link.k === 'todo').map((b) => b.done), [true, true], 'also the one still to come');
+  put('events', block('e3', '15:00', 1), '13:30');
+  assert.deepStrictEqual(E.blocksFor(s, 'todo', 'f', 0, 1e15).map((b) => [b.e.id, b.done]), [['e3', false]]);
+  E.merge(s, E.opComplete('f', 'full', 'A', at('16:00'), s)); E.merge(s, E.opAgain(s, 'f', 'A', at('17:00')));
+  assert.deepStrictEqual(s.todos.f.past.slice().sort(), ['e1', 'e2', 'e3', 'pe@2026-11-09']);
+  E.merge(s, E.opTurn(s, 'todo', 'f', { title: 'Pack', repeat: 'weekdays' }, 'A', at('18:00')));
+  assert.ok(E.linkedBlocks(s, 0, 1e15).filter((b) => b.link.k !== 'project').every((b) => b.done), 'still done after it became a habit');
+});
+
 t('habits in a project leave its progress to the singles', () => {
   const s = base();
   addTodo(s, { id: 'a', title: 'A', project: 'p1' });
@@ -597,6 +619,12 @@ Object.assign(fx.tasks, E.opTask({ id: 'advw', title: 'AdvW', repeat: 'week', du
 Object.assign(fx.tasks, E.opTask({ id: 'adve', title: 'AdvE', dueOn: true, dueMode: 'event', push: 'off', rem: [{ m: 90, push: 'nag' }] }, 'A', at('06:00')).tasks);
 Object.assign(fx.events, E.opPut('events', { id: 'eve', title: 'Late', start: at('23:00'), end: at('23:00') + 90 * E.MIN, link: { k: 'habit', id: 'adve', o: 'eve' } }, 'A', at('06:00')).events);
 addTodo(fx, { id: 'advt', title: 'AdvT', date: '2026-11-13', due: '14:00', push: 'off', rem: [{ m: 4 * 1440, push: 'nag' }, { m: 4 * 1440 + 60, push: 'nudge' }] });
+// A favorite done again: its earlier event no longer gives it a deadline, a new one does.
+addTodo(fx, { id: 'fav', title: 'Pack', fav: true, date: '2026-11-09', dueMode: 'event' });
+Object.assign(fx.events, E.opPut('events', { id: 'evF', title: 'F', start: at('20:00'), end: at('21:40'), link: { k: 'todo', id: 'fav', o: 'evF' } }, 'A', at('06:00')).events);
+E.merge(fx, E.opComplete('fav', 'full', 'A', at('06:10'), fx)); E.merge(fx, E.opAgain(fx, 'fav', 'A', at('06:20')));
+E.merge(fx, E.opPut('todos', Object.assign({}, fx.todos.fav, { date: '2026-11-09', dueMode: 'event', push: 'nudge', rfrom: '09:00', rto: '18:00', remind: 45 }), 'A', at('06:30')));
+Object.assign(fx.events, E.opPut('events', { id: 'evF2', title: 'F', start: at('15:00'), end: at('15:50'), link: { k: 'todo', id: 'fav', o: 'evF2' } }, 'A', at('06:30')).events);
 // Type changed: an event still linked to the old single gives the new habit its deadline (and the other way round).
 addTodo(fx, { id: 'turnS', title: 'Turned', date: '2026-11-09', dueMode: 'event' });
 Object.assign(fx.events, E.opPut('events', { id: 'evT', title: 'T', start: at('12:00'), end: at('13:10'), link: { k: 'todo', id: 'turnS', o: 'evT' } }, 'A', at('06:00')).events);

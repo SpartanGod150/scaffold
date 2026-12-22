@@ -241,13 +241,19 @@ public final class Engine {
     static boolean scheduledOn(JSONObject task, long t) { return schedPeriod(task, t) != null; }
 
     // ---------- "At the end of the event": the deadline is when the event linked to the habit / task ends (mirror of engine.js eventEnd) ----------
+    /** Favorites: events (their link's o) and project sessions from before "Do it again" are no longer the task's. Mirror of engine.js isPast. */
+    private static boolean isPast(JSONObject todo, String key) {
+        JSONArray a = todo == null || key.isEmpty() ? null : todo.optJSONArray("past");
+        for (int i = 0; a != null && i < a.length(); i++) if (key.equals(a.optString(i))) return true;
+        return false;
+    }
     /** A single turned into a habit (or back) is a new record; the deleted one says which (to). Mirror of engine.js liveLink. */
     private static JSONObject liveLink(JSONObject state, JSONObject link) {
         for (int n = 0; link != null && state != null && n < 20; n++) {
             String k = link.optString("k"), m = k.equals("todo") ? "todos" : k.equals("habit") ? "tasks" : "";
             JSONObject recs = m.isEmpty() ? null : state.optJSONObject(m), r = recs == null ? null : recs.optJSONObject(link.optString("id"));
             JSONObject to = r != null && r.optBoolean("del", false) ? r.optJSONObject("to") : null;
-            if (to == null || to.optString("id").isEmpty()) break;
+            if (to == null || to.optString("id").isEmpty() || isPast(r, link.optString("o", ""))) break;
             try { JSONObject x = new JSONObject(); x.put("k", to.optString("k")); x.put("id", to.optString("id")); x.put("o", link.optString("o", "")); link = x; }
             catch (Exception ex) { throw new RuntimeException(ex); }
         }
@@ -278,20 +284,22 @@ public final class Engine {
             if (e == null || (e.has("synced") && e.optLong("synced", 0) >= e.optLong("ts", 0))) continue;
             mine.add("i:" + eid); if (!e.optString("gid").isEmpty()) mine.add("g:" + e.optString("gid"));
             if (e.optBoolean("del", false)) continue;
-            best = Math.max(best, blockEnd(ix, sess, kind, id, pid, day, e, eid));
+            best = Math.max(best, blockEnd(ix, sess, kind, id, pid, day, e, eid, todo));
         }
         if (gev != null) {
             k = gev.keys();
             while (k.hasNext()) {
                 String eid = k.next(); JSONObject g = gev.optJSONObject(eid);
                 if (eid.startsWith("_") || g == null || mine.contains("i:" + eid) || (!g.optString("gid").isEmpty() && mine.contains("g:" + g.optString("gid")))) continue;
-                best = Math.max(best, blockEnd(ix, sess, kind, id, pid, day, g, eid));
+                best = Math.max(best, blockEnd(ix, sess, kind, id, pid, day, g, eid, todo));
             }
         }
         return best;
     }
-    private static long blockEnd(Map<String, JSONObject> ix, JSONObject sess, String kind, String id, String pid, String day, JSONObject e, String eid) {
+    private static long blockEnd(Map<String, JSONObject> ix, JSONObject sess, String kind, String id, String pid, String day, JSONObject e, String eid, JSONObject todo) {
         JSONObject lk = linkOfRec(ix, e, eid); if (lk == null) return 0;
+        String o = lk.optString("o", "");
+        if (isPast(todo, o) || isPast(todo, o + "@" + dateKey(e.optLong("ostart", e.optLong("start", 0))))) return 0;
         boolean mineLink = kind.equals(lk.optString("k")) && id.equals(lk.optString("id"));
         if (!mineLink) {
             if (!(kind.equals("todo") && lk.optString("k").equals("project") && lk.optString("id").equals(pid))) return 0;

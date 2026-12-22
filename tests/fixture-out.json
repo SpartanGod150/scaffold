@@ -428,6 +428,24 @@
     "ts": 1794214800000,
     "by": "A"
    },
+   "fav": {
+    "id": "fav",
+    "title": "Pack",
+    "fav": true,
+    "date": "2026-11-09",
+    "from": "2026-11-09",
+    "ts": 1794216600000,
+    "by": "A",
+    "past": [
+     "evF"
+    ],
+    "due": "",
+    "dueMode": "event",
+    "push": "nudge",
+    "rfrom": "09:00",
+    "rto": "18:00",
+    "remind": 45
+   },
    "turnS": {
     "id": "turnS",
     "title": "Turned",
@@ -547,6 +565,32 @@
     "ts": 1794214800000,
     "by": "A"
    },
+   "evF": {
+    "id": "evF",
+    "title": "F",
+    "start": 1794265200000,
+    "end": 1794271200000,
+    "link": {
+     "k": "todo",
+     "id": "fav",
+     "o": "evF"
+    },
+    "ts": 1794214800000,
+    "by": "A"
+   },
+   "evF2": {
+    "id": "evF2",
+    "title": "F",
+    "start": 1794247200000,
+    "end": 1794250200000,
+    "link": {
+     "k": "todo",
+     "id": "fav",
+     "o": "evF2"
+    },
+    "ts": 1794216600000,
+    "by": "A"
+   },
    "evT": {
     "id": "evT",
     "title": "T",
@@ -622,6 +666,11 @@
   },
   "vault": {},
   "comps": {
+   "fav@once": {
+    "undone": true,
+    "ts": 1794216000000,
+    "by": "A"
+   },
    "b2@W2026-11-01": {
     "kind": "full",
     "ts": 1793977200000,
@@ -818,6 +867,32 @@
     "ts": 1794214800000,
     "by": "A"
    },
+   "evF": {
+    "id": "evF",
+    "title": "F",
+    "start": 1794265200000,
+    "end": 1794271200000,
+    "link": {
+     "k": "todo",
+     "id": "fav",
+     "o": "evF"
+    },
+    "ts": 1794214800000,
+    "by": "A"
+   },
+   "evF2": {
+    "id": "evF2",
+    "title": "F",
+    "start": 1794247200000,
+    "end": 1794250200000,
+    "link": {
+     "k": "todo",
+     "id": "fav",
+     "o": "evF2"
+    },
+    "ts": 1794216600000,
+    "by": "A"
+   },
    "evT": {
     "id": "evT",
     "title": "T",
@@ -893,6 +968,11 @@
   },
   "vault": {},
   "comps": {
+   "fav@once": {
+    "undone": true,
+    "ts": 1794216000000,
+    "by": "A"
+   },
    "b2@W2026-11-01": {
     "kind": "full",
     "ts": 1793977200000,
@@ -995,7 +1075,7 @@
    "lock": null,
    "next": 1794218400000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [],
    "keys": [
@@ -1003,6 +1083,7 @@
     "teeth@2026-11-09:open",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:upcoming",
+    "fav@once:upcoming",
     "wk@W2026-11-03:upcoming",
     "turnB@once:upcoming",
     "study@2026-11-09:upcoming",
@@ -1038,7 +1119,7 @@
    "lock": null,
    "next": 1794219000000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [],
    "keys": [
@@ -1046,6 +1127,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:upcoming",
+    "fav@once:upcoming",
     "wk@W2026-11-03:upcoming",
     "turnB@once:upcoming",
     "study@2026-11-09:upcoming",
@@ -1081,7 +1163,7 @@
    "lock": null,
    "next": 1794219000000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [],
    "keys": [
@@ -1089,6 +1171,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:upcoming",
+    "fav@once:upcoming",
     "wk@W2026-11-03:upcoming",
     "turnB@once:upcoming",
     "study@2026-11-09:upcoming",
@@ -1124,7 +1207,7 @@
    "lock": "teeth",
    "next": 1794219600000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true"
    ],
@@ -1134,6 +1217,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:upcoming",
+    "fav@once:upcoming",
     "wk@W2026-11-03:upcoming",
     "turnB@once:upcoming",
     "study@2026-11-09:upcoming",
@@ -1169,7 +1253,7 @@
    "lock": "teeth",
    "next": 1794223200000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true"
    ],
@@ -1179,6 +1263,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:upcoming",
+    "fav@once:upcoming",
     "wk@W2026-11-03:upcoming",
     "turnB@once:upcoming",
     "study@2026-11-09:upcoming",
@@ -1216,11 +1301,12 @@
    "lock": "teeth",
    "next": 1794226800000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "buy:false",
     "teeth:true",
     "turnH:true",
+    "fav:false",
     "turnB:false"
    ],
    "notes": [],
@@ -1229,6 +1315,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1264,7 +1351,7 @@
    "lock": "teeth",
    "next": 1794228000000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [],
    "keys": [
@@ -1272,6 +1359,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1309,8 +1397,9 @@
    "lock": "teeth",
    "next": 1794229200000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
+    "fav:false",
     "turnB:false"
    ],
    "notes": [],
@@ -1319,6 +1408,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1356,7 +1446,7 @@
    "lock": "teeth",
    "next": 1794229800000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "turnH:true",
@@ -1369,6 +1459,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:open",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1407,9 +1498,10 @@
    "lock": "teeth",
    "next": 1794231600000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "buy:false",
+    "fav:false",
     "turnB:false",
     "some:false"
    ],
@@ -1419,6 +1511,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1457,7 +1550,7 @@
    "lock": "teeth",
    "next": 1794232500000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [],
    "keys": [
@@ -1465,6 +1558,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1500,11 +1594,12 @@
    "lock": "teeth",
    "next": 1794237000000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "buy:false",
     "teeth:true",
     "turnH:true",
+    "fav:false",
     "turnB:false",
     "advw:false"
    ],
@@ -1514,6 +1609,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1549,7 +1645,7 @@
    "lock": "teeth",
    "next": 1794240600000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "turnH:true",
@@ -1561,6 +1657,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:open",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1600,7 +1697,7 @@
    "lock": "teeth",
    "next": 1794241200000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "turnH:true"
    ],
@@ -1612,6 +1709,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1647,7 +1745,7 @@
    "lock": "teeth",
    "next": 1794242700000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true"
    ],
@@ -1659,6 +1757,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1694,7 +1793,7 @@
    "lock": "teeth",
    "next": 1794243600000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [
     "n1:1794243300000"
@@ -1704,6 +1803,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:upcoming",
@@ -1739,7 +1839,7 @@
    "lock": "teeth",
    "next": 1794244200000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "study:true"
@@ -1752,6 +1852,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:open",
@@ -1789,10 +1890,11 @@
    "lock": "teeth",
    "next": 1794247800000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "buy:false",
     "teeth:true",
+    "fav:false",
     "turnB:false",
     "study:true"
    ],
@@ -1804,6 +1906,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:open",
     "wk@W2026-11-03:upcoming",
     "turnB@once:open",
     "study@2026-11-09:open",
@@ -1841,7 +1944,7 @@
    "lock": "teeth",
    "next": 1794251100000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -1856,6 +1959,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:open",
     "turnB@once:open",
     "study@2026-11-09:open",
@@ -1891,7 +1995,7 @@
    "lock": "teeth",
    "next": 1794254700000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -1905,6 +2009,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:open",
     "study@2026-11-09:open",
@@ -1940,7 +2045,7 @@
    "lock": "teeth",
    "next": 1794255000000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "turnB:true"
    ],
@@ -1952,6 +2057,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:open",
@@ -1987,9 +2093,10 @@
    "lock": "teeth",
    "next": 1794256800000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "turnH:true",
+    "fav:true",
     "study:true"
    ],
    "notes": [
@@ -2000,6 +2107,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:open",
@@ -2035,7 +2143,7 @@
    "lock": "teeth",
    "next": 1794268800000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [
     "n1:1794267600000",
@@ -2046,6 +2154,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:late",
@@ -2081,7 +2190,7 @@
    "lock": "teeth",
    "next": 1794269100000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -2100,6 +2209,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:late",
@@ -2135,9 +2245,10 @@
    "lock": "teeth",
    "next": 1794270000000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
-    "turnH:true"
+    "turnH:true",
+    "fav:true"
    ],
    "notes": [
     "n1:1794267600000",
@@ -2148,6 +2259,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:late",
@@ -2183,7 +2295,7 @@
    "lock": "teeth",
    "next": 1794276300000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -2201,6 +2313,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:late",
@@ -2238,7 +2351,7 @@
    "lock": null,
    "next": 1794278340000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [
     "n1:1794270300000",
@@ -2249,6 +2362,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:late",
@@ -2284,7 +2398,7 @@
    "lock": null,
    "next": 1794279601000,
    "done": 3,
-   "total": 23,
+   "total": 24,
    "rem": [],
    "notes": [
     "n1:1794270300000",
@@ -2295,6 +2409,7 @@
     "teeth@2026-11-09:late",
     "advh@2026-11-09:late",
     "turnH@2026-11-09:late",
+    "fav@once:late",
     "wk@W2026-11-03:late",
     "turnB@once:late",
     "study@2026-11-09:late",

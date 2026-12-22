@@ -964,3 +964,10 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
   .tk-cols .proj-grid, .tk-cols .tpl-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 }
 .ty-pick .lvl { cursor: pointer; }
+/* favorites: the star on the corner of a single's card */
+.fav-card { position: relative; display: flex; flex: 1; min-width: 0; }
+.fav-card .row { margin-bottom: 0; padding-right: 40px; }
+.fav-card .row-lvl { align-self: flex-end; margin-right: -30px; font-size: 16px; }
+.fav-card .fav-b { position: absolute; right: 4px; top: 3px; }
+.fav-b { width: 30px; height: 28px; font-size: 17px; line-height: 1; color: var(--mute); }
+.fav-b.on, .fav-save.on { color: #ffd75e; }
