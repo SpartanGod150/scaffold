@@ -470,6 +470,22 @@ t('complex tasks: devices that ticked different small tasks at the same time agr
   E.merge(C, E.opStep(C, 'x', 'a', true, 'A', at('10:05'))); assert.ok(E.doneAt(C, 'x', at('10:06')));
 });
 
+t('a task and its events share reminders, mode and text; events before "Do it again" and ones not joined yet keep their own', () => {
+  const s = base(), put = (m, r) => E.merge(s, JSON.parse(JSON.stringify(E.opPut(m, r, 'A', at('06:00')))));
+  put('modes', { id: 'm1', name: 'M1', list: 'black' }); put('modes', { id: 'm2', name: 'M2', list: 'black' }); put('cfg', { id: 'strict', on: true });
+  addTodo(s, { id: 'x', title: 'X', desc: '**Bring** it', grp: 1, solo: ['e2'], mode: 'm1', push: 'off', date: '2026-11-09', due: '20:00', rem: [{ m: 15, push: 'nag', at: 'start' }, { m: 30, push: 'nudge' }] });
+  const ev = (id, h) => put('events', { id, title: id, start: at(h), end: at(h) + 3600e3, mode: 'm2', rem: [{ m: 5, push: 'nudge' }], link: { k: 'todo', id: 'x', o: id } });
+  ev('e1', '10:00'); ev('e2', '12:00'); ev('e3', '14:00');
+  const hits = () => { const o = []; for (let q = at('09:00'); q < at('20:00'); q += E.MIN) E.eventReminders(s, q, q + E.MIN).forEach((h) => o.push(h.id + ' ' + E.hhmm(h.at))); return o; };
+  assert.deepStrictEqual(hits(), ['e1 09:45', 'e2 11:55', 'e3 13:45', 'todo:x 19:30'], 'each once');
+  assert.deepStrictEqual(['10:10', '12:10', '14:10'].map((h) => E.modeEvents(s, at(h))[0].mode), ['m1', 'm2', 'm1']);
+  assert.deepStrictEqual([E.groupText(s, s.events.e1, at('10:00')), E.groupText(s, s.events.e2, at('12:00'))], ['Bring it', null]);
+  E.merge(s, E.opComplete('x', 'full', 'A', at('11:00'), s));
+  assert.deepStrictEqual(hits(), ['e2 11:55'], 'a finished task no longer reminds');
+  E.merge(s, E.opAgain(s, 'x', 'A', at('11:30'))); ev('e4', '18:00');
+  assert.deepStrictEqual(hits(), ['e1 09:55', 'e2 11:55', 'e3 13:55', 'e4 17:45']);
+});
+
 t('habits in a project leave its progress to the singles', () => {
   const s = base();
   addTodo(s, { id: 'a', title: 'A', project: 'p1' });
@@ -681,6 +697,9 @@ E.merge(fx, E.opTurn(fx, 'todo', 'turnS', { id: 'turnH', title: 'Turned', dueOn:
 Object.assign(fx.tasks, E.opTask({ id: 'turnA', title: 'Back', dueOn: true, dueMode: 'event' }, 'A', at('06:00')).tasks);
 Object.assign(fx.events, E.opPut('events', { id: 'evB', title: 'B', start: at('16:00'), end: at('17:05'), link: { k: 'habit', id: 'turnA', o: 'evB' } }, 'A', at('06:00')).events);
 E.merge(fx, E.opTurn(fx, 'habit', 'turnA', { id: 'turnB', title: 'Back', date: '2026-11-09', dueMode: 'event', push: 'nudge', rfrom: '09:00', rto: '18:00', remind: 45 }, 'A', at('06:30')));
+// Shared details: reminders that count from the event's start, and the task's mode.
+Object.assign(fx.tasks, E.opTask({ id: 'grpH', title: 'Shared', grp: 1, solo: ['gB'], mode: 'draw', push: 'off', rem: [{ m: 10, push: 'nag', at: 'start' }, { m: 5, push: 'nudge' }] }, 'A', at('06:00')).tasks);
+[['gA', '09:10'], ['gB', '10:45']].forEach(([id, h]) => Object.assign(fx.events, E.opPut('events', { id, title: id, start: at(h), end: at(h) + 6e5, mode: 'full', rem: [{ m: 15, push: 'nudge' }], link: { k: 'habit', id: 'grpH', o: id } }, 'A', at('06:00')).events));
 fx.tasks.gym.active = false;
 E.merge(fx, E.opAck('n1', 'B', at('13:00')));
 // weekly / monthly boxes: old ticks and old holds, on a Monday (Nov 9)
@@ -698,6 +717,7 @@ const out = instants.map(h => {
   const now = at(h), r = E.compute(fx, now);
   return { now, lock: r.lock ? r.lock.id : null, next: r.next, done: r.done, total: r.total, rem: E.dueReminders(fx, now - 60000, now).map(x => x.id + ':' + x.popup), notes: r.notes.map(n => n.id + ':' + n.since), keys: r.items.map(i => i.key + ':' + i.status), erem: E.eventReminders(fx, now - 60000, now).map(x => x.key + ':' + x.popup + ':' + x.m), enext: E.nextEventReminder(fx, now), mode: mstr(E.activeMode(fx, now, r)), mode2: mstr(E.activeMode(fxm, now)), pops: Object.keys(fx.notes).sort().map(id => { const p = E.notePops(fx.notes[id], now); return id + ':' + p.last + ':' + p.next; }) };
 });
+// (in the fixture above: gA is linked to a habit it shares with, gB to one it doesn't share with yet)
 // Small tasks: the same news, merged by the Android engine, must end the same way.
 const fs0 = E.emptyState(), LS = [{ i: 'a', t: 'A' }, { i: 'b', t: 'B', d: 'x' }], jc = (x) => JSON.parse(JSON.stringify(x));
 ['s1', 's2', 's3', 's4'].forEach((id) => addTodo(fs0, { id, title: id, steps: LS })); addTodo(fs0, { id: 's5', title: 'plain', desc: '- [x] **q**' });

@@ -260,6 +260,25 @@ public final class Engine {
         }
         return link;
     }
+    /** The task a linked event shares its details with, or null. Mirror of engine.js groupOf. */
+    private static JSONObject groupOf(JSONObject state, JSONObject link) {
+        JSONObject l = link == null || state == null ? null : liveLink(state, link); if (l == null) return null;
+        String k = l.optString("k"), o = l.optString("o");
+        JSONObject r = "todo".equals(k) ? map(state, "todos").optJSONObject(l.optString("id")) : "habit".equals(k) ? map(state, "tasks").optJSONObject(l.optString("id")) : null;
+        return r != null && r.optBoolean("grp", r.optInt("grp", 0) == 1) && !isPast(r, o) && !(o.length() > 0 && inArr(r.optJSONArray("solo"), o)) ? r : null;
+    }
+    /** The shared text of an event of a group (null: it isn't in one). */
+    static String groupText(JSONObject state, JSONObject e, String id, long t) {
+        JSONObject lk = linkOfRec(modeIndex(state), e, id), g = groupOf(state, lk); if (g == null) return null;
+        String tid = lk.optString("id"); JSONObject h = map(state, "tasks").optJSONObject(tid); boolean habit = "habit".equals(lk.optString("k"));
+        String[] p = habit ? schedPeriod(h, t) : null; JSONObject c = habit && p != null ? boxTick(state, h, tid, p) : map(state, "comps").optJSONObject(itemKey(state, tid, t));
+        return taskText(state, g, itemKey(state, tid, t), c != null && !c.optBoolean("undone", false));
+    }
+    private static boolean doneAt(JSONObject state, String kind, String tid, long t) {
+        JSONObject h = map(state, "tasks").optJSONObject(tid); String[] p = "habit".equals(kind) ? habitPeriod(state, h, t) : null;
+        JSONObject c = p != null ? boxTick(state, h, tid, p) : map(state, "comps").optJSONObject(itemKey(state, tid, t));
+        return c != null && !c.optBoolean("undone", false);
+    }
     private static JSONObject linkOfRec(Map<String, JSONObject> ix, JSONObject e, String id) { return liveLink(ix.get("s:"), rawLinkOfRec(ix, e, id)); }
     private static JSONObject rawLinkOfRec(Map<String, JSONObject> ix, JSONObject e, String id) {
         JSONObject L = ix.get("i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt")));
@@ -713,6 +732,7 @@ public final class Engine {
     }
     private static void ixPut(Map<String, JSONObject> ix, String k, JSONObject e) { JSONObject o = ix.get(k); if (o == null || o.optLong("ts", 0) < e.optLong("ts", 0)) ix.put(k, e); }
     private static String modeOfRec(Map<String, JSONObject> ix, JSONObject e, String id) {
+        JSONObject g = groupOf(ix.get("s:"), linkOfRec(ix, e, id)); if (g != null) return g.optString("mode", "");
         if (e.has("mode") && !e.isNull("mode")) return e.optString("mode", "");
         JSONObject L = ix.get("i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt")));
         if (L == null && !e.optString("gid").isEmpty()) L = ix.get("g:" + e.optString("gid"));
@@ -862,19 +882,20 @@ public final class Engine {
         if (L != null) return L.optJSONArray("rem");
         return e.optJSONArray("grem");   // stored on the Google event itself
     }
-    private static void remAdd(List<EvRem> out, Map<String, JSONObject> ix, String id, JSONObject e, List<Long> starts, long lo, long hi) {
-        JSONArray rs = remOf(ix, e, id);
+    private static void remAdd(List<EvRem> out, JSONObject state, Map<String, JSONObject> lx, Map<String, JSONObject> ix, String id, JSONObject e, List<Long> starts, long lo, long hi) {
+        JSONObject lk = linkOfRec(lx, e, id), g = groupOf(state, lk);
+        JSONArray rs = g != null ? g.optJSONArray("rem") : remOf(ix, e, id);   // linked: the task's reminders that count from the event's start
         if (rs == null || rs.length() == 0) return;
         long st0 = e.optLong("start", 0), len = (e.has("end") ? e.optLong("end", st0) : st0) - st0;
         for (long st : starts) for (int i = 0; i < rs.length(); i++) {
-            JSONObject r = rs.optJSONObject(i); if (r == null) continue;
+            JSONObject r = rs.optJSONObject(i); if (r == null || (g != null && !"start".equals(r.optString("at")))) continue;
             int m = Math.max(0, r.optInt("m", 0)); long t = st - m * MIN;
-            if (t > lo && t <= hi) { EvRem h = new EvRem(); h.id = id; h.start = st; h.end = st + len; h.at = t; h.m = m; h.popup = "nag".equals(r.optString("push")); h.title = e.optString("title"); h.allDay = e.optBoolean("allDay", false); out.add(h); }
+            if (t > lo && t <= hi && !(g != null && doneAt(state, lk.optString("k"), lk.optString("id"), st))) { EvRem h = new EvRem(); h.id = id; h.start = st; h.end = st + len; h.at = t; h.m = m; h.popup = "nag".equals(r.optString("push")); h.title = e.optString("title"); h.allDay = e.optBoolean("allDay", false); out.add(h); }
         }
     }
     static List<EvRem> remHits(JSONObject state, JSONObject gev, long lo, long hi) {
         List<EvRem> out = new ArrayList<>();
-        Map<String, JSONObject> ix = remIndex(state);
+        Map<String, JSONObject> ix = remIndex(state), lx = modeIndex(state);
         java.util.Set<String> mine = new java.util.HashSet<>();
         long gat = gev != null && gev.optJSONObject("_meta") != null ? gev.optJSONObject("_meta").optLong("at", 0) : 0;
         JSONObject local = map(state, "events");
@@ -885,14 +906,14 @@ public final class Engine {
             if (e.has("synced") && e.optLong("synced", 0) >= e.optLong("ts", 0) && (!e.has("pushed") || gat >= e.optLong("pushed", 0))) continue;
             mine.add("i:" + id); if (!e.optString("gid").isEmpty()) mine.add("g:" + e.optString("gid"));
             if (e.optBoolean("del", false)) continue;
-            remAdd(out, ix, id, e, !e.optString("rrule").isEmpty() && e.optString("series").isEmpty() ? expandRule(e, 400) : Collections.singletonList(e.optLong("start", 0)), lo, hi);
+            remAdd(out, state, lx, ix, id, e, !e.optString("rrule").isEmpty() && e.optString("series").isEmpty() ? expandRule(e, 400) : Collections.singletonList(e.optLong("start", 0)), lo, hi);
         }
         if (gev != null) {
             k = gev.keys();
             while (k.hasNext()) {
                 String id = k.next(); JSONObject g = gev.optJSONObject(id);
                 if (id.startsWith("_") || g == null || mine.contains("i:" + id) || (!g.optString("gid").isEmpty() && mine.contains("g:" + g.optString("gid")))) continue;
-                remAdd(out, ix, id, g, Collections.singletonList(g.optLong("start", 0)), lo, hi);
+                remAdd(out, state, lx, ix, id, g, Collections.singletonList(g.optLong("start", 0)), lo, hi);
             }
         }
         return out;
@@ -909,7 +930,7 @@ public final class Engine {
             if (rs == null || rs.length() == 0 || !hasDue(t, kind)) continue;
             boolean once = isNone(t.optString("repeat", "none"));
             for (int i = 0; i < rs.length(); i++) {
-                JSONObject r = rs.optJSONObject(i); if (r == null) continue;
+                JSONObject r = rs.optJSONObject(i); if (r == null || "start".equals(r.optString("at"))) continue;
                 int m = Math.max(0, r.optInt("m", 0)); String last = dateKey(hi + m * MIN);
                 for (long d = addDays(lo + m * MIN, "event".equals(t.optString("dueMode", "")) ? -1 : 0); dateKey(d).compareTo(last) <= 0; d = addDays(d, 1)) {
                     String D = dateKey(d); String[] p = null;

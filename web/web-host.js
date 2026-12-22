@@ -148,7 +148,7 @@
     var fromEv = Math.max(local.lastCheckEv || now - 60000, now - 10 * 60000);
     E.eventReminders(full, fromEv, now).forEach(function (h) {
       var e = h.kind ? rec(h.ref) || {} : (state.events || {})[h.id] || gev[h.id] || {};
-      notify((h.icon || '📅') + ' ' + h.title, (h.kind && E.stepsOf(e) ? E.taskText(state, h.ref, h.start) + '\n' : e.desc ? E.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + E.remWhen(h), 'e:' + h.key + ':' + h.m);
+      notify((h.icon || '📅') + ' ' + h.title, (h.kind && E.stepsOf(e) ? E.taskText(state, h.ref, h.start) + '\n' : !h.kind && E.groupText(full, e, h.start) != null ? (E.groupText(full, e, h.start).slice(0, 200) + '\n').replace(/^\n/, '') : e.desc ? E.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + E.remWhen(h), 'e:' + h.key + ':' + h.m);
       if (h.popup) popup(h.key, 'evremind');
     });
     local.lastCheckEv = now;

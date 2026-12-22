@@ -52,7 +52,93 @@
   function now() { return Date.now(); }
   function by() { return S.local.deviceId; }
   function stampEvents(patch) { if (patch.events) Object.keys(patch.events).forEach(function (id) { E.stampChg(S.state, patch.events[id]); }); }   // which fields an edit of an event changed: only those go to Google
-  function apply(patch) { if (!patch) return; if (!S.undoing) { keepSettings(patch); stampEvents(patch); celebrateHook(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } else stampEvents(patch); B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); }
+  // quiet: follows from another change (the shared text of linked events), so it is no undo step of its own.
+  function apply(patch, quiet) { if (!patch) return; if (quiet) { keepSettings(patch); stampEvents(patch); } else if (!S.undoing) { joinLinks(patch); keepSettings(patch); stampEvents(patch); celebrateHook(patch); recordUndo(patch); try { setTimeout(function () { permHints(patch); }, 400); } catch (e) {} } else stampEvents(patch); B.apply(JSON.stringify(patch)); try { E.merge(S.state, JSON.parse(JSON.stringify(patch))); } catch (e) {} if (patch.events || patch.cfg) gSoon(); if (S.evDl && patch.events) evDeadlineHook(patch); if (!quiet) groupSoon(patch); }
+
+  // ---- A task and its linked events are a group (0.9): one description (or list of small tasks), reminders and mode, kept on the
+  // task (E.groupOf). Google shows the description of each event, so a change there is written into the events too.
+  function descOf(r) { return String((r && r.desc) || '').replace(/\s+$/, ''); }
+  function startRem(l) { return normRem(l).filter(function (x) { return x.at === 'start'; }).map(function (x) { return { m: x.m, push: x.push }; }); }
+  // The details an event has on its own record.
+  function ownDetails(e) {
+    var L = E.entryOf(E.linkIndex(S.state), e);
+    return { desc: descMd(e.desc), mode: e.mode != null ? e.mode : (L && L.mode) || e.gmode || '', rem: normRem(E.remOf(E.remIndex(S.state), e, e.id) || []) };
+  }
+  // The task's record once it shares. Its own details stay (user, 2026-12-22); what it doesn't have comes from the event, so nothing is lost.
+  function joined(rec, own, fresh) {
+    var c = clone(rec);
+    if (own && (!c.grp || fresh)) {
+      if (!E.stepsOf(c) && !descOf(c) && own.desc) c.desc = own.desc;
+      if (!c.mode && own.mode) c.mode = own.mode;
+      if (!(c.rem || []).length && (own.rem || []).length) c.rem = own.rem.map(function (x) { return { m: x.m, push: x.push, at: 'start' }; });
+    }
+    c.grp = 1; return c;
+  }
+  function linkedOs(k, id) { var o = {}; E.blocksFor(S.state, k, id, 0, 1e15).forEach(function (b) { if (!b.via && b.link.o) o[b.link.o] = 1; }); return Object.keys(o); }
+  // A task about to be edited that doesn't share yet: starts from its own details and its next event's.
+  function joinTask(kind, t) {
+    if (!t.id || t.grp) return t;
+    var bl = E.blocksFor(S.state, kind, t.id, 0, 1e15).filter(function (b) { return !b.via; }); if (!bl.length) return t;
+    var nx = bl.filter(function (b) { return b.end > now(); })[0] || bl[bl.length - 1];
+    return joined(t, ownDetails(nx.e));
+  }
+  // A new link to a task that doesn't share yet: from now on it does, with this event only (the ones linked before join when edited).
+  function joinLinks(patch) {
+    if (!patch.events) return;
+    var ix = null;
+    Object.keys(patch.events).forEach(function (id) {
+      var c = patch.events[id], L = c && !c.del && c.link; if (!L || (L.k !== 'todo' && L.k !== 'habit')) return;
+      var m = L.k === 'todo' ? 'todos' : 'tasks', rec = (patch[m] && patch[m][L.id]) || linkRec(L); if (!rec || rec.del || rec.grp) return;
+      ix = ix || E.linkIndex(S.state);
+      var was = E.linkOf(ix, { id: id, gid: c.gid, series: c.series, virt: c.virt, glink: c.glink }); if (was && was.link.id === L.id) return;
+      var n = joined(rec, { desc: descMd(c.desc), mode: c.mode || '', rem: c.rem || [] }), solo = linkedOs(L.k, L.id).filter(function (o) { return o !== L.o; });
+      if (solo.length) n.solo = solo;
+      (patch[m] = patch[m] || {})[L.id] = E.opPut(m, n, by(), now())[m][L.id];
+    });
+  }
+  // The shared text as Google keeps it. t: which period's ticks (none = nothing ticked).
+  function groupHtml(r, id, t) {
+    if (!E.stepsOf(r)) return descOf(r) ? descHtml(descOf(r)) : '';
+    var l = t ? E.stepList(S.state, id, t) : null, on = {}; (l || []).forEach(function (x) { on[x.i] = x.on; });
+    return descHtml(r.steps.map(function (x) { return '- [' + (on[x.i] ? 'x' : ' ') + '] ' + mdEsc(x.t + (x.d ? ': ' + x.d.replace(/\s*\n\s*/g, ' ') : '')); }).join('\n'));
+  }
+  var grpQ = {}, grpT = 0;
+  function groupSoon(patch) {
+    ['tasks', 'todos', 'steps', 'events'].forEach(function (m) { Object.keys(patch[m] || {}).forEach(function (k) { var c = patch[m][k]; if (m === 'events') { if (c && !c.del && c.link && c.link.id) grpQ[c.link.id] = 1; } else grpQ[m === 'steps' ? k.slice(0, k.lastIndexOf('@')) : k] = 1; }); });
+    if (!grpT && Object.keys(grpQ).length) grpT = setTimeout(groupSync, 0);
+  }
+  // Writes the shared text into the events whose text differs: not the ones that are over, except in the period being ticked. A
+  // repeating event gets it once for the whole series; the days of the current period get their own ticks.
+  function groupSync() {
+    var ids = grpQ, evs = E.eventsFor(S.state), ix = E.linkIndex(S.state), n = now(), out = {}, ser = {}; grpQ = {}; grpT = 0;
+    var same = function (a, b) { return (a || '') === (b || '') || descMd(a) === descMd(b); };
+    var put = function (e, html, scope, base) {
+      var c = clone(e), pr = S.state.events[e.id]; delete c.synced; delete c.gupd; delete c.pushed; delete c.chg; c.desc = html;
+      if (e.series) { c.scope = scope; c.keepRule = true; if (scope !== 'one') c.chg = ['desc']; }
+      if (pr && pr.series && pr.scope && pr.scope !== 'one' && !pr.del && !(pr.synced && pr.synced >= (pr.ts || 0))) {   // a change of the whole series Google doesn't have yet: the text goes along with it
+        c = clone(pr); c.desc = base; if (c.chg && c.chg.indexOf('desc') < 0) c.chg.push('desc');
+      }
+      out[c.id] = E.opPut('events', c, by(), n).events[c.id];
+    };
+    Object.keys(evs).forEach(function (eid) {
+      var e = evs[eid], L = e && !e.del && !e.ro ? E.linkOf(ix, e) : null; if (!L || !ids[L.link.id]) return;
+      var g = E.groupOf(S.state, L.link), id = L.link.id; if (!g || g.del) return;
+      var cur = E.itemKey(S.state, id, e.start) === E.itemKey(S.state, id, n), over = (e.end || e.start) <= n;
+      if (e.virt || (e.rrule && !e.series)) {   // repeating, still only in Scaffold: one record holds them all
+        var b = S.state.events[e.virt || e.id], h0 = groupHtml(g, id); if (b && !b.del && !out[b.id] && !same(b.desc, h0)) put(b, h0); return;
+      }
+      if (over && !cur) return;
+      if (!e.series) { var h = groupHtml(g, id, e.start); if (!same(e.desc, h)) put(e, h); return; }
+      var x = ser[e.series + '|' + id] || (ser[e.series + '|' + id] = { g: g, id: id, cur: [], rest: [] }); (cur ? x.cur : x.rest).push(e);
+    });
+    Object.keys(ser).forEach(function (k) {
+      var x = ser[k], base = groupHtml(x.g, x.id), far = x.rest.filter(function (e) { return !same(e.desc, base); })[0];
+      if (far) put(far, base, 'all', base);
+      x.cur.forEach(function (e) {   // its own record counts, not a whole-series change shown over it until Google has both
+        var h = groupHtml(x.g, x.id, e.start), o = S.state.events[e.id], have = o && !o.del && o.scope === 'one' ? o.desc : e.desc; if (!same(have, h) && (E.stepsOf(x.g) || !far)) put(e, h, 'one', base); });
+    });
+    if (Object.keys(out).length) apply({ events: out }, true);
+  }
 
   // An event's link (to a habit / task / project), restriction mode and reminders live in Scaffold's own records: Google knows
   // none of them. A drag, resize or group move builds its record from the Google copy, which has none, so the new record
@@ -204,7 +290,7 @@
     steps: function (id) { openSteps(id); },
     step: function (id, k) {   // k: small task | the moment whose period it is (0 = now)
       var i = k.slice(0, k.lastIndexOf('|')), t = +k.slice(k.lastIndexOf('|') + 1) || now(), x = (E.stepList(S.state, id, t) || []).filter(function (y) { return y.i === i; })[0]; if (!x) return;
-      var was = E.doneAt(S.state, id, t), o = S.stepsBox; applyNow(E.opStep(S.state, id, i, !x.on, by(), now(), t));
+      var was = E.doneAt(S.state, id, t), o = S.stepsBox; applyNow(E.opStep(S.state, id, i, !x.on, by(), now(), t)); paintLive();
       if (was || !E.doneAt(S.state, id, t)) return paintSteps();
       closeSteps(); if (o && o.onDone) return o.onDone();
       toastUndo('✅ Done!', undoStep);
@@ -522,7 +608,7 @@
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
     $app.innerHTML = html;
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    paintSteps(); tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl();
+    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
@@ -781,6 +867,8 @@
   }
 
   // ---------- complex tasks: the list of small tasks ----------
+  function liveSteps(id, t) { return '<div data-steps-live="' + esc(id) + '|' + t + '">' + stepsHtml(id, t) + '</div>'; }   // inside an open editor: repainted after a tick
+  function paintLive() { document.querySelectorAll('[data-steps-live]').forEach(function (el) { var v = el.getAttribute('data-steps-live'), i = v.lastIndexOf('|'); el.innerHTML = stepsHtml(v.slice(0, i), +v.slice(i + 1)); }); }
   function inList(it) { return Object.assign({}, it, { inList: true }); }   // its list is already on screen: no "Open list" button
   function stepCount(id, t) { var l = E.stepList(S.state, id, t || now()) || []; return l.filter(function (x) { return x.on; }).length + '/' + l.length; }
   // t: the moment whose period it shows (none = now). ro: only shown, not ticked here.
@@ -839,9 +927,9 @@
     var e = (S.state.events || {})[id] || (S.state.gev || {})[id]; if (!e || !st) return '';
     var en = st + ((e.end || e.start) - e.start), day = E.dateKey(st) === E.dateKey(now()) ? '' : cap(niceDay(E.dateKey(st))) + ' · ';
     var sub = e.allDay ? day + 'All day' : (st > now() ? 'Starts in <span data-left="' + st + '"></span> · ' : en > now() ? 'Happening now · ' : '') + day + hm(st) + '–' + hm(en);
-    var desc = descMd(e.desc);
+    var L = E.linkOf(E.linkIndex(S.state), Object.assign({ id: id }, e)), g = L && E.groupOf(S.state, L.link), desc = g ? descOf(g) : descMd(e.desc), list = g ? stepsHtml(L.link.id, st) : '';
     return '<section class="remind" style="--c:' + evColor(e) + '"><div class="remind-emoji">📅</div><h2>' + esc(e.title) + '</h2>' +
-      (desc ? '<div class="task-desc md ev-desc">' + mdHtml(desc) + '</div>' : '') + '<div class="remind-sub">' + sub + '</div>' +
+      (list ? list : desc ? '<div class="task-desc md ev-desc">' + mdHtml(desc) + '</div>' : '') + '<div class="remind-sub">' + sub + '</div>' +
       '<div class="remind-actions"><button class="btn primary big" data-a="evGot">Got it</button></div></section>';
   }
 
@@ -1981,13 +2069,14 @@
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select></label>' +
       '<div class="field f-remind">Every<div class="pair">' + unitPick('remindN', 'remindU', every) + '</div></div></div>' +
       '<div class="field">Reminder window' + (kind === 'todo' ? ' <small>(every day until it is done)</small>' : '') + '<div class="pair"><input type="time" name="rfrom" value="' + esc(rw.from) + '"><span>to</span><input type="time" name="rto" value="' + esc(rw.to) + '"></div></div></div>' +
-      '<div class="field f-adv">⏳ In Advance <small>(counts back from the deadline)</small><div class="erems">' + normRem(t.rem).map(function (r) { return remRow(r, true); }).join('') + '</div>' +
-      '<button type="button" class="btn sm" data-erem-add>＋ Add Reminder</button><p class="muted f-advnote">Needs a deadline. Set one in the When tab.</p></div>';
+      '<div class="field f-adv">⏳ In Advance <small>(before the deadline, or before its linked events; each reminds once)</small><div class="erems">' + normRem(t.rem).map(function (r) { return remRow(r, true); }).join('') + '</div>' +
+      '<button type="button" class="btn sm" data-erem-add>＋ Add Reminder</button><p class="muted f-advnote">This task has no deadline: only the ones before an event’s start work. Set a deadline in the When tab.</p></div>';
   }
   // 🔒 Lock at deadline (only while Presence features are on)
   function lockField(t) {
     return '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
-      '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>';
+      '<label class="f-lockmode">with <select name="lockMode">' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.lockMode || 'full') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>' +
+      '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while its linked event runs)</small><select name="tmode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.mode || '') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>';
   }
   // The Focus tab only holds the lock: no tab while Presence features are off (its fields stay in the form, so the setting is kept).
   function focusTab() { return strict() ? [['focus', 'Focus']] : []; }
@@ -2107,12 +2196,12 @@
     var pv = f.querySelector('input[name="push"]:checked'), rem = f.querySelector('.f-rem'); if (!rem) return;
     rem.style.display = pv && pv.value !== 'off' ? '' : 'none';
     var dl = f.dl || f.dueOn, adv = f.querySelector('.f-adv'), dead = !dl || dl.checked;
-    if (adv) { adv.classList.toggle('off', !dead); adv.querySelector('.f-advnote').style.display = dead ? 'none' : ''; }
+    if (adv) { adv.querySelector('.f-advnote').style.display = dead ? 'none' : ''; }
     var has = !dl || (dl.checked && (!!(f.due && f.due.value) || (f.dueMode && f.dueMode.value === 'event' && (!f.repeat || f.repeat.value === 'weekdays'))));   // "by the end of the day" can't lock
     if (f.lock) { f.lock.disabled = !has; f.querySelector('.f-lock').classList.toggle('off', !has); f.querySelector('.f-locknote').style.display = has ? 'none' : ''; f.querySelector('.f-lockmode').style.display = has && f.lock.checked ? '' : 'none'; }
   }
   function readDone(t, fd, apps) {
-    var rm = readRem(document.getElementById('editor')); if (rm.length) t.rem = rm; else delete t.rem;
+    var rm = readRem(document.getElementById('editor')); if (rm.length) t.rem = rm; else delete t.rem; if (fd.get('tmode')) t.mode = fd.get('tmode'); else delete t.mode;
     t.push = fd.get('push') || 'off'; t.lock = !!fd.get('lock'); t.rfrom = fd.get('rfrom') || '09:00'; t.rto = fd.get('rto') || '21:00';
     delete t.tiny; delete t.level; delete t.start; delete t.dueEnd; delete t.desktop; delete t.allowApps; t.lockMode = fd.get('lockMode') || 'full';
     t.remind = fd.get('remind') === 'custom' ? Math.min(30 * 1440, Math.max(1, Math.round(+fd.get('remindN') || 30) * (+fd.get('remindU') || 1))) : +fd.get('remind');
@@ -2147,7 +2236,7 @@
   // The same task as the other type: what both types have stays, the deadline and the repeat are translated.
   function asType(t, to, back, isNew) {
     var n = back ? clone(back) : {}, from = to === 'habit' ? 'todo' : 'habit', d0 = TYPE_DEF[from](), d1 = TYPE_DEF[to]();
-    ['title', 'emoji', 'color', 'desc', 'steps', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
+    ['title', 'emoji', 'color', 'desc', 'steps', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
     if (isNew) ['emoji', 'color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
     if (back) return n;
     var on = E.hasDue(t, from), rep = t.repeat || 'none';
@@ -2182,6 +2271,7 @@
   function putTask(kind, t, was) { return was ? E.opTurn(S.state, was.kind, was.id, t, by(), now()) : E.opPut(kind === 'habit' ? 'tasks' : 'todos', t, by(), now()); }
   // After saving: an edited list can open a finished task again, or finish it.
   function saveTask(kind, t, was) {
+    t.grp = 1; delete t.solo;   // edited: all its linked events share its details now
     var old = !was && t.id ? S.state[kind === 'habit' ? 'tasks' : 'todos'][t.id] : null, p = putTask(kind, t, was); applyNow(p);
     if (old) { var q = E.opStepsEdited(S.state, t.id, old, by(), now()); if (q) apply(q); }
     return p;
@@ -2264,7 +2354,7 @@
   function openHabitEditor(task, o) {
     o = o || {};
     var isNew = (!task || !task.id) && !o.was;
-    var t = Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), task || {});
+    var t = joinTask('habit', Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), task || {}));
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
     $modal.innerHTML = modalShell(isNew ? 'New task' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
       etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']].concat(focusTab()).concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit') +
@@ -2376,7 +2466,7 @@
   function openTodoEditor(task, o) {
     o = o || {};
     var isNew = (!task || !task.id) && !o.was;
-    var t = Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), task || {});
+    var t = joinTask('todo', Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), task || {}));
     var apps = listApps(), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
       etabs([['type', 'Type'], ['basics', 'Basics'], ['cx', 'Complexity'], ['when', 'When'], ['remind', 'Reminders']].concat(focusTab())) + typePane('todo') +
@@ -3049,15 +3139,16 @@
   var REM_PRE = [[0, 'On the start of the event'], [5, '5 minutes before'], [15, '15 minutes before'], [30, '30 minutes before'], [60, '1 hour before']];
   function normRem(list) {
     var seen = {}, out = [];
-    (list || []).forEach(function (r) { var m = Math.max(0, +r.m || 0), p = r.push === 'nag' ? 'nag' : 'nudge'; if (!seen[m + p]) { seen[m + p] = 1; out.push({ m: m, push: p }); } });
-    return out.sort(function (a, b) { return a.m - b.m || (a.push < b.push ? -1 : 1); });
+    (list || []).forEach(function (r) { var m = Math.max(0, +r.m || 0), p = r.push === 'nag' ? 'nag' : 'nudge', a = r.at === 'start' ? 'start' : '', x = { m: m, push: p }; if (a) x.at = a; if (!seen[m + p + a]) { seen[m + p + a] = 1; out.push(x); } });
+    return out.sort(function (a, b) { return a.m - b.m || (a.at || '').localeCompare(b.at || '') || (a.push < b.push ? -1 : 1); });
   }
-  // adv: a habit's / task's row (counts back from its deadline instead of the event's start).
+  // adv: a habit's / task's row, or a linked event's: each says what it counts back from, the deadline or the event's start.
   function remRow(r, adv) {
     var m = Math.max(0, +r.m || 0), custom = !REM_PRE.some(function (o) { return o[0] === m; });
-    return '<div class="erem"><select class="erem-w">' + REM_PRE.map(function (o) { return '<option value="' + o[0] + '"' + (!custom && o[0] === m ? ' selected' : '') + '>' + (adv && !o[0] ? 'At the deadline' : o[1]) + '</option>'; }).join('') +
+    return '<div class="erem"><select class="erem-w">' + REM_PRE.map(function (o) { return '<option value="' + o[0] + '"' + (!custom && o[0] === m ? ' selected' : '') + '>' + (adv && !o[0] ? 'At' : o[1]) + '</option>'; }).join('') +
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select>' +
       '<span class="erem-c"' + (custom ? '' : ' style="display:none"') + '>' + unitPick('', '', custom ? m : 10) + '<span>before</span></span>' +
+      (adv ? '<select class="erem-a"><option value=""' + (r.at !== 'start' ? ' selected' : '') + '>the deadline</option><option value="start"' + (r.at === 'start' ? ' selected' : '') + '>the event’s start</option></select>' : '') +
       '<select class="erem-p"><option value="nudge"' + (r.push !== 'nag' ? ' selected' : '') + '>🔔 Nudge</option><option value="nag"' + (r.push === 'nag' ? ' selected' : '') + '>📣 Nag</option></select>' +
       '<button type="button" class="x erem-x" title="Remove">✕</button></div>';
   }
@@ -3066,15 +3157,17 @@
     f.addEventListener('change', function (e) { if (e.target.classList.contains('erem-w')) e.target.closest('.erem').querySelector('.erem-c').style.display = e.target.value === 'custom' ? '' : 'none'; });
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
-      if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow({ m: 0, push: 'nudge' }, adv));
+      if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow(Object.assign({ m: 0, push: 'nudge' }, defAt(f) ? { at: 'start' } : {}), typeof adv === 'function' ? adv() : adv));
       if (b.classList.contains('erem-x')) b.closest('.erem').remove();
     });
   }
+  // A new row counts from the event's start in an event, and in a task with no deadline.
+  function defAt(f) { var d = f.dl || f.dueOn; return !d || !d.checked; }
   function readRem(f) {
     var out = [];
     f.querySelectorAll('.erem').forEach(function (row) {
       var w = row.querySelector('.erem-w').value, m = w === 'custom' ? Math.max(1, Math.round(+row.querySelector('.u-n').value || 1)) * (+row.querySelector('.u-u').value || 1) : +w;
-      out.push({ m: Math.min(m, 365 * 1440), push: row.querySelector('.erem-p').value });
+      var a = row.querySelector('.erem-a'), x = { m: Math.min(m, 365 * 1440), push: row.querySelector('.erem-p').value }; if (a && a.value === 'start') x.at = 'start'; out.push(x);
     });
     return normRem(out);
   }
@@ -3780,6 +3873,17 @@
     var ixm = E.linkIndex(S.state), Lm = isNew ? null : ixm['i:' + (t.virt || t.id)] || (t.gid && ixm['g:' + t.gid]) || (t.series && ixm['g:' + t.series]);
     var mode0 = t.mode != null ? t.mode : (Lm && Lm.mode) || '';
     var rem0 = normRem(isNew ? t.rem || [] : E.remOf(E.remIndex(S.state), t, t.id) || []);
+    // Linked to a task or habit: the description (or small tasks), reminders and mode shown here are the task's, and saving changes them there.
+    var own = { desc: desc0, mode: mode0, rem: rem0 }, ownIs = true;
+    var recAt = function (v) { var i = v.indexOf(':'), k = v.slice(0, i); return !tp && !ro && i > 0 && /^(todo|habit)$/.test(k) ? linkRec({ k: k, id: v.slice(i + 1) }) : null; };
+    var grpAt = function (v) {
+      var x = recAt(v); if (!x) return null;
+      if (!L0 || v !== link0) return joined(x, ownIs ? own : null, true);
+      if (L0.link.k === 'todo' && E.isPast(x, L0.o)) return null;   // from before "Do it again": it keeps its own
+      return E.groupOf(S.state, L0.link) ? clone(x) : joined(x, x.grp ? null : own);
+    };
+    var G = grpAt(link0);
+    if (G && L0) { ownIs = false; own = { desc: E.stepsOf(G) ? descMd(groupHtml(G, L0.link.id, t.start)) : descOf(G), mode: G.mode || '', rem: startRem(G.rem) }; }   // what it keeps if it is unlinked
     var orig = JSON.stringify([t.title, t.allDay, t.start, t.end, myCal, t.color || '', desc0, t.rrule || '', link0, mode0, rem0]);
     var sessBox = L0 && !ro && t.start <= now() && linkRec(L0.link) ? '<div class="sess-box"><b>Session</b>' + sessionControls({ e: t, link: L0.link, key: sk0, done: !!(ss0 && ss0.done) || E.linkDone(S.state, L0.link, t.start), tasks: (ss0 && ss0.tasks) || [] }) + '</div>' : '';
     var linkSel = function () {
@@ -3792,7 +3896,7 @@
         '<p class="muted">Tap the picked card again to unlink it.</p></div>' + (tp ? '' : '<div class="field f-stasks"></div>');
     };
     var evTitle = '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>',
-      evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
+      evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, G ? G.mode || '' : mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
       evCal = v2 && !ro ? '<label class="field">Calendar<select name="cal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === myCal ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' : '',
       evAllDay = '<label class="check"><input type="checkbox" name="allDay"' + (t.allDay ? ' checked' : '') + dis + '> All day</label>',
       evTimes = '<div class="ev-when"><div class="field">Starts<div class="pair"><input type="date" name="sdate" value="' + (blank ? '' : E.dateKey(t.start)) + '" required' + dis + '><input type="time" name="start" class="f-t" value="' + (blank ? '' : hm(t.start)) + '"' + dis + '></div></div>' +
@@ -3801,11 +3905,11 @@
         '<div class="field f-rdays">On <div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp rdp' + (rdays.indexOf(i) >= 0 ? ' on' : '') + '" data-rday="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
         '<div class="two f-rend"><label class="field">Ends<select name="rend"><option value="never"' + sel('never', rend) + '>Never</option><option value="until"' + sel('until', rend) + '>On a date</option><option value="count"' + sel('count', rend) + '>After…</option></select></label>' +
         '<label class="field f-runtil">Last day<input type="date" name="runtil" value="' + esc(rule && rule.until || E.dateKey(E.addDays(t.start, 30))) + '"></label><label class="field f-rcount">Times<input type="number" name="rcount" min="1" max="999" value="' + esc(rule && rule.count || 10) + '"></label></div>',
-      evRem = ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + rem0.map(remRow).join('') + '</div>' +
+      evRem = ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + (G ? normRem(G.rem) : rem0).map(function (x) { return remRow(x, !!G); }).join('') + '</div>' +
         '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>',
       evColor = ro ? '' : '<div class="field">Color<div data-ecolor-grid></div><div class="cg-foot"><button type="button" class="btn sm cg-cal" data-ecolor-cal><i style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></i>Calendar color</button>' +
         '<button type="button" class="btn sm" data-ecolor-more>＋ New</button><button type="button" class="btn sm" data-ecolor-edit>Edit colors</button></div></div>',
-      evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…'),
+      evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : '<p class="muted f-shared"></p><div class="f-desc">' + rteField(G ? descOf(G) : desc0 || autoDesc, 'Description', 'Details, links, a checklist…') + '</div><div class="f-list"></div>',
       evMonthly = '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>',
       evSub = ro ? '' : '<label class="check"><input type="checkbox" name="sub"> Substitutable by template <small class="muted">(applying a template can replace it)</small></label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
@@ -3859,11 +3963,26 @@
     paintSt(); if (f.link) f.link.addEventListener('change', paintSt);
     // Linking a task or habit fills an empty description, or replaces the one it filled itself (until you edit it).
     var drte = ro ? null : wireDesc();
-    if (f.link && drte) f.link.addEventListener('change', function () {
+    var paintG = function () {
+      var v = f.link ? f.link.value : '', x = G && recAt(v), st = !!(G && E.stepsOf(G));
+      f.querySelector('.f-shared').textContent = x ? '🔗 Description, reminders and mode are shared with “' + x.title + '”.' + (st ? ' Its small tasks take the place of the description.' : '') : '';
+      f.querySelector('.f-shared').style.display = x ? '' : 'none'; f.querySelector('.f-desc').style.display = st ? 'none' : '';
+      f.querySelector('.f-list').innerHTML = st ? liveSteps(v.slice(v.indexOf(':') + 1), t.start) : '';
+    };
+    if (!tp && drte) {
+      paintG();
+      f.link.addEventListener('change', function () {
+        if (!G) own = { desc: drte.value().replace(/\s+$/, ''), mode: f.emode.value, rem: readRem(f) };
+        G = grpAt(f.link.value);
+        drte.set(G ? descOf(G) : own.desc); f.emode.value = G ? G.mode || '' : own.mode;
+        f.querySelector('.erems').innerHTML = (G ? normRem(G.rem) : own.rem).map(function (x) { return remRow(x, !!G); }).join('');
+        paintG();
+      });
+    } else if (f.link && drte) f.link.addEventListener('change', function () {   // a template's event: its own copy
       var cur = drte.value().trim(); if (cur && cur !== autoDesc.trim()) return;
       autoDesc = linkDesc(f.link.value); drte.set(autoDesc);
     });
-    wireRem(f);
+    wireRem(f, function () { return !!G; });
     // A color changed or deleted for every event while this editor is open: this event follows too.
     var recolored = function (hex, to) {
       if (colorHex(color) === hex) color = to;
@@ -3902,7 +4021,7 @@
         c.color = color;
         if (/^#/.test(t.color || '') && !/^#/.test(color)) c.clr = 1; else delete c.clr;   // a custom color switched to a standard one: the label comes off on Google
         var descChanged = false;
-        if (drte) { var dsc = drte.value().replace(/\s+$/, ''); if (!E.plainNote(dsc).trim()) dsc = ''; if (dsc !== desc0) { c.desc = dsc ? descHtml(dsc) : ''; descChanged = true; } }
+        if (drte && !G) { var dsc = drte.value().replace(/\s+$/, ''); if (!E.plainNote(dsc).trim()) dsc = ''; if (dsc !== desc0) { c.desc = dsc ? descHtml(dsc) : ''; descChanged = true; } }
         var nf = fd.get('rf') || rf;
         if (nf !== 'custom') c.rrule = nf === 'none' ? '' : E.buildRule({ freq: nf, days: nf === 'weekly' ? rd : [], count: fd.get('rend') === 'count' ? Math.max(1, +fd.get('rcount') || 1) : 0, until: fd.get('rend') === 'until' ? fd.get('runtil') : '' }, c.allDay);
         var ruleChanged = !sameRule(c.rrule, t.rrule, t.start);
@@ -3910,9 +4029,16 @@
         if (!c.id) c.id = E.uid();
         if (lv) c.link = { k: lv.slice(0, li), id: lv.slice(li + 1), o: (L0 && L0.o) || c.id };
         else if (L0) c.link = { k: '', id: '', o: L0.o }; else delete c.link;
-        var stasks = lv.indexOf('project:') === 0 ? fd.getAll('stask') : null, mv = fd.get('emode') || '';
+        var stasks = lv.indexOf('project:') === 0 ? fd.getAll('stask') : null, mv = G ? mode0 : fd.get('emode') || '';
+        var ng = null, grec = G && recAt(lv);
+        if (grec) {
+          ng = lv === link0 && E.groupOf(S.state, L0.link) ? clone(grec) : joined(grec); if (!E.stepsOf(ng)) readDesc(ng, drte);
+          if (fd.get('emode')) ng.mode = fd.get('emode'); else delete ng.mode; var gr = readRem(f); if (gr.length) ng.rem = gr; else delete ng.rem;
+          var solo = (grec.grp ? grec.solo || [] : linkedOs(c.link.k, c.link.id)).filter(function (o) { return o !== c.link.o; }); if (solo.length) ng.solo = solo; else delete ng.solo;
+          if (lv !== link0) { mv = ng.mode || ''; c.desc = groupHtml(ng, c.link.id, c.start); descChanged = descMd(c.desc) !== desc0; }
+        }
         if (mv || mode0) c.mode = mv; else delete c.mode;
-        var rv = readRem(f); if (rv.length || rem0.length) c.rem = rv; else delete c.rem;
+        var rv = ng ? (lv !== link0 ? startRem(ng.rem) : rem0) : readRem(f); if (rv.length || rem0.length) c.rem = rv; else delete c.rem;
         if (nf === 'custom' || !ruleChanged) { c.rrule = t.rrule || ''; c.keepRule = true; } else delete c.keepRule;
         var changed = isNew || JSON.stringify([c.title, c.allDay, c.start, c.end, c.cal || myCal, c.color || '', c.desc != null ? c.desc : desc0, c.rrule || '', lv, mv, rv]) !== orig;
         var saveTasks = function () { if (stasks && c.link && JSON.stringify(stasks) !== JSON.stringify(stasks0)) sessPut(E.sessKey({ o: c.link.o }, c), { tasks: stasks }); };
@@ -3932,13 +4058,14 @@
           delete c.chg;
           if (scope) { c.scope = scope; if (scope !== 'one' && t.series && !isNew) c.chg = chg; }
           if (!c.series) { if (!c.rrule) delete c.rrule; delete c.keepRule; }
-          var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks();
+          saveG(); var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks();
           saveMarks(c);
           S.calDay = fd.get('sdate'); closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
         };
+        var saveG = function () { var pk = function (x) { return JSON.stringify([descOf(x), x.mode || '', normRem(x.rem), x.grp || 0, x.solo || []]); }; if (ng && pk(ng) !== pk(grec)) applyNow(E.opPut(c.link.k === 'todo' ? 'todos' : 'tasks', ng, by(), now())); };
         if (changed && t.series) return scopeBox('Edit repeating event', ruleChanged || (c.cal !== myCal), save);
         if (changed) return save();
-        saveTasks();
+        saveG(); saveTasks();
       }
       saveMarks(t);
       closeModal(); toast(isNew ? '📅 Event added' : 'Saved');

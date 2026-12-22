@@ -112,6 +112,7 @@ public final class Notif {
         if (e == null && !item) e = Store.gev(c).optJSONObject(h.id);
         if (item && Engine.stepsOf(e) != null) desc = Engine.taskText(Store.state(c), e, Engine.itemKey(Store.state(c), h.ref, h.start), false);
         else if (e != null) desc = Engine.plainNote(e.optString("desc", "").replaceAll("<[^>]+>", " ")).trim();
+        String shared = item || e == null ? null : Engine.groupText(Store.state(c), e, h.id, h.start); if (shared != null) desc = shared;   // linked to a task: its description or list
         Notification.Builder b = new Notification.Builder(c, h.popup ? CH_URGENT : CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(h.icon + " " + h.title)

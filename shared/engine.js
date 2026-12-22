@@ -806,6 +806,16 @@
     }
     return link;
   }
+  // A task and the events linked to it are a group: they share the task's description (or small tasks), reminders and restriction
+  // mode, kept on the task's record. grp = it shares them; solo = where the events start from (link.o) that were linked before 0.9
+  // and still have details of their own. A deleted task still answers, so its events keep what they had.
+  function groupOf(state, link) {
+    var l = link && liveLink(state, link), r = l && (l.k === 'todo' ? state.todos : l.k === 'habit' ? state.tasks : null);
+    r = r && r[l.id];
+    return r && r.grp && !isPast(r, l.o) && !(r.solo && l.o && r.solo.indexOf(l.o) >= 0) ? r : null;
+  }
+  // The shared text of an event of a group, for notifications (null: it isn't in one).
+  function groupText(state, e, t) { var L = linkOf(linkIndex(state), e); return L && groupOf(state, L.link) ? taskText(state, L.link.id, t) : null; }
   function linkOf(ix, e) {
     var L = rawLinkOf(ix, e), to = L && liveLink(ix['s:'], L.link);
     return !L || to === L.link ? L : { link: to, o: L.o, mode: L.mode, ts: L.ts };
@@ -866,6 +876,7 @@
   var FULL_LOCK = { id: 'full', name: 'Full Lock', emoji: '🔒', color: '#ff7a90', list: 'white', dev: {}, builtin: true };
   function modeById(state, id) { if (id === 'full') return FULL_LOCK; var m = id && (state.modes || {})[id]; return m && !m.del ? m : null; }
   function modeOfRec(ix, e) {
+    var Lg = linkOf(ix, e), g = Lg && ix['s:'] && groupOf(ix['s:'], Lg.link); if (g) return g.mode || '';
     if (e.mode != null) return e.mode;
     var L = entryOf(ix, e);
     if (L && L.mode != null) return L.mode || '';
@@ -917,15 +928,16 @@
   // Every reminder moment in (lo, hi]: { id, start, end, at, m, popup, title, allDay }. Scaffold's records count until this
   // device has read Google after they were pushed; Google's copies count otherwise.
   function remHits(state, lo, hi) {
-    var ix = remIndex(state), out = [], gev = state.gev || {}, local = state.events || {}, mine = {};
+    var ix = remIndex(state), lx = linkIndex(state), out = [], gev = state.gev || {}, local = state.events || {}, mine = {};
     var gat = (gev._meta && gev._meta.at) || 0;
     function add(id, e, starts) {
-      var rs = remOf(ix, e, id), len = (e.end || e.start) - e.start;
+      var L = linkOf(lx, e), g = L && groupOf(state, L.link), len = (e.end || e.start) - e.start;
+      var rs = g ? (g.rem || []).filter(function (r) { return r.at === 'start'; }) : remOf(ix, e, id);   // linked: the task's reminders that count from the event's start
       if (!rs || !rs.length) return;
       starts.forEach(function (st) {
         rs.forEach(function (r) {
           var m = Math.max(0, +r.m || 0), t = st - m * MIN;
-          if (t > lo && t <= hi) out.push({ id: id, start: st, end: st + len, at: t, m: m, popup: r.push === 'nag', title: e.title || '', allDay: !!e.allDay });
+          if (t > lo && t <= hi && !(g && doneAt(state, L.link.id, st))) out.push({ id: id, start: st, end: st + len, at: t, m: m, popup: r.push === 'nag', title: e.title || '', allDay: !!e.allDay });
         });
       });
     }
@@ -943,7 +955,8 @@
     });
     return out;
   }
-  // ---------- "In Advance" reminders of habits and tasks: rem = [{ m: minutes before the deadline, push }], like events ----------
+  // ---------- "In Advance" reminders of habits and tasks: rem = [{ m: minutes before the deadline, push }], like events. at: 'start' =
+  // before the start of its linked events instead (each event once) ----------
   // The deadline of a habit / task on day D: { key: the period's key, due } or null (no deadline that day).
   function dueOnDay(state, kind, id, D) {
     var t = ((kind === 'habit' ? state.tasks : state.todos) || {})[id], d = fromKey(D), p = null;
@@ -961,6 +974,7 @@
       Object.keys(g[1] || {}).forEach(function (id) {
         var t = g[1][id]; if (!t || t.del || !t.rem || !t.rem.length || !hasDue(t, g[0])) return;
         t.rem.forEach(function (r) {
+          if (r.at === 'start') return;   // counts from the start of its events (remHits)
           var m = Math.max(0, +r.m || 0), last = dateKey(hi + m * MIN);
           // a deadline at the end of an event can fall after midnight: it belongs to the day the event starts
           for (var d = addDays(lo + m * MIN, t.dueMode === 'event' ? -1 : 0); dateKey(d) <= last; d = addDays(d, 1)) {
@@ -1287,7 +1301,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });
