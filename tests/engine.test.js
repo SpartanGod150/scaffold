@@ -651,4 +651,51 @@ t('a color changed everywhere: a series changes, its occurrences with another co
   assert.deepStrictEqual(['a', 'b', 'c', 'd'].map((k) => ev[k].color), ['#ffffff', '#ffffff', '#ffffff', '#ffffff']);
 });
 
+t('templates: which template day lands on which date', () => {
+  const ix = (t, from, keys) => keys.map((k) => E.tplIndex(t, from, k));
+  assert.deepStrictEqual(ix({ n: 2, unit: 'days' }, '2026-12-14', ['2026-12-14', '2026-12-15', '2026-12-16']), [0, 1, 0], 'a longer range starts over');
+  assert.deepStrictEqual(ix({ n: 1, unit: 'weeks', lock: true }, '2026-12-16', ['2026-12-16', '2026-12-19', '2026-12-20', '2026-12-22']), [3, 6, 0, 2], 'locked: Wed, Sat, Sun, Tue');
+  assert.deepStrictEqual(ix({ n: 2, unit: 'weeks', lock: true }, '2026-12-16', ['2026-12-16', '2026-12-20', '2026-12-27']), [3, 7, 0], 'two locked weeks');
+  assert.deepStrictEqual(ix({ n: 1, unit: 'weeks' }, '2026-12-16', ['2026-12-16', '2026-12-22', '2026-12-23']), [0, 6, 0], 'independent of weekdays');
+  assert.deepStrictEqual(ix({ n: 1, unit: 'months' }, '2027-02-01', ['2027-02-28', '2027-03-01', '2027-03-31']), [27, 0, 30], 'a short month cuts the end');
+  assert.deepStrictEqual(ix({ n: 1, unit: 'months' }, '2027-01-31', ['2027-02-27', '2027-02-28', '2027-03-31']), [27, 0, 0], 'from the 31st');
+});
+
+t('templates: what applying takes away', () => {
+  const D = (d, hm) => E.at(new Date(2026, 11, d).getTime(), hm), ev = (s, e, x) => Object.assign({ start: s, end: e }, x);
+  const evs = { night: ev(D(13, '23:00'), D(14, '07:00')), gym: ev(D(14, '08:00'), D(14, '09:00')), dent: ev(D(14, '15:00'), D(14, '16:00'), { no: 1 }), late: ev(D(14, '23:00'), D(15, '07:00')),
+    trip: ev(D(14, '00:00'), D(17, '00:00'), { allDay: true }), one: ev(D(14, '00:00'), D(15, '00:00'), { allDay: true }), next: ev(D(15, '08:00'), D(15, '09:00')) };
+  const can = (e) => !e.no;
+  let r = E.tplSweep(evs, { days: ['2026-12-14'] }, can);
+  assert.deepStrictEqual(r, { del: ['gym', 'late', 'one'], cut: [], stay: ['dent'] });
+  r = E.tplSweep(evs, { days: ['2026-12-14', '2026-12-15', '2026-12-16'] }, can);
+  assert.deepStrictEqual(r.del.sort(), ['gym', 'late', 'next', 'one', 'trip']);
+  r = E.tplSweep(evs, { from: D(14, '08:30'), to: D(14, '15:30') }, can);
+  assert.deepStrictEqual(r, { del: [], cut: [{ id: 'gym', parts: [[D(14, '08:00'), D(14, '08:30')]] }], stay: ['dent'] });
+  r = E.tplSweep({ work: ev(D(14, '09:00'), D(14, '18:00')) }, { from: D(14, '12:00'), to: D(14, '13:00') }, can);
+  assert.deepStrictEqual(r.cut[0].parts, [[D(14, '09:00'), D(14, '12:00')], [D(14, '13:00'), D(14, '18:00')]], 'a chain in the middle leaves both ends');
+});
+
+t('templates: an edit reaches the days to come, not what started, was moved or was deleted by hand', () => {
+  const D = (d, hm) => E.at(new Date(2026, 11, d).getTime(), hm), it = (i, a, b, title) => ({ i, d: 0, a, b, title });
+  const old = { kind: 'day', n: 1, unit: 'days', items: [it('w', 420, 480, 'Wake'), it('g', 600, 660, 'Gym'), it('l', 720, 780, 'Lunch'), it('r', 1200, 1260, 'Read'), it('s', 1320, 1860, 'Sleep')] };
+  const run = { tpl: 'x', from: '2026-12-22', key: '2026-12-22', ev: {} }, evs = {};
+  E.tplEvents(old, run.from, run.key).forEach((w) => { evs['e' + w.item.i] = { title: w.item.title, start: w.start, end: w.end }; run.ev[w.item.i] = { e: 'e' + w.item.i, s: E.tplSig(evs['e' + w.item.i]) }; });
+  assert.strictEqual(evs.es.end, D(23, '07:00'), 'past midnight');
+  evs.el.start += 1800e3; evs.el.end += 1800e3; delete evs.er;   // lunch moved, reading deleted by hand
+  const nu = Object.assign({}, old, { items: [it('w', 360, 400, 'Up'), it('g', 660, 720, 'Gym'), it('l', 700, 760, 'Lunch'), it('r', 1140, 1200, 'Read'), it('n', 1000, 1030, 'Nap'), it('m', 300, 330, 'Early')] });
+  let c = 0; const r = E.tplUpdate(old, nu, run, evs, D(22, '09:00'), () => 'n' + ++c);
+  assert.deepStrictEqual(r.put.map((p) => [p.e, p.w.item.title, E.hhmm(p.w.start), !!p.was]), [['eg', 'Gym', '11:00', true], ['n1', 'Nap', '16:40', false]]);
+  assert.deepStrictEqual(r.del, ['es'], 'taken out of the template');
+  assert.deepStrictEqual(Object.keys(r.ev).sort(), ['g', 'l', 'n', 'r', 'w']);
+  const ch = { kind: 'chain', items: [{ i: 'a', len: 60 }, { i: 'b', len: 20 }] };
+  assert.deepStrictEqual(E.chainEvents(ch, D(22, '11:00')).map((x) => E.hhmm(x.start) + '-' + E.hhmm(x.end)), ['11:00-12:00', '12:00-12:20']);
+});
+
+t('one day taken out of a repeating event that is not on Google yet', () => {
+  const st = E.emptyState(), s = E.at(new Date(2026, 11, 14).getTime(), '08:00');
+  st.events.g = { id: 'g', title: 'Gym', start: s, end: s + 3600e3, rrule: 'RRULE:FREQ=DAILY;COUNT=4', ts: 1, ex: [s, E.at(E.addDays(s, 2), '08:00')] };
+  assert.deepStrictEqual(Object.values(E.eventsFor(st)).map((e) => E.dateKey(e.start)), ['2026-12-15', '2026-12-17']);
+});
+
 console.log(pass + ' tests passed' + (process.exitCode ? ', some FAILED' : ''));

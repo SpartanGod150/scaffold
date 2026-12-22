@@ -547,8 +547,8 @@
   // ---------- an edit of one event says which fields it changed (user, 2026-12-08: stress test) ----------
   // chg = ['title', 'desc', 'color', 'cal', 'time', 'rrule', 'link', 'mode', 'rem']. Only those go to Google (a change made in
   // Google Calendar in the meantime stays), and two devices that changed different things of one event keep both changes.
-  var EV_FIELDS = { title: ['title'], desc: ['desc'], color: ['color', 'clr'], cal: ['cal', 'oldCal'], time: ['allDay', 'start', 'end'], rrule: ['rrule', 'keepRule'], link: ['link'], mode: ['mode'], rem: ['rem'] };
-  var EV_CMP = { title: ['title'], desc: ['desc'], color: ['color'], cal: ['cal'], time: ['allDay', 'start', 'end'], rrule: ['rrule'], link: ['link'], mode: ['mode'], rem: ['rem'] };
+  var EV_FIELDS = { title: ['title'], desc: ['desc'], color: ['color', 'clr'], cal: ['cal', 'oldCal'], time: ['allDay', 'start', 'end'], rrule: ['rrule', 'keepRule', 'ex'], link: ['link'], mode: ['mode'], rem: ['rem'] };
+  var EV_CMP = { title: ['title'], desc: ['desc'], color: ['color'], cal: ['cal'], time: ['allDay', 'start', 'end'], rrule: ['rrule', 'ex'], link: ['link'], mode: ['mode'], rem: ['rem'] };
   function evNorm(v) { return v == null || v === '' || v === false ? null : v; }
   function sameField(x, y, f) { return EV_CMP[f].every(function (k) { return JSON.stringify(evNorm(x[k])) === JSON.stringify(evNorm(y[k])); }); }
   function takeField(dst, src, f) { EV_FIELDS[f].forEach(function (k) { if (src[k] === undefined) delete dst[k]; else dst[k] = JSON.parse(JSON.stringify(src[k])); }); }
@@ -637,9 +637,11 @@
       });
     });
     series.forEach(function (e) {
-      expandRule(e, 400).slice(1).forEach(function (t, i) {
+      if (Array.isArray(e.ex) && e.ex.indexOf(e.start) >= 0) delete out[e.id];
+      expandRule(e, 400).forEach(function (t) {
+        if (t === e.start) return;
         var c = {}; for (var f in e) c[f] = e[f];
-        c.id = e.id + '~' + (i + 1); c.virt = e.id; c.start = t; c.end = t + (e.end - e.start);
+        c.id = e.id + '~' + dateKey(t); c.virt = e.id; c.start = t; c.end = t + (e.end - e.start);
         out[c.id] = c;
       });
     });
@@ -965,8 +967,13 @@
     }
     return s;
   }
-  // Start times of the first occurrences (at most max) of event e with e.rrule.
+  // Start times of the first occurrences (at most max) of event e with e.rrule. e.ex = starts taken out one by one (a
+  // template replaced that day before Google had the series); they still count for COUNT.
   function expandRule(e, max) {
+    var out = ruleStarts(e, max);
+    return Array.isArray(e.ex) && e.ex.length ? out.filter(function (t) { return e.ex.indexOf(t) < 0; }) : out;
+  }
+  function ruleStarts(e, max) {
     var r = parseRule(e.rrule), out = [], hm = hhmm(e.start), d0 = new Date(e.start);
     if (!r || !r.simple) return [e.start];
     for (var i = 0; i < 800 && out.length < max; i++) {
@@ -981,6 +988,77 @@
       out.push(t);
       if (r.count && out.length >= r.count) break;
     }
+    return out;
+  }
+  // ---------- templates (0.8) ----------
+  // A template is a cfg record 'tpl:…': { name, emoji, color, kind: 'day' | 'chain', items }.
+  // day: n + unit ('days' | 'weeks' | 'months'), lock (weeks: Sunday's events only land on Sundays…); items { i, d (day of the
+  //   template, from 0), a, b (minutes from midnight; b can pass 1440), allDay } + the event's own fields.
+  // chain: items { i, len (minutes) } one after the other, no fixed hours.
+  // Applying leaves one cfg record per day ('tday:YYYY-MM-DD' { tpl, from, key, ev }) or per chain ('tch:…' { tpl, start, ev });
+  // ev = { item: { e: event id, s: what it looked like } }, so a later edit of the template reaches the days still to come.
+  function tplDays(t) { return Math.max(1, +t.n || 1) * (t.unit === 'months' ? 31 : t.unit === 'weeks' ? 7 : 1); }
+  function addMonths(key, k) {
+    var d = new Date(fromKey(key)), y = d.getFullYear(), m = d.getMonth() + k, last = new Date(y, m + 1, 0).getDate();
+    return dateKey(new Date(y, m, Math.min(d.getDate(), last), 12).getTime());
+  }
+  // Which day of the template lands on `key` when it is applied from `from` on (it starts over when the range is longer).
+  function tplIndex(t, from, key) {
+    var off = daysBetween(fromKey(from), fromKey(key)), n = Math.max(1, +t.n || 1);
+    if (t.unit === 'months') { var k = 0; while (addMonths(from, k + 1) <= key) k++; return 31 * (k % n) + daysBetween(fromKey(addMonths(from, k)), fromKey(key)); }   // a month at a time: a shorter month cuts the end
+    if (t.unit === 'weeks' && t.lock) return (new Date(fromKey(from)).getDay() + off) % (7 * n);
+    return off % tplDays(t);
+  }
+  function minuteOf(key, m) { return at(addDays(fromKey(key), Math.floor(m / 1440)), pad(Math.floor((m % 1440) / 60)) + ':' + pad(m % 60)); }
+  function byStart(x, y) { return x.start - y.start || x.end - y.end; }
+  // The template's events for one day: [{ item, start, end }]
+  function tplEvents(t, from, key) {
+    var d = tplIndex(t, from, key);
+    return (t.items || []).filter(function (x) { return (x.d || 0) === d; }).map(function (x) { return x.allDay ? { item: x, start: minuteOf(key, 0), end: minuteOf(key, 1440) } : { item: x, start: minuteOf(key, x.a), end: minuteOf(key, x.b) }; }).sort(byStart);
+  }
+  function chainEvents(t, start) { var s = start; return (t.items || []).map(function (x) { var e = { item: x, start: s, end: s + Math.max(1, +x.len || 1) * MIN }; s = e.end; return e; }); }
+  // What applying takes away. win = { days: [keys] } (whole days: the events that start on them; one running in from the night
+  // before stays) or { from, to } (a chain: an event only partly inside keeps the part outside). can(e): templates may replace it.
+  // → { del: [ids], cut: [{ id, parts: [[start, end], …] }], stay: [ids] (in the way, but not replaceable) }
+  function tplSweep(evs, win, can) {
+    var out = { del: [], cut: [], stay: [] }, on = {};
+    (win.days || []).forEach(function (k) { on[k] = 1; });
+    Object.keys(evs).forEach(function (id) {
+      var e = evs[id]; if (!e || e.del) return;
+      var end = e.end || e.start, wide = e.allDay ? end - e.start > DAY * 1.5 : end - e.start >= DAY;
+      if (win.days) {
+        if (wide) { for (var t = e.start; t < end; t = addDays(t, 1)) if (!on[dateKey(t)]) return; }   // several days, not all of them picked: it stays
+        else if (!on[dateKey(e.start)]) return;
+        (can(e) ? out.del : out.stay).push(id);
+      } else {
+        if (e.allDay || wide || e.start >= win.to || end <= win.from) return;
+        if (!can(e)) return out.stay.push(id);
+        var parts = []; if (e.start < win.from) parts.push([e.start, win.from]); if (end > win.to) parts.push([win.to, end]);
+        if (parts.length) out.cut.push({ id: id, parts: parts }); else out.del.push(id);
+      }
+    });
+    return out;
+  }
+  function tplSig(e) { return JSON.stringify([e.title || '', !!e.allDay, e.start, e.end]); }
+  // An edited template on something it was applied to (run). Left alone: what already started, and what was changed or deleted by hand.
+  // → { put: [{ e: event id, w: wanted, was: old item (null = a new event) }], del: [ids], ev: the run's new ev }
+  function tplUpdate(old, nu, run, evs, now, newId) {
+    var want = function (t) { var m = {}; (run.start ? chainEvents(t, run.start) : tplEvents(t, run.from, run.key)).forEach(function (w) { m[w.item.i] = w; }); return m; };
+    var W = want(nu), O = want(old), out = { put: [], del: [], ev: {} };
+    Object.keys(run.ev || {}).forEach(function (i) {
+      var r = run.ev[i], cur = evs[r.e], w = W[i], o = O[i];
+      out.ev[i] = r;
+      if (!cur || cur.start <= now || tplSig(cur) !== r.s) return;
+      if (!w) { out.del.push(r.e); delete out.ev[i]; return; }
+      if (w.start <= now || (o && JSON.stringify(w) === JSON.stringify(o))) return;
+      out.put.push({ e: r.e, w: w, was: o ? o.item : {} });
+      out.ev[i] = { e: r.e, s: tplSig({ title: w.item.title, allDay: w.item.allDay, start: w.start, end: w.end }) };
+    });
+    Object.keys(W).forEach(function (i) {
+      var w = W[i]; if ((run.ev || {})[i] || O[i] || w.start <= now) return;
+      var id = newId(); out.put.push({ e: id, w: w, was: null });
+      out.ev[i] = { e: id, s: tplSig({ title: w.item.title, allDay: w.item.allDay, start: w.start, end: w.end }) };
+    });
     return out;
   }
   // Old pulled copies (unchanged since they came from Google, or deletions Google already has) are dropped: each device now pulls Google itself.
@@ -1062,7 +1140,7 @@
     if (!r || !r.simple) return Infinity;
     if (r.untilMs) return r.untilMs;
     if (r.until) return at(fromKey(r.until), '23:59');
-    if (r.count) { var l = expandRule(e, r.count); return l.length ? l[l.length - 1] + ((e.end || e.start) - e.start) : base; }
+    if (r.count) { var l = ruleStarts(e, r.count); return l.length ? l[l.length - 1] + ((e.end || e.start) - e.start) : base; }
     return Infinity;
   }
   // Full state minus old completions and events, for snapshots.
@@ -1084,6 +1162,7 @@
     fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
+    tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck

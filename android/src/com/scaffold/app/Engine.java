@@ -681,13 +681,20 @@ public final class Engine {
         }
         java.util.regex.Matcher cn = java.util.regex.Pattern.compile("COUNT=(\\d+)").matcher(rule);
         if (cn.find()) {
-            List<Long> l = expandRule(e, Integer.parseInt(cn.group(1)));
+            List<Long> l = ruleStarts(e, Integer.parseInt(cn.group(1)));
             long len = e.optLong("end", e.optLong("start", 0)) - e.optLong("start", 0);
             return l.isEmpty() ? base : l.get(l.size() - 1) + len;
         }
         return Long.MAX_VALUE;
     }
+    /** Start times of a repeating event without the ones taken out one by one (e.ex). Mirror of engine.js expandRule. */
     static List<Long> expandRule(JSONObject e, int max) {
+        List<Long> out = ruleStarts(e, max);
+        org.json.JSONArray ex = e.optJSONArray("ex");
+        if (ex != null) for (int i = 0; i < ex.length(); i++) out.remove(Long.valueOf(ex.optLong(i)));
+        return out;
+    }
+    static List<Long> ruleStarts(JSONObject e, int max) {
         List<Long> out = new ArrayList<>();
         long start = e.optLong("start", 0);
         java.util.regex.Matcher mm = java.util.regex.Pattern.compile("(?:^|\\n)RRULE:([^\\n]*)").matcher(e.optString("rrule"));

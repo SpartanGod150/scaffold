@@ -190,6 +190,8 @@
       else { b.start = { dateTime: iso(req.start), date: null, timeZone: req.tz || null }; b.end = { dateTime: iso(req.end), date: null, timeZone: req.tz || null }; }
       return b;
     }
+    // Days taken out of a repeating event before Google had it
+    function exLines(req) { return (req.ex || []).map(function (t) { return req.allDay ? 'EXDATE;VALUE=DATE:' + String(t).replace(/-/g, '') : 'EXDATE:' + new Date(+t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''); }); }
     function evPath(cal, id) { return '/calendars/' + enc(cal) + '/events' + (id ? '/' + enc(id) : ''); }
     async function findBySid(cal, sid) {
       var r = await api('GET', evPath(cal), { privateExtendedProperty: 'scaffoldId=' + sid, maxResults: 5, singleEvents: false });
@@ -282,11 +284,11 @@
       if (!gid && req.sid) { var f = await findBySid(cal, req.sid); if (f) gid = f.id; }
       if (!gid) {
         b.extendedProperties = { private: { scaffoldId: req.sid || '' } };
-        if (req.rrule) b.recurrence = [req.rrule];
+        if (req.rrule) b.recurrence = [req.rrule].concat(exLines(req));
         return done(await put('POST', evPath(cal), withSettings(b, true), hex));
       }
       if (req.oldCal && req.oldCal !== cal && !req.series) await api('POST', evPath(req.oldCal, gid) + '/move', { destination: cal });
-      if (req.rrule && !req.series) b.recurrence = [req.rrule];
+      if (req.rrule && !req.series) b.recurrence = [req.rrule].concat(exLines(req));
       // An edit of a single event sends only what it changed: anything changed in Google Calendar in the meantime stays
       // (user, 2026-12-08: stress test). Records without the list send every field, as before.
       var one = Array.isArray(req.chg) && !req.series ? req.chg : null;
@@ -297,7 +299,15 @@
         if (one.indexOf('color') < 0) { delete b.colorId; delete b.eventLabelId; hex = ''; }
         if (one.indexOf('rrule') < 0) delete b.recurrence;
       }
-      return done(await put('PATCH', evPath(cal, gid), withSettings(b), hex));
+      if (!req.revive) return done(await put('PATCH', evPath(cal, gid), withSettings(b), hex));
+      // An undone deletion: the event comes back; if Google no longer has it at all, it is made again.
+      b.status = 'confirmed';
+      try { return done(await put('PATCH', evPath(cal, gid), withSettings(b), hex)); }
+      catch (x) {
+        if (req.series || !/404|410|Not Found/i.test(String(x))) throw x;
+        b.extendedProperties = { private: { scaffoldId: req.sid || '' } };
+        return done(await put('POST', evPath(cal), withSettings(b, true), hex));
+      }
     }
 
     // req: cal, gid, scope, series, ostart, allDay

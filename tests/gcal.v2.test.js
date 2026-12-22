@@ -333,6 +333,22 @@ if (process.env.SERVE) {   // manual mode: serve the fake Google with a few even
       assert.ok(walks.length >= 4 && walks.every((e) => { const L = E.linkOf(E.linkIndex(state), e); return L && L.link.id === 'hz'; }), 'every part of the split series is still linked, with no records at all');
       ok();
     }
+    // Templates: a day taken out of a series Google doesn't have yet; replaced events brought back by Undo
+    if (API_MODE) {
+      put({ id: 'tp1', title: 'Stretch', start: at(1, '06:00'), end: at(1, '06:30'), rrule: 'RRULE:FREQ=DAILY;COUNT=4', cal: 'me@x', ex: [at(2, '06:00')] });
+      put({ id: 'tp2', title: 'Errand', start: at(1, '20:00'), end: at(1, '20:30'), cal: 'me@x' });
+      await run();
+      const sr = Object.values(store['me@x']).find((e) => e.summary === 'Stretch');
+      assert.deepStrictEqual(sr.recurrence, ['RRULE:FREQ=DAILY;COUNT=4', 'EXDATE:' + compact(at(2, '06:00'))], 'the day is left out on Google'); ok();
+      const day = evs().filter((e) => e.title === 'Stretch').sort((a, b) => a.start - b.start)[2], one = evs().find((e) => e.title === 'Errand');
+      const del = (e) => { clock += 50; E.merge(state, E.opDel('events', Object.assign({}, e, e.series ? { scope: 'one' } : {}), 'A', tick())); };
+      const back = (e) => { clock += 50; put(Object.assign({}, e, { revive: 1, synced: undefined, gupd: undefined }, e.series ? { scope: 'one', keepRule: true } : {})); };
+      del(day); del(one); await run();
+      assert.ok(!evs().some((e) => e.title === 'Errand') && !evs().some((e) => e.title === 'Stretch' && e.start === day.start), 'replaced');
+      back(day); back(one); await run(); await run();
+      assert.strictEqual(evs().filter((e) => e.title === 'Errand').length, 1, 'back, once'); assert.ok(evs().some((e) => e.title === 'Stretch' && e.start === day.start), 'the day of the series too');
+      assert.strictEqual(Object.values(store['me@x']).filter((e) => e.summary === 'Errand').length, 1, 'and on Google'); ok();
+    }
     // The same at the engine level: a link / mode set for "all" doesn't carry the edited event's other settings
     const lk = E.emptyState();
     lk.events.m1 = { id: 'm1', title: 'T', gid: 'S1_a', series: 'S1', scope: 'all', start: 1, end: 2, link: { k: 'habit', id: 'h1', o: 'm1' }, mode: 'full', chg: ['color'], ts: 5, by: 'A' };

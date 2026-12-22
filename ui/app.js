@@ -123,6 +123,8 @@
         var w = m === 'events' && cur && cur.scope === 'all' && cur.cwas && cur.cwas.to === cur.color && r.series === cur.series ? cur : null;
         if (w && !r.del) { r.scope = 'all'; r.keepRule = true; r.chg = ['color']; r.cwas = { to: r.color || '', from: colorKeys(colorHex(w.color)) }; if (!/^#/.test(r.color || '')) r.clr = 1; }   // a color changed on a whole series
         if (m === 'events' && r.series && !r.scope) r.scope = 'one';
+        if (m === 'events' && cur && cur.del && !r.del && r.gid) { r.revive = 1; delete r.chg; if (r.series) r.keepRule = true; }   // brought back: Google has it as deleted
+        else delete r.revive;
         r.id = r.id || k; r.ts = t; r.by = me;
         (p[m] = p[m] || {})[k] = r;
       });
@@ -227,7 +229,7 @@
       B.closeWindow();
     },
     setSec: function (id) { S.setSec = id || ''; render(); window.scrollTo(0, 0); },
-    nav: function (v) { if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
+    nav: function (v) { if (S.pv) pvEnd(); if (S.tpl && !S.tpl.ed && v === 'calendar') S.tpl = null; if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
     editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },
     template: function (i) { openHabitEditor(Object.assign({}, TEMPLATES[i])); },
     toggleHabit: function (id) { var h = S.state.tasks[id]; if (!h) return; var c = JSON.parse(JSON.stringify(h)); c.active = h.active === false; apply(E.opPut('tasks', c, by(), now())); toast(c.active ? '▶️ Habit on' : '⏸ Habit paused'); },
@@ -278,7 +280,7 @@
       // A month day box: a new all-day event on that day. "+N more" and the week view's day headers still open the day.
       if (cell && !(tg.closest('.chip.more'))) { var d0 = E.at(E.fromKey(key), '00:00'); return openEventEditor({ title: '', allDay: true, start: d0, end: E.at(E.addDays(d0, 1), '00:00') }); }
       S.calDay = key; S.calView = 'day'; lsSet('scaffold-calview', 'day'); render(); },
-    calView: function (v) { if (v === 'range' && !calRange()) return; if (v !== 'range' && calView() === 'range') S.calDay = calRange().from; S.calView = v; lsSet('scaffold-calview', v); render(); },
+    calView: function (v) { if (v === 'range' && !calRange()) return; if (v !== 'range' && calView() === 'range') S.calDay = calRange().from; S.calView = v; if (!(S.pv && S.pv.out)) lsSet('scaffold-calview', v); render(); },
     calCals: function () { openCalendars(); },
     calMenu: function (id, k, el) { calMenu(id, el); },
     calNew: function () {
@@ -303,6 +305,22 @@
     miniNext: function () { var m = S.miniMonth; S.miniMonth = new Date(m.getFullYear(), m.getMonth() + 1, 1); render(); },
     calShow: function (el) { apply(E.opPut('marks', { id: 'cal:' + el.getAttribute('data-id'), hidden: !el.checked }, by(), now())); },
     calMode: function (m) { S.calList = m === 'list'; lsSet('scaffold-callist', S.calList ? '1' : '0'); render(); },
+    templates: function () { S.tpl = { ed: null }; S.calSel = {}; render(); window.scrollTo(0, 0); },
+    tplBack: function () { S.tpl = null; render(); },
+    tplNew: function () { tplNew(); },
+    tplEdit: function (id) { var t = (S.state.cfg || {})[id]; if (!t) return; S.tpl = { ed: clone(t), page: 0 }; render(); window.scrollTo(0, 0); },
+    tplApply: function (id) { var t = (S.state.cfg || {})[id]; if (t) tplApply(t); },
+    tplDel: function (id) { var t = (S.state.cfg || {})[id]; if (t) confirmBox('Delete “' + t.name + '”?', 'The days it was applied to keep their events.', 'Delete', function () { apply(E.opDel('cfg', t, by(), now())); render(); toastUndo('Template deleted', undoThis(), 8000); }, true); },
+    tplInfo: function () { tplInfoBox(S.tpl.ed, 'OK', function (t) { S.tpl.ed = t; S.tpl.dirty = true; render(); }); },
+    tplCopy: function () { tplCopyDay(); },
+    tplPage: function (n) { S.tpl.page = (S.tpl.page || 0) + (+n); render(); },
+    tplCancel: function () { var out = function () { S.tpl = { ed: null }; render(); }; if (S.tpl.dirty) confirmBox('Leave without saving?', S.tpl.isNew ? 'This template isn’t saved yet.' : 'Your changes to this template will be lost.', 'Leave', out, true); else out(); },
+    tplSave: function () { tplSave(); },
+    chainAdd: function () { tplItemEdit({ len: 60 }); },
+    chainLen: function (i, by5) { var x = tplItem(i); x.len = Math.max(5, Math.min(1435, (by5 > 0 ? Math.floor(x.len / 5) : Math.ceil(x.len / 5)) * 5 + (+by5))); S.tpl.dirty = true; render(); },
+    pvPen: function () { if (S.pv.pick) pvWithPick(); else pvGo({ blank: true }); },
+    pvNext: function () { if (S.pv.pick) pvWithPick(); },
+    pvClose: function () { pvClose(); },
     editEvent: function (id) {
       if (!id) { S.calSel = {}; return previewEvent(); }   // ＋ Event: first the calendar preview
       if (S.clickEv && S.clickEv.shiftKey && PLATFORM === 'desktop' && S.view === 'calendar') return toggleSel(id);   // Shift+click: add to / drop from the selection
@@ -477,7 +495,7 @@
   }
   var appsSent = false;
   function paint(html) {
-    if (S.mode === 'main' && S.state) try { adoptDevice(); } catch (e) {}
+    if (S.mode === 'main' && S.state) try { adoptDevice(); moveMarks(); } catch (e) {}
     if (!appsSent && S.mode === 'main' && S.state) { appsSent = true; setTimeout(function () { try { publishAndroidApps(); } catch (e) {} }, 3000); }
     var full = /^<section class="(block|remind)/.exec(html), key = full ? full[1] + (S.r.lock ? S.r.lock.id : S.modeTask) : '';
     if (key && key !== S.guardKey) { S.guardUntil = Date.now() + 1500; S.guardKey = key; } else if (!key) S.guardKey = '';
@@ -486,7 +504,7 @@
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
     $app.innerHTML = html;
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth();
+    tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
@@ -879,9 +897,22 @@
     var all = evAll(), ix = evDayIx(), ids = (ix[E.dateKey(t)] || []).concat(ix.wide), c = {};
     ids.forEach(function (id) { c[id] = all[id]; });
     return E.dayAgenda(S.state, t, c).filter(function (a) { return a.kind !== 'event' || !calHidden(a.rec.cal); }); }
-  function monthlyOn(e) { var m = S.state.marks || {}, r = m[markKey(e)]; return !!(r && !r.del && r.monthly); }
+  function markRec(e) { var r = (S.state.marks || {})[markKey(e)]; return r && !r.del ? r : null; }
+  function monthlyOn(e) { var r = markRec(e); return !!(r && r.monthly); }
+  function markPut(e, ch) { var r = Object.assign({}, markRec(e), ch, { id: markKey(e) }); return E.opPut('marks', r, by(), now()); }
+  // A repeating event made here gets new ids once Google has it: its mark (monthly, substitutable) moves along.
+  function moveMarks() {
+    if (S.marksAt === S.state) return; S.marksAt = S.state;
+    var m = S.state.marks || {}, p = null;
+    Object.keys(m).forEach(function (k) {
+      var e = m[k] && !m[k].del && (S.state.events || {})[k], to = e && !e.del && e.gid && e.rrule && !e.series ? 'gid:' + e.gid : ''; if (!to || m[to]) return;
+      var r = Object.assign({}, m[k], { id: to }); p = mergePatch(p || {}, E.opPut('marks', r, by(), now()));
+    });
+    if (p) { S.undoing = true; try { apply(p); } finally { S.undoing = false; } }
+  }
 
   function calendarView() {
+    if (S.tpl) return tplView();
     var v = calView(), key = calAnchor(), d = new Date(E.fromKey(key)), title;
     // Picked events are dropped when the shown days change (another week, month or view), so nothing moves out of sight.
     var sig = v + '|' + (v === 'month' ? key.slice(0, 7) : v === 'week' ? E.dateKey(weekStart(key)) : v === 'range' ? key + '+' + calRange().n : key);
@@ -899,15 +930,16 @@
     if (v === 'month') body = monthGrid(key);
     else if (v === 'week') { var ks = []; for (var i = 0; i < 7; i++) ks.push(E.dateKey(E.addDays(weekStart(key), i))); body = calTimeline(ks); }
     else if (v === 'range') { var rr = calRange(); body = rr.n <= 7 ? calTimeline(rangeKeys(rr)) : weeksGrid(rangeKeys(rr)); }
-    else body = calList() ? dayList(key) : calTimeline([key]);
+    else body = calList() && !S.pv ? dayList(key) : calTimeline([key]);
     var cal = S.local.cal || {};
-    return '<div class="cal-layout">' + calSide(v, key) + '<div class="cal-main">' +
+    var pv = S.pv;
+    return '<div class="cal-layout' + (pv && pv.out ? ' noside' : '') + '">' + (pv && pv.out ? '' : calSide(v, key)) + '<div class="cal-main' + (pv ? ' pv' : '') + '">' +
       '<div class="sec-head cal-top"><h2>' + esc(title) + '</h2><div class="row-btns"><button class="btn ghost sm" data-a="calPrev">‹</button><button class="btn ghost sm" data-a="calToday">Today</button><button class="btn ghost sm" data-a="calNext">›</button></div></div>' +
       '<div class="cal-bar">' + seg([['month', 'Month'], ['week', 'Week'], ['day', 'Day']].concat(calRange() ? [['range', calRange().n + ' days']] : []), 'calView', v) +
-      (v === 'day' ? seg([['cv', 'Timeline'], ['list', 'List']], 'calMode', calList() ? 'list' : 'cv') : '') +
+      (v === 'day' && !pv ? seg([['cv', 'Timeline'], ['list', 'List']], 'calMode', calList() ? 'list' : 'cv') : '') +
       (gcals().length ? '<button class="btn ghost sm cal-cals-btn" data-a="calCals">Calendars</button>' : '') +
-      '<span class="sp"></span><button class="btn primary sm" data-a="editEvent">＋ Event</button></div>' + hiBar() + body +
-      '<div class="legend cal-legend">' + (cal.status ? '<span class="lg-note">Google: ' + esc(cal.status) + '</span>' : '<span class="lg-note">Google Calendar: not connected (Settings)</span>') + '</div></div></div>';
+      '<span class="cal-acts">' + (pv ? pvButtons() : '<button class="btn ghost sm" data-a="templates">Templates</button><button class="btn primary sm" data-a="editEvent">＋ Event</button>') + '</span></div>' + hiBar() + body +
+      '<div class="legend cal-legend">' + (pv ? '<span class="lg-note pv-hint">' + pvHint(v) + '</span>' : cal.status ? '<span class="lg-note">Google: ' + esc(cal.status) + '</span>' : '<span class="lg-note">Google Calendar: not connected (Settings)</span>') + '</div></div></div>';
   }
 
   // Wide screens: mini month (today filled, the shown day / week marked; tap = jump there, same view) + calendar checkboxes.
@@ -1281,11 +1313,11 @@
   }
   document.addEventListener('mousemove', function (e) { S.mouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
   // The Mac menu's Copy / Paste (and some keyboards) send copy / paste events instead of the key press.
-  function calKeysOn(t) { return PLATFORM === 'desktop' && S.view === 'calendar' && !S.modalOpen && !document.querySelector('.top-layer') && !(t && (/INPUT|TEXTAREA|SELECT/.test(t.nodeName) || t.isContentEditable)); }
+  function calKeysOn(t) { return PLATFORM === 'desktop' && S.view === 'calendar' && !S.pv && !S.tpl && !S.modalOpen && !document.querySelector('.top-layer') && !(t && (/INPUT|TEXTAREA|SELECT/.test(t.nodeName) || t.isContentEditable)); }
   document.addEventListener('copy', function (e) { var ws = window.getSelection(); if (!calKeysOn(e.target) || !selCount() || (ws && String(ws).trim())) return; e.preventDefault(); copySel(); });
   document.addEventListener('paste', function (e) { if (!calKeysOn(e.target) || !S.calClip || !S.calClip.length) return; e.preventDefault(); pasteClip(); });
   document.addEventListener('keydown', function (e) {
-    if (PLATFORM !== 'desktop' || S.view !== 'calendar' || S.modalOpen || document.querySelector('.top-layer')) return;
+    if (PLATFORM !== 'desktop' || S.view !== 'calendar' || S.pv || S.tpl || S.modalOpen || document.querySelector('.top-layer')) return;
     var t = e.target; if (t && (/INPUT|TEXTAREA|SELECT/.test(t.nodeName) || t.isContentEditable)) return;
     var mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
     if (e.key === 'Escape' && selCount()) { S.calSel = {}; render(); return; }
@@ -1296,7 +1328,7 @@
 
   // Drag an event in the month grid to another day: it keeps its time (or stays all day) and its length.
   function wireMonth() {
-    var grid = $app.querySelector('.cal-grid.month'); if (!grid) return;
+    var grid = $app.querySelector('.cal-grid.month'); if (!grid || S.pv) return;
     var d = null;
     function dayAt(x, y) { var els = document.elementsFromPoint(x, y); for (var i = 0; i < els.length; i++) if (els[i].classList.contains('cal-day')) return els[i]; return null; }
     grid.addEventListener('pointerdown', function (e) {
@@ -1344,7 +1376,7 @@
     grid.addEventListener('pointercancel', function (e) { if (d && !d.on) { clearTimeout(d.timer); d = null; } else end(e); });
   }
   function wireTimeline() {
-    var sc = $app.querySelector('.cv-scroll'); if (!sc) return;
+    var sc = $app.querySelector('.cv-scroll'); if (!sc || (S.tpl && S.view === 'calendar')) return;
     var n = new Date(), start = Math.max(0, Math.min((n.getHours() - 1.5) * HOUR_PX, 24 * HOUR_PX));
     if (sc.closest('.cv-view')) {   // Today page: look only; taps on blocks open them, editing happens in the Calendar
       if (S.todayScroll == null || S.todayScrollDay !== E.dateKey(now())) { S.todayScroll = start; S.todayScrollDay = E.dateKey(now()); }
@@ -1356,6 +1388,7 @@
     if (S.calScroll == null) { S.calScroll = start; if (n.getHours() < 8) S.calScroll = 7 * HOUR_PX; }
     sc.scrollTop = S.calScroll;
     sc.addEventListener('scroll', function () { S.calScroll = sc.scrollTop; });
+    if (S.pv) return;   // the preview has its own clicks (wirePv)
     var body = sc.querySelector('.cv-body'), d = null;
     body.addEventListener('click', function (e) {
       if (S.dragEnded && Date.now() - S.dragEnded < 400) { e.preventDefault(); e.stopPropagation(); return; }
@@ -2833,112 +2866,528 @@
     });
     return normRem(out);
   }
-  // ---------- New event: the calendar preview (0.8) ----------
-  // The first step of every new event: pick a time on the week, or a day's number for all day (in the month: the day's box = all day, its number = its week). The pencil skips it.
-  // base: what the event already has (title, link). Opens on what the calendar was showing, else on the current week.
+  // ---------- New event: the calendar itself is the preview (0.8.2) ----------
+  // ＋ Event turns the calendar on screen into the preview: its events fade and a click picks the time (a day's number = all day;
+  // in the month: the day's box = all day, its number = its week). From another page the calendar opens the same way, without its
+  // sidebar, and that page comes back at the end. The pencil skips the preview.
+  // S.pv = { base: what the event already has (title, link), pick: { day, a, b } in minutes, out: what to go back to, ed: the editor is open }
   var PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>';
+  function clockOf(m) { m = ((m % 1440) + 1440) % 1440; return p2(m / 60 | 0) + ':' + p2(m % 60); }
+  function atMin(dk, m) { return E.at(E.addDays(E.fromKey(dk), Math.floor(m / 1440)), clockOf(m)); }
   function previewEvent(base) {
-    base = base || {};
-    var onCal = S.view === 'calendar', key = onCal ? calAnchor() : E.dateKey(now()), view = onCal && calView() === 'month' ? 'month' : 'week';
-    var pick = null, h0 = new Date().getHours(), scroll = onCal && S.calScroll != null ? S.calScroll : Math.max(0, (h0 < 8 ? 7 : h0 - 1.5) * HOUR_PX);
-    var lr = base.link ? linkRec(base.link) : null, name = base.title || 'New event';
-    var clockOf = function (m) { return p2(m / 60 | 0) + ':' + p2(m % 60); };
-    var atMin = function (dk, m) { return m >= 1440 ? E.at(E.addDays(E.fromKey(dk), 1), '00:00') : E.at(E.fromKey(dk), clockOf(m)); };
-    var span = function () { return clockOf(pick.a) + '–' + clockOf(pick.b % 1440); };
-    var go = function (ev) { openEventEditor(Object.assign({}, base, ev)); };
-    var withPick = function () { go({ allDay: false, start: atMin(pick.day, pick.a), end: atMin(pick.day, pick.b) }); };
-    var allDay = function (k) { var d0 = E.at(E.fromKey(k), '00:00'); go({ allDay: true, start: d0, end: E.at(E.addDays(d0, 1), '00:00') }); };
-    S.modalOpen = true;
-    $modal.innerHTML = '<div class="modal-bg"><div class="modal evp" id="evprev"><div class="sec-head"><h2>' + (lr && lr.emoji ? esc(lr.emoji) + ' ' : '') + esc(name) + '</h2><div class="evp-corner">' +
-      '<button type="button" class="x evp-pen" data-evp="pen" title="Type the date and time" aria-label="Type the date and time">' + PENCIL + '</button><button type="button" class="x" data-evp="close" aria-label="Close">✕</button></div></div>' +
-      '<div class="evp-bar"></div><div class="evp-body"></div><div class="evp-foot"></div></div></div>';
-    var box = document.getElementById('evprev'), body = box.querySelector('.evp-body');
-
-    function foot() {
-      var d = pick && new Date(E.fromKey(pick.day));
-      box.querySelector('.evp-foot').innerHTML = pick ? '<span class="evp-pick"><b>' + DAYNAMES[d.getDay()] + ', ' + shortDay(pick.day) + '</b> ' + span() + '</span><button type="button" class="btn primary" data-evp="next">Continue ›</button>'
-        : '<span class="muted">' + (view === 'week' ? 'Pick a time. A day’s number = all day.' : 'Pick a day for all day. Its number = its week.') + '</span>';
+    var out = null;
+    if (S.view !== 'calendar') {
+      out = { view: S.view, top: window.scrollY, calView: S.calView, calDay: S.calDay, calScroll: S.calScroll, tpl: S.tpl };
+      S.view = 'calendar'; S.calView = 'week'; S.calDay = null; S.calScroll = null;
     }
-    function block() {   // the new event's time block, drawn on its day (when that day is on screen)
-      var old = body.querySelector('.evp-new'); if (old) old.remove();
-      var col = pick && body.querySelector('.cv-col[data-day="' + pick.day + '"]'); if (!col) return;
-      var el = document.createElement('div'); el.className = 'evp-new';
-      el.style.top = pick.a / 60 * HOUR_PX + 'px'; el.style.height = Math.max(10, (pick.b - pick.a) / 60 * HOUR_PX - 2) + 'px';
-      el.innerHTML = '<i class="evp-h t" data-h="a"></i><b>' + esc(name) + '</b><small>' + span() + '</small><i class="evp-h b" data-h="b"></i>';
-      col.appendChild(el);
-    }
-    function draw() {
-      var a = new Date(weekStart(key)), b = new Date(E.addDays(weekStart(key), 6)), m = new Date(E.fromKey(key));
-      var title = view === 'month' ? MONTHS[m.getMonth()] + ' ' + m.getFullYear()
-        : MONTHS[a.getMonth()].slice(0, 3) + ' ' + a.getDate() + ' – ' + (a.getMonth() !== b.getMonth() ? MONTHS[b.getMonth()].slice(0, 3) + ' ' : '') + b.getDate();
-      box.querySelector('.evp-bar').innerHTML = '<b>' + title + '</b><span class="sp"></span><div class="row-btns"><button type="button" class="btn ghost sm" data-evp="prev">‹</button><button type="button" class="btn ghost sm" data-evp="today">Today</button><button type="button" class="btn ghost sm" data-evp="nxt">›</button></div>' +
-        '<div class="seg"><button type="button" class="seg-b' + (view === 'month' ? ' on' : '') + '" data-evp="month">Month</button><button type="button" class="seg-b' + (view === 'week' ? ' on' : '') + '" data-evp="week">Week</button></div>';
-      var ks = []; for (var i = 0; i < 7; i++) ks.push(E.dateKey(E.addDays(weekStart(key), i)));
-      body.innerHTML = view === 'month' ? monthGrid(key) : calTimeline(ks, true);
-      // Look only: nothing of the calendar's own reacts here. The days keep their key for the clicks below.
-      body.querySelectorAll('[data-a]').forEach(function (x) { if (x.matches('.cal-day, .cv-dh')) x.setAttribute('data-pday', x.getAttribute('data-id')); x.removeAttribute('data-a'); });
-      if (view === 'month') fitChips(body);
-      else { var sc = body.querySelector('.cv-scroll'); sc.scrollTop = scroll; sc.addEventListener('scroll', function () { scroll = sc.scrollTop; }); block(); }
-      foot();
-    }
-    function step(n) {
-      if (view === 'week') key = E.dateKey(E.addDays(E.fromKey(key), 7 * n));
-      else { var d = new Date(E.fromKey(key)); key = E.dateKey(new Date(d.getFullYear(), d.getMonth() + n, 1, 12).getTime()); }
-      draw();
-    }
+    S.tpl = null; S.calSel = {}; S.pv = { base: base || {}, pick: null, out: out };
+    $modal.innerHTML = ''; S.modalOpen = false; render(); if (out) window.scrollTo(0, 0);
+  }
+  function pvEnd() {
+    var o = S.pv && S.pv.out; S.pv = null; if (!o) return;
+    S.view = o.view; S.calView = o.calView; S.calDay = o.calDay; S.calScroll = o.calScroll; S.tpl = o.tpl; S.pvTop = o.top;
+  }
+  function pvClose() { pvEnd(); render(); if (S.pvTop != null) { window.scrollTo(0, S.pvTop); S.pvTop = null; } }
+  function pvName() { var b = S.pv.base, lr = b.link ? linkRec(b.link) : null; return (lr && lr.emoji ? lr.emoji + ' ' : '') + (b.title || 'New event'); }
+  function pvGo(ev) { S.pv.ed = true; openEventEditor(Object.assign({}, S.pv.base, ev)); }
+  function pvWithPick() { var p = S.pv.pick; pvGo({ allDay: false, start: atMin(p.day, p.a), end: atMin(p.day, p.b) }); }
+  function pvAllDay(k) { S.pv.pick = null; pvGo({ allDay: true, start: atMin(k, 0), end: atMin(k, 1440) }); }
+  function pvHint(v) {
+    var p = S.pv.pick, d = p && new Date(E.fromKey(p.day)), n = S.pv.base.title ? '<b>' + esc(pvName()) + '</b> · ' : '';
+    if (p) return n + '<b>' + DAYNAMES[d.getDay()] + ', ' + shortDay(p.day) + '</b> ' + clockOf(p.a) + '–' + clockOf(p.b);
+    return n + ((v ? v === 'month' || (v === 'range' && calRange().n > 7) : $app.querySelector('.cal-main .cal-grid')) ? 'Pick a day for all day. Its number = its week.' : 'Pick a time. A day’s number = all day.');
+  }
+  // The buttons that stand where "＋ Event" was.
+  function pvButtons() {
+    return '<button type="button" class="btn ghost sm pv-ic" data-a="pvPen" title="Type the date and time" aria-label="Type the date and time">' + PENCIL + '</button>' +
+      '<button type="button" class="btn ghost sm" data-a="pvClose">Cancel</button><button type="button" class="btn primary sm" data-a="pvNext"' + (S.pv.pick ? '' : ' disabled') + '>Continue ›</button>';
+  }
+  function pvPaint() {   // after the pick changed: the block, the line below and the Continue button
+    var h = $app.querySelector('.pv-hint'), n = $app.querySelector('[data-a="pvNext"]'), old = $app.querySelector('.evp-new'), p = S.pv.pick;
+    if (h) h.innerHTML = pvHint(); if (n) n.disabled = !p; if (old) old.remove();
+    var col = p && $app.querySelector('.cal-main .cv-col[data-day="' + p.day + '"]'); if (!col) return;
+    var el = document.createElement('div'); el.className = 'evp-new';
+    el.style.top = p.a / 60 * HOUR_PX + 'px'; el.style.height = Math.max(10, (p.b - p.a) / 60 * HOUR_PX - 2) + 'px';
+    el.innerHTML = '<i class="evp-h t" data-h="a"></i><b>' + esc(pvName()) + '</b><small>' + clockOf(p.a) + '–' + clockOf(p.b) + '</small><i class="evp-h b" data-h="b"></i>';
+    col.appendChild(el);
+  }
+  function minsAt(col, y, r) { return Math.max(0, Math.min(1440, r((y - col.getBoundingClientRect().top) / HOUR_PX * 60))); }
+  function to15(m) { return Math.round(m / 15) * 15; }
+  function to30(m) { return Math.min(1410, Math.floor(m / 30) * 30); }
+  function wirePv() {
+    var main = S.pv && $app.querySelector('.cal-main.pv'); if (!main) return;
+    // Nothing of the calendar's own events reacts here. The days keep their key for the clicks below.
+    main.querySelectorAll('.cal-grid [data-a], .cv [data-a]').forEach(function (x) { if (x.matches('.cal-day, .cv-dh')) x.setAttribute('data-pday', x.getAttribute('data-id')); x.removeAttribute('data-a'); });
+    pvPaint();
+    var body = main.querySelector('.cv-body, .cal-grid'), d = null, dragged = 0;
+    var place = function (col, y) { var a = minsAt(col, y, to30); S.pv.pick = { day: col.dataset.day, a: a, b: Math.min(1440, a + 60) }; pvPaint(); };
     // Drawing the block: press on empty time (a mouse can keep going to stretch it), then drag it or its two ends.
-    var d = null, dragged = 0;
-    var minsAt = function (col, y, r) { return Math.max(0, Math.min(1440, r((y - col.getBoundingClientRect().top) / HOUR_PX * 60))); };
-    var to15 = function (m) { return Math.round(m / 15) * 15; }, to30 = function (m) { return Math.min(1410, Math.floor(m / 30) * 30); };
-    var place = function (col, y) { var a = minsAt(col, y, to30); pick = { day: col.dataset.day, a: a, b: Math.min(1440, a + 60) }; block(); foot(); };
     body.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       var nw = e.target.closest('.evp-new'), col = e.target.closest('.cv-col'); if (!col) return;
       if (!nw && e.pointerType !== 'mouse') return;   // a finger on empty time may be scrolling: the tap (click) places the block
-      var h = e.target.closest('.evp-h'), mode = nw ? h ? h.dataset.h : 'move' : 'new';
-      d = { mode: mode, col: col, x: e.clientX, y: e.clientY, a: pick && pick.a, b: pick && pick.b, on: false };
+      var h = e.target.closest('.evp-h'), mode = nw ? h ? h.dataset.h : 'move' : 'new', p = S.pv.pick;
+      d = { mode: mode, col: col, x: e.clientX, y: e.clientY, a: p && p.a, b: p && p.b, on: false }; S.dragging = true;
       try { body.setPointerCapture(e.pointerId); } catch (x) {}
       e.preventDefault();
     });
     body.addEventListener('pointermove', function (e) {
       if (!d) return;
-      if (!d.on) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 5) return; d.on = true; if (d.mode === 'new') { place(d.col, d.y); d.a = pick.a; } }
-      if (d.mode === 'new') pick.b = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15));
-      else if (d.mode === 'a') pick.a = Math.min(d.b - 15, minsAt(d.col, e.clientY, to15));
-      else if (d.mode === 'b') pick.b = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15));
+      if (!d.on) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 5) return; d.on = true; if (d.mode === 'new') { place(d.col, d.y); d.a = S.pv.pick.a; } }
+      var p = S.pv.pick;
+      if (d.mode === 'new') p.b = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15));
+      else if (d.mode === 'a') p.a = Math.min(d.b - 15, minsAt(d.col, e.clientY, to15));
+      else if (d.mode === 'b') p.b = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15));
       else {
-        var len = d.b - d.a; pick.a = Math.max(0, Math.min(1440 - len, d.a + to15((e.clientY - d.y) / HOUR_PX * 60))); pick.b = pick.a + len;
-        body.querySelectorAll('.cv-col').forEach(function (c) { var r = c.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX < r.right) pick.day = c.dataset.day; });
+        var len = d.b - d.a; p.a = Math.max(0, Math.min(1440 - len, d.a + to15((e.clientY - d.y) / HOUR_PX * 60))); p.b = p.a + len;
+        body.querySelectorAll('.cv-col').forEach(function (c) { var r = c.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX < r.right) p.day = c.dataset.day; });
       }
-      block(); foot();
+      pvPaint();
     });
     var end = function (e) {
-      if (!d) return; var was = d; d = null; dragged = Date.now();
+      if (!d) return; var was = d; d = null; dragged = Date.now(); S.dragging = false;
       if (!was.on && was.mode === 'new' && e.type === 'pointerup') place(was.col, was.y);
     };
     body.addEventListener('pointerup', end); body.addEventListener('pointercancel', end);
-    body.addEventListener('click', function (e) {
+    main.addEventListener('click', function (e) {
       if (Date.now() - dragged < 400) return;
-      var day = e.target.closest('[data-pday]'), col = e.target.closest('.cv-col');
-      if (day && view === 'week') return allDay(day.getAttribute('data-pday'));
-      if (day) { if (!e.target.closest('b')) return allDay(day.getAttribute('data-pday')); key = day.getAttribute('data-pday'); view = 'week'; return draw(); }
+      var day = e.target.closest('[data-pday]'), col = e.target.closest('.cv-col'), k = day && day.getAttribute('data-pday');
+      if (day && day.matches('.cal-day') && e.target.closest('b')) { S.calDay = k; S.calView = 'week'; if (!S.pv.out) lsSet('scaffold-calview', 'week'); return render(); }
+      if (day) return pvAllDay(k);
       if (col && !e.target.closest('.evp-new')) place(col, e.clientY);
     });
-    box.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-evp]'); if (!b) return;
-      var w = b.getAttribute('data-evp');
-      if (w === 'close') closeModal();
-      else if (w === 'pen') { if (pick) withPick(); else go({ blank: true }); }
-      else if (w === 'next') withPick();
-      else if (w === 'prev') step(-1);
-      else if (w === 'nxt') step(1);
-      else if (w === 'today') { key = E.dateKey(now()); draw(); }
-      else { view = w; draw(); }
-    });
-    draw();
   }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.pv && !S.modalOpen && !document.querySelector('.top-layer')) { e.preventDefault(); pvClose(); } });
 
-  function openEventEditor(ev) {
+  // ---------- Templates (0.8) ----------
+  // The rules (which template day lands where, what is replaced, what an edit changes) are in engine.js. Here: the screens.
+  // S.tpl = { ed: null } (the list) or { ed: the template being edited, page, dirty }.
+  function tplList() { var c = S.state.cfg || {}; return Object.keys(c).filter(function (k) { return k.indexOf('tpl:') === 0 && c[k] && !c[k].del; }).map(function (k) { return c[k]; }).sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); }); }
+  function tplName(t) { return (t.emoji ? t.emoji + ' ' : '') + (t.name || 'Template'); }
+  function tplColor(t) { return t.color || '#7c9cff'; }
+  function mins(m) { return dur(m * E.MIN); }
+  function chainLen(t) { return (t.items || []).reduce(function (n, x) { return n + Math.max(1, +x.len || 1); }, 0); }
+  function tplSpan(t) {
+    if (t.kind === 'chain') return t.items && t.items.length ? mins(chainLen(t)) : 'No events yet';
+    var n = Math.max(1, +t.n || 1), u = t.unit || 'days';
+    return n + ' ' + (n === 1 ? u.slice(0, -1) : u) + (u === 'weeks' ? t.lock ? ' · locked to weekdays' : ' · any weekday' : '');
+  }
+  function tplView() {
+    if (S.tpl.ed) return S.tpl.ed.kind === 'chain' ? chainView() : tplEditView();
+    var L = tplList();
+    return '<div class="cal-layout noside"><div class="tm-main"><div class="sec-head cal-top"><h2>Templates</h2></div>' +
+      '<div class="cal-bar"><button class="btn ghost sm" data-a="tplBack">‹ Calendar</button><span class="sp"></span><button class="btn primary sm" data-a="tplNew">＋ Template</button></div>' +
+      (L.length ? '<div class="tm-cards">' + L.map(function (t) {
+        var it = (t.items || []).slice(); if (t.kind !== 'chain') it.sort(function (a, b) { return (a.d || 0) - (b.d || 0) || (a.a || 0) - (b.a || 0); });
+        return '<div class="tm-card" style="--c:' + esc(tplColor(t)) + '"><button class="tm-open" data-a="tplEdit" data-id="' + esc(t.id) + '"><b>' + esc(tplName(t)) + '</b><small>' + (t.kind === 'chain' ? 'Event Chain' : 'Full Day') + ' · ' + esc(tplSpan(t)) + '</small>' +
+          '<span class="tm-its">' + it.slice(0, 5).map(function (x) { return '<i style="--e:' + esc(evColor(x)) + '">' + esc(x.title) + '</i>'; }).join('') + (it.length > 5 ? '<em>+' + (it.length - 5) + ' more</em>' : it.length ? '' : '<em>No events yet</em>') + '</span></button>' +
+          '<div class="tm-act"><button class="btn primary sm" data-a="tplApply" data-id="' + esc(t.id) + '">Apply</button><button class="btn ghost sm" data-a="tplEdit" data-id="' + esc(t.id) + '">Edit</button><span class="sp"></span><button class="btn ghost sm" data-a="tplDel" data-id="' + esc(t.id) + '">Delete</button></div></div>';
+      }).join('') + '</div>' : '<p class="empty">No templates yet.<br>A template is a set of events you can put on your days, like “Work Day” or “Free Day”.</p>') + '</div></div>';
+  }
+  function tplHead(t, title, nav) {
+    return '<div class="sec-head cal-top"><h2><i class="tm-dot" style="background:' + esc(tplColor(t)) + '"></i>' + esc(title) + '</h2>' + (nav || '') + '</div>' +
+      '<div class="cal-bar"><button class="btn ghost sm" data-a="tplInfo">' + esc((t.kind === 'chain' ? 'Event Chain' : tplSpan(t))) + ' <span class="tm-pen">' + PENCIL + '</span></button>' +
+      (t.kind === 'chain' ? '' : '<button class="btn ghost sm" data-a="tplCopy">Copy a day…</button>') +
+      '<span class="cal-acts"><button class="btn ghost sm" data-a="tplCancel">Cancel</button><button class="btn primary sm" data-a="tplSave">Save</button></span></div>';
+  }
+  // The days of the template on screen: at most 7 at a time (a week or a month template turns page by page).
+  function tplPages(t) {
+    var out = [], tot = E.tplDays(t), block = t.unit === 'months' ? 31 : tot;
+    for (var b = 0; b < tot; b += block) for (var d = b; d < Math.min(tot, b + block); d += 7) { var p = []; for (var i = d; i < Math.min(d + 7, b + block, tot); i++) p.push(i); out.push(p); }
+    return out;
+  }
+  function tplDayName(t, d) {
+    if (t.unit === 'weeks' && t.lock) return (t.n > 1 ? 'Week ' + ((d / 7 | 0) + 1) + ' · ' : '') + DAYNAMES[d % 7];
+    if (t.unit === 'months') return (t.n > 1 ? 'Month ' + ((d / 31 | 0) + 1) + ' · ' : '') + 'Day ' + (d % 31 + 1);
+    return 'Day ' + (d + 1);
+  }
+  function tplEditView() {
+    var t = S.tpl.ed, pages = tplPages(t), tot = E.tplDays(t), at = S.tpl.page = Math.max(0, Math.min(S.tpl.page || 0, pages.length - 1)), ds = pages[at], heads = '', cols = '', alls = '', any = false;
+    ds.forEach(function (d, i) {
+      var nm = tplDayName(t, d).split(' · '), items = [];
+      heads += '<div class="cv-dh tm-dh" data-tday="' + d + '" title="Add an all-day event"><small>' + (nm[1] ? esc(nm[0]) : '&nbsp;') + '</small><b>' + esc(nm[1] || nm[0]) + '</b></div>';
+      var al = (t.items || []).filter(function (x) { return x.allDay && (x.d || 0) === d; }); any = any || al.length;
+      alls += '<div class="tm-all">' + al.map(function (x) { var c = evColor(x); return '<button class="chip ev" data-titem="' + esc(x.i) + '" style="background:' + c + ';color:' + inkOn(c) + '">' + esc(x.title) + '</button>'; }).join('') + '</div>';
+      (t.items || []).forEach(function (x) {
+        if (x.allDay) return;
+        if ((x.d || 0) === d) items.push({ x: x, s: x.a, e: Math.min(1440, x.b), more: x.b > 1440 });
+        if (x.b > 1440 && tot > 1 && (x.d || 0) === (d + tot - 1) % tot) items.push({ x: x, s: 0, e: x.b - 1440, tail: true });
+      });
+      cols += '<div class="cv-col" data-tcol="' + d + '">' + layoutDay(items).map(function (it) {
+        var h = Math.max(6, (it.e - it.s) / 60 * HOUR_PX - 2), c = evColor(it.x), lr = it.x.link ? linkRec(it.x.link) : null;
+        return '<div class="cv-ev ev' + (it.tail ? ' tm-tail' : ' drag') + (h < 34 ? ' short' : '') + (h < 20 ? ' tiny' : '') + (it.col > 0 ? ' ov' : '') + '" data-titem="' + esc(it.x.i) + '" style="top:' + it.s / 60 * HOUR_PX + 'px;height:' + h + 'px;left:calc(' + it.left * 100 + '% + 1px);width:calc(' + (it.right - it.left) * 100 + '% - 3px);z-index:' + (2 + it.col) + ';--c:' + c + ';--ink:' + inkOn(c) + (h < 20 ? ';--fs:' + Math.max(5, Math.floor((h - 1) / 1.05)) + 'px' : '') + '">' +
+          '<b>' + esc((lr && lr.emoji ? lr.emoji + ' ' : '') + it.x.title) + '</b><small>' + clockOf(it.x.a) + '–' + clockOf(it.x.b) + '</small>' + (it.tail || it.more ? '' : '<i class="rs"></i>') + '</div>';
+      }).join('') + '</div>';
+    });
+    var hours = ''; for (var hh = 1; hh < 24; hh++) hours += '<i style="top:' + hh * HOUR_PX + 'px">' + p2(hh) + ':00</i>';
+    var grid = 'grid-template-columns: 44px repeat(' + ds.length + ', minmax(0, 1fr))';
+    var nav = pages.length > 1 ? '<div class="row-btns"><button class="btn ghost sm" data-a="tplPage" data-id="-1"' + (at ? '' : ' disabled') + '>‹</button><button class="btn ghost sm" data-a="tplPage" data-id="1"' + (at < pages.length - 1 ? '' : ' disabled') + '>›</button></div>' : '';
+    return '<div class="cal-layout noside"><div class="cal-main tm-ed">' + tplHead(t, tplName(t), nav) +
+      '<div class="cv n' + ds.length + '" style="--h:' + HOUR_PX + 'px"><div class="cv-row" style="' + grid + '"><i></i>' + heads + '</div>' + (any ? '<div class="cv-row cv-alls" style="' + grid + '"><i class="cv-gut">all day</i>' + alls + '</div>' : '') +
+      '<div class="cv-scroll"><div class="cv-body" style="' + grid + ';height:' + 24 * HOUR_PX + 'px"><div class="cv-hours">' + hours + '</div>' + cols + '</div></div></div>' +
+      '<div class="legend cal-legend"><span class="lg-note pv-hint">Click a time to add an event. A day’s name = all day.</span></div></div></div>';
+  }
+  function chainView() {
+    var t = S.tpl.ed, off = 0;
+    return '<div class="cal-layout noside"><div class="tm-main tm-ed">' + tplHead(t, tplName(t)) +
+      '<div class="tm-chain">' + (t.items || []).map(function (x) {
+        var from = off; off += Math.max(1, +x.len || 1);
+        return '<div class="tm-row" data-crow="' + esc(x.i) + '" style="--c:' + esc(evColor(x)) + '"><span class="tm-grip" title="Drag to reorder"><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="tm-t" data-titem="' + esc(x.i) + '"><b>' + esc(x.title) + '</b><small>' + (from ? 'after ' + mins(from) : 'at the start') + '</small></button>' +
+          '<span class="tm-len"><button class="tm-st" data-a="chainLen" data-id="' + esc(x.i) + '" data-k="-5" aria-label="5 minutes less">−</button><b>' + mins(x.len) + '</b><button class="tm-st" data-a="chainLen" data-id="' + esc(x.i) + '" data-k="5" aria-label="5 minutes more">＋</button></span></div>';
+      }).join('') + '<button class="btn tm-add" data-a="chainAdd">＋ Event</button></div>' +
+      (off ? '<div class="legend cal-legend"><span class="lg-note pv-hint">' + t.items.length + ' event' + (t.items.length > 1 ? 's' : '') + ' · ' + mins(off) + ' in all</span></div>' : '<p class="empty">Events happen one after another.<br>You pick the starting time when you apply it.</p>') + '</div></div>';
+  }
+  function tplItem(i) { return (S.tpl.ed.items || []).filter(function (x) { return x.i === i; })[0]; }
+  // The event editor, on an event of the template (x: an existing one, or { d, a, b } / { len } for a new one).
+  function tplItemEdit(x) {
+    var t = S.tpl.ed, old = x.i ? x : null, ev = JSON.parse(JSON.stringify(x)); delete ev.i;
+    openEventEditor(Object.assign({ title: '' }, ev), { tpl: t, item: old, x: ev,
+      save: function (n) { n.i = old ? old.i : E.uid(); if (old) t.items[t.items.indexOf(old)] = n; else (t.items = t.items || []).push(n); S.tpl.dirty = true; },
+      del: function () { t.items.splice(t.items.indexOf(old), 1); S.tpl.dirty = true; closeModal(); } });
+  }
+  function wireTpl() {
+    var main = S.tpl && S.tpl.ed && $app.querySelector('.tm-ed'); if (!main) return;
+    if (S.tpl.ed.kind === 'chain') return wireChain(main);
+    var sc = main.querySelector('.cv-scroll'), body = sc.querySelector('.cv-body'), t = S.tpl.ed, d = null, ended = 0;
+    fitTimeline(); if (S.tpl.scroll == null) S.tpl.scroll = 7 * HOUR_PX; sc.scrollTop = S.tpl.scroll;
+    sc.addEventListener('scroll', function () { S.tpl.scroll = sc.scrollTop; });
+    var add = function (col, a, b) { tplItemEdit({ d: +col.dataset.tcol, a: a, b: b }); };
+    main.addEventListener('click', function (e) {
+      if (Date.now() - ended < 400) return;
+      var it = e.target.closest('[data-titem]'), h = e.target.closest('[data-tday]'), col = e.target.closest('[data-tcol]');
+      if (it) return tplItemEdit(tplItem(it.getAttribute('data-titem')));
+      if (h) return tplItemEdit({ d: +h.getAttribute('data-tday'), allDay: true, a: 540, b: 600 });
+      if (col) { var a = minsAt(col, e.clientY, to30); add(col, a, a + 60); }
+    });
+    function begin() { d.on = true; S.dragging = true; if (d.el) d.el.classList.add('dragging'); try { body.setPointerCapture(d.pid); } catch (x) {} }
+    body.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      var el = e.target.closest('.cv-ev.drag'), col = e.target.closest('.cv-col'), touch = e.pointerType !== 'mouse'; if (!col || (!el && (touch || e.target.closest('.cv-ev')))) return;
+      var x = el && tplItem(el.getAttribute('data-titem'));
+      d = { el: el, x: x, col: col, mode: !el ? 'new' : e.target.classList.contains('rs') ? 'len' : 'move', cx: e.clientX, cy: e.clientY, pid: e.pointerId, touch: touch, on: false, a: x ? x.a : 0, b: x ? x.b : 0, d: +col.dataset.tcol };
+      if (touch) d.timer = setTimeout(function () { if (d && !d.on) { begin(); try { navigator.vibrate && navigator.vibrate(15); } catch (z) {} } }, 380);
+    });
+    body.addEventListener('pointermove', function (e) {
+      if (!d) return;
+      if (!d.on) {
+        if (Math.abs(e.clientX - d.cx) + Math.abs(e.clientY - d.cy) < 6) return;
+        if (d.touch) { clearTimeout(d.timer); d = null; return; }
+        if (d.mode === 'new') { d.a = minsAt(d.col, d.cy, to30); d.b = d.a + 60; d.el = document.createElement('div'); d.el.className = 'evp-new'; d.el.innerHTML = '<b>New event</b><small></small>'; d.col.appendChild(d.el); }
+        begin();
+      }
+      e.preventDefault();
+      var dm = to15((e.clientY - d.cy) / HOUR_PX * 60);
+      if (d.mode === 'move') {
+        d.na = Math.max(0, Math.min(1425, d.a + dm)); d.nb = d.na + d.b - d.a; var len = d.b - d.a; if (d.b <= 1440 && d.nb > 1440) { d.nb = 1440; d.na = 1440 - len; }
+        body.querySelectorAll('.cv-col').forEach(function (c) { var r = c.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX < r.right) { d.d = +c.dataset.tcol; if (d.el.parentNode !== c) c.appendChild(d.el); } });
+      } else { d.na = d.a; d.nb = Math.max(d.a + 15, minsAt(d.col, e.clientY, to15)); }
+      d.el.style.top = d.na / 60 * HOUR_PX + 'px'; d.el.style.height = Math.max(6, (Math.min(1440, d.nb) - d.na) / 60 * HOUR_PX - 2) + 'px';
+      d.el.querySelector('small').textContent = clockOf(d.na) + '–' + clockOf(d.nb);
+    });
+    body.addEventListener('touchmove', function (e) { if (d && d.on) e.preventDefault(); }, { passive: false });
+    function end(e) {
+      if (!d) return; clearTimeout(d.timer); var was = d; d = null; if (!was.on) return;
+      S.dragging = false; ended = Date.now();
+      if (was.na == null || e.type !== 'pointerup') return render();
+      if (was.mode === 'new') return add(was.col, was.na, was.nb);
+      was.x.a = was.na; was.x.b = was.nb; was.x.d = was.d; S.tpl.dirty = true; render();
+    }
+    body.addEventListener('pointerup', end); body.addEventListener('pointercancel', end);
+  }
+  // The chain: a click edits an event, the grip moves it.
+  function wireChain(main) {
+    var box = main.querySelector('.tm-chain'), row = null;
+    main.addEventListener('click', function (e) { var it = e.target.closest('[data-titem]'); if (it) tplItemEdit(tplItem(it.getAttribute('data-titem'))); });
+    box.addEventListener('pointerdown', function (e) {
+      var g = e.target.closest('.tm-grip'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      row = g.closest('.tm-row'); row.classList.add('moving'); S.dragging = true; e.preventDefault(); try { box.setPointerCapture(e.pointerId); } catch (x) {}
+    });
+    box.addEventListener('pointermove', function (e) {
+      if (!row) return;
+      [].slice.call(box.querySelectorAll('.tm-row')).some(function (r) {
+        if (r === row) return false; var b = r.getBoundingClientRect(); if (e.clientY < b.top || e.clientY > b.bottom) return false;
+        box.insertBefore(row, row.compareDocumentPosition(r) & 4 ? r.nextSibling : r); return true;
+      });
+    });
+    var end = function () {
+      if (!row) return; row = null; S.dragging = false;
+      var t = S.tpl.ed, ids = [].map.call(box.querySelectorAll('.tm-row'), function (r) { return r.getAttribute('data-crow'); });
+      if (ids.join() !== t.items.map(function (x) { return x.i; }).join()) { t.items.sort(function (a, b) { return ids.indexOf(a.i) - ids.indexOf(b.i); }); S.tpl.dirty = true; }
+      render();
+    };
+    box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  }
+  // Name, emoji (optional, before the name), color, and how long a Full Day template is.
+  function tplInfoBox(t, ok, done) {
+    var c = { emoji: t.emoji || '', color: tplColor(t), name: t.name || '', n: t.n || 1, unit: t.unit || 'days', lock: t.lock !== false }, day = t.kind !== 'chain';
+    var pop = popCard('pop-tpl', '<h3>' + (day ? 'Full Day' : 'Event Chain') + ' template</h3><div class="field">Name<div class="tm-name"><button type="button" class="tm-em" data-em title="Emoji (optional)"></button><input name="nm" maxlength="60" autocomplete="off" placeholder="' + (day ? 'Work Day' : 'After the gym') + '"></div></div>' +
+      '<div class="field">Color<div class="color-row" data-cols></div></div>' +
+      (day ? '<div class="field">How long<div class="pair"><input type="number" class="tm-n" min="1" max="12"><select class="tm-u"><option value="days">days</option><option value="weeks">weeks</option><option value="months">months (31 days)</option></select></div></div>' +
+        '<label class="check tm-lock"><input type="checkbox" class="tm-lk"> Locked to weekdays <small class="muted">(Tuesday’s events only land on Tuesdays)</small></label>' : '') +
+      '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>' + ok + '</button></div>');
+    var q = function (s) { return pop.box.querySelector(s); }, nm = q('[name=nm]'); nm.value = c.name;
+    var paint = function () {
+      q('[data-em]').textContent = c.emoji || '🙂'; q('[data-em]').classList.toggle('none', !c.emoji);
+      q('[data-cols]').innerHTML = colorButtons({ color: c.color });
+      if (day) q('.tm-lock').style.display = q('.tm-u').value === 'weeks' ? '' : 'none';
+    };
+    if (day) { q('.tm-n').value = c.n; q('.tm-u').value = c.unit; q('.tm-lk').checked = c.lock; q('.tm-u').addEventListener('change', paint); }
+    paint(); if (!c.name) nm.focus();
+    var go = function () {
+      c.name = nm.value.trim(); if (!c.name) { nm.focus(); return toast('Give it a name'); }
+      if (day) { c.n = Math.max(1, Math.min(12, Math.round(+q('.tm-n').value) || 1)); c.unit = q('.tm-u').value; c.lock = q('.tm-lk').checked; }
+      var n = Object.assign({}, t, { name: c.name, color: c.color, emoji: c.emoji }); if (!c.emoji) delete n.emoji;
+      if (day) { n.n = c.n; n.unit = c.unit; if (c.unit === 'weeks') n.lock = c.lock; else delete n.lock; }
+      // Shorter than before: the events of the days that are gone go too.
+      var lost = day ? (n.items || []).filter(function (x) { return (x.d || 0) >= E.tplDays(n); }) : [];
+      var fin = function () { if (lost.length) n.items = n.items.filter(function (x) { return lost.indexOf(x) < 0; }); pop.close(); done(n); };
+      if (lost.length) confirmBox('Make it shorter?', lost.length + (lost.length > 1 ? ' events are' : ' event is') + ' on days that would be gone, and would be removed from the template.', 'Make it shorter', fin, true); else fin();
+    };
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-no')) pop.close(); else if (b.hasAttribute('data-ok')) go();
+      else if (b.dataset.color) { c.color = b.dataset.color; paint(); }
+      else if (b.hasAttribute('data-color-more')) pickColor(c.color, function (k) { c.color = k; saveColor(k); paint(); });
+      else if (b.hasAttribute('data-em')) { if (c.emoji) { c.emoji = ''; paint(); } else pickEmoji('', function (em) { c.emoji = em; paint(); }); }
+    });
+    nm.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  }
+  function tplNew() {
+    var opt = function (k, ic, t, s) { return '<button type="button" class="tm-opt" data-k="' + k + '"><span>' + ic + '</span><span><b>' + t + '</b><small>' + s + '</small></span></button>'; };
+    var pop = popCard('pop-tnew', '<h3>New template</h3>' + opt('day', '☀️', 'Full Day', 'Lasts days, weeks or months. It replaces whole days.') + opt('copy', '📋', 'Full Day, from an existing day', 'Starts with a copy of that day’s events.') +
+      opt('chain', '⛓️', 'Event Chain', 'Events one after another. You only pick the starting time.') + '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return; pop.close();
+      var k = b.getAttribute('data-k'); if (!k) return;
+      var start = function (items) { tplInfoBox({ id: 'tpl:' + E.uid(), kind: k === 'chain' ? 'chain' : 'day', items: items }, 'Continue', function (t) { S.tpl = { ed: t, page: 0, dirty: true, isNew: true }; render(); window.scrollTo(0, 0); }); };
+      if (k !== 'copy') return start([]);
+      pickDate(S.calDay || E.dateKey(now()), true, function (dk) { var its = dayItems(dk, 0); if (!its.length) return toast('Nothing on that day'); start(its); });
+    });
+  }
+  // The events of a calendar day as template events. Not the ones that take several days.
+  function evPlain(ev) {
+    var ix = E.linkIndex(S.state), L = E.linkOf(ix, ev), Lm = E.entryOf(ix, ev), rem = E.remOf(E.remIndex(S.state), ev, ev.id) || [], c = { title: ev.title || '' };
+    var mode = ev.mode != null ? ev.mode : (Lm && Lm.mode) || ev.gmode || '';
+    if (ev.cal && !ev.ro) c.cal = ev.cal; if (ev.color) c.color = ev.color; if (ev.desc) c.desc = ev.desc;
+    if (L && L.link && L.link.k) c.link = { k: L.link.k, id: L.link.id }; if (mode) c.mode = mode; if (rem.length) c.rem = JSON.parse(JSON.stringify(rem));
+    return c;
+  }
+  function dayItems(dk, d) {
+    var d0 = E.at(E.fromKey(dk), '00:00');
+    return shownAgenda(E.fromKey(dk)).filter(function (a) { return a.kind === 'event' && E.dateKey(a.rec.start) === dk && (a.rec.allDay ? (a.rec.end || 0) - a.rec.start < 1.5 * E.DAY : (a.rec.end || 0) - a.rec.start < E.DAY); }).map(function (a) {
+      var r = a.rec, x = Object.assign({ i: E.uid(), d: d }, evPlain(r)), of = function (t) { var n = new Date(t); return n.getHours() * 60 + n.getMinutes(); };
+      if (r.allDay) { x.allDay = true; x.a = 540; x.b = 600; } else { x.a = of(r.start); x.b = x.a + Math.max(5, Math.round(((r.end || r.start) - r.start) / E.MIN)); }
+      return x;
+    });
+  }
+  function tplCopyDay() {
+    var t = S.tpl.ed, tot = E.tplDays(t), first = tplPages(t)[S.tpl.page || 0][0];
+    if (tot === 1) return pickDate(S.calDay || E.dateKey(now()), true, function (dk) { put(dk, 0); });
+    var o = ''; for (var i = 0; i < tot; i++) o += '<option value="' + i + '"' + (i === first ? ' selected' : '') + '>' + tplDayName(t, i) + '</option>';
+    var pop = popCard('pop-tcopy', '<h3>Copy a day</h3><label class="field">From the calendar<input type="date" name="from" value="' + (S.calDay || E.dateKey(now())) + '"></label><label class="field">To the template<select name="to">' + o + '</select></label>' +
+      '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>Copy</button></div>');
+    pop.box.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-no')) pop.close(); else if (b.hasAttribute('data-ok')) { var f = pop.box.querySelector('[name=from]').value, to = +pop.box.querySelector('[name=to]').value; if (!f) return; pop.close(); put(f, to); } });
+    function put(dk, d) {
+      var its = dayItems(dk, d), had = (t.items || []).filter(function (x) { return (x.d || 0) === d; }); if (!its.length) return toast('Nothing on that day');
+      var go = function () { t.items = (t.items || []).filter(function (x) { return (x.d || 0) !== d; }).concat(its); S.tpl.dirty = true; render(); toast('📋 ' + its.length + ' event' + (its.length > 1 ? 's' : '') + ' copied'); };
+      if (had.length) confirmBox('Replace ' + tplDayName(t, d) + '?', 'It already has ' + had.length + ' event' + (had.length > 1 ? 's' : '') + ' in this template.', 'Replace', go, true); else go();
+    }
+  }
+  // ---- saving: the days still to come follow the template ----
+  function tplRuns(id) { var c = S.state.cfg || {}; return Object.keys(c).filter(function (k) { return /^(tday|tch):/.test(k) && c[k] && !c[k].del && c[k].tpl === id; }).map(function (k) { return c[k]; }); }
+  function tplFields(c, it) {   // a template event's own fields onto an event record
+    var cals = gcals().filter(function (x) { return !x.ro; });
+    c.title = it.title || ''; c.allDay = !!it.allDay; c.color = it.color || ''; if (it.desc) c.desc = it.desc;
+    if (it.cal && cals.some(function (x) { return x.id === it.cal; })) c.cal = it.cal;
+    if (it.link && it.link.k && linkRec(it.link)) c.link = { k: it.link.k, id: it.link.id, o: c.id };
+    if (it.mode) c.mode = it.mode; if (it.rem && it.rem.length) c.rem = JSON.parse(JSON.stringify(it.rem));
+    return c;
+  }
+  function putEv(p, c) { ['synced', 'gupd', 'pushed'].forEach(function (k) { delete c[k]; }); mergePatch(p, E.opPut('events', c, by(), now())); }
+  function delEv(p, ev) {
+    if (ev.virt || (ev.rrule && !ev.series)) {   // one day of a repeating event that Google doesn't have yet: taken out of the series
+      var id = ev.virt || ev.id, c = JSON.parse(JSON.stringify((p.events && p.events[id]) || S.state.events[id])); c.ex = (c.ex || []).concat([ev.start]); return putEv(p, c);
+    }
+    var o = JSON.parse(JSON.stringify(ev)); if (o.series) o.scope = 'one'; mergePatch(p, E.opDel('events', o, by(), now()));
+  }
+  function tplSave() {
+    var t = JSON.parse(JSON.stringify(S.tpl.ed)), old = (S.state.cfg || {})[t.id], p = E.opPut('cfg', t, by(), now()), days = 0, y = E.dateKey(E.addDays(now(), -1)), evs = evAll();
+    if (old && !old.del) tplRuns(t.id).forEach(function (run) {
+      if (run.key ? run.key < y : run.start < now() - 2 * E.DAY) return;
+      var u = E.tplUpdate(old, t, run, evs, now(), E.uid); if (!u.put.length && !u.del.length) return;
+      days++;
+      u.del.forEach(function (id) { if (evs[id]) delEv(p, evs[id]); });
+      u.put.forEach(function (x) {
+        var it = x.w.item, c;
+        if (!x.was) c = tplFields({ id: x.e }, it);
+        else {   // only what changed in the template: a color or a link changed by hand on that day stays
+          c = JSON.parse(JSON.stringify(evs[x.e])); var n = tplFields({ id: x.e }, it), ch = function (f) { return JSON.stringify(it[f] || '') !== JSON.stringify(x.was[f] || ''); };
+          c.title = n.title; c.allDay = n.allDay;
+          if (ch('color')) c.color = n.color; if (ch('desc')) c.desc = n.desc || ''; if (ch('cal') && n.cal && n.cal !== c.cal) { c.oldCal = c.cal || ''; c.cal = n.cal; }
+          if (ch('link')) c.link = n.link || { k: '', id: '', o: x.e }; if (ch('mode')) c.mode = n.mode || ''; if (ch('rem')) c.rem = n.rem || [];
+        }
+        c.start = x.w.start; c.end = x.w.end; putEv(p, c);
+      });
+      mergePatch(p, E.opPut('cfg', Object.assign({}, run, { ev: u.ev }), by(), now()));
+    });
+    apply(p); S.ev = null; S.evIx = null; S.tpl = { ed: null }; render();
+    if (days) toastUndo('Saved · ' + days + (days > 1 ? ' coming days follow it' : ' coming day follows it'), undoThis(), 8000); else toast('Saved');
+  }
+  // Undo of one precise step, even if something else changed after it.
+  function undoThis() { var u = UNDO[UNDO.length - 1]; return function () { var i = UNDO.indexOf(u); if (i < 0) return toast('Already undone'); UNDO.splice(i, 1); REDO.push(u); writeBack(u.before); toast('↩️ Undone'); render(); }; }
+
+  // ---- applying ----
+  // "Substitutable by template" (event editor, Basics): off for events that don't repeat or show in monthly, on for repeating ones and
+  // the ones a template placed; what the user picks wins. It lives in state.marks, next to "Show in monthly".
+  function tplPlaced() {
+    if (S.tplIx && S.tplIx.rev === S.state) return S.tplIx.m;
+    var c = S.state.cfg || {}, m = {}; Object.keys(c).forEach(function (k) { if (/^(tday|tch):/.test(k) && c[k] && !c[k].del) Object.keys(c[k].ev || {}).forEach(function (i) { m[c[k].ev[i].e] = 1; }); });
+    S.tplIx = { rev: S.state, m: m }; return m;
+  }
+  function subDefault(e, monthly) { return !monthly && !!(e.rrule || e.series || e.virt || tplPlaced()[e.id]); }
+  function subOn(e) { var r = markRec(e); return r && r.sub != null ? !!r.sub : subDefault(e, monthlyOn(e)); }
+  function applyRun(t, o) {   // o: { keys: the picked days } or { start }. → what it would do: { patch, gone, over: [events that stay in the way] }
+    var all = evAll(), evs = {}, p = {}, placed = [], runs = [];
+    Object.keys(all).forEach(function (id) { var e = all[id]; if (e && !e.del && !e.task && !calHidden(e.cal)) evs[id] = e; });
+    if (o.keys) o.keys.forEach(function (k) { var w = E.tplEvents(t, o.keys[0], k); placed = placed.concat(w); runs.push({ rec: { id: 'tday:' + k, tpl: t.id, from: o.keys[0], key: k, ev: {} }, w: w }); });
+    else { placed = E.chainEvents(t, o.start); runs.push({ rec: { id: 'tch:' + E.uid(), tpl: t.id, start: o.start, ev: {} }, w: placed }); }
+    var sw = E.tplSweep(evs, o.keys ? { days: o.keys } : { from: o.start, to: placed[placed.length - 1].end }, function (e) { return !e.ro && subOn(e); }), gone = {};
+    sw.del.forEach(function (id) { gone[id] = 1; delEv(p, evs[id]); });
+    sw.cut.forEach(function (x) {   // only the part outside the chain stays
+      var e = evs[x.id], fresh = !!(e.virt || (e.rrule && !e.series)), parts = x.parts.slice(); gone[x.id] = 1;
+      if (fresh) delEv(p, e); else { var c = JSON.parse(JSON.stringify(e)), a = parts.shift(); delete c.chg; c.start = a[0]; c.end = a[1]; if (c.series) { c.scope = 'one'; c.keepRule = true; } putEv(p, c); }
+      parts.forEach(function (q, i) {
+        var n = Object.assign({ id: E.uid(), allDay: false, start: q[0], end: q[1] }, evPlain(e)); if (n.link) n.link.o = n.id; if (i || !fresh) delete n.rem;
+        putEv(p, n); mergePatch(p, E.opPut('marks', { id: n.id, sub: true, monthly: monthlyOn(e) }, by(), now()));
+      });
+    });
+    runs.forEach(function (r) {
+      r.w.forEach(function (w) { var c = tplFields({ id: E.uid() }, w.item); c.start = w.start; c.end = w.end; putEv(p, c); r.rec.ev[w.item.i] = { e: c.id, s: E.tplSig(c) }; });
+      mergePatch(p, E.opPut('cfg', r.rec, by(), now()));
+    });
+    var over = Object.keys(evs).filter(function (id) { var e = evs[id]; return !gone[id] && !e.allDay && placed.some(function (w) { return !w.item.allDay && w.start < e.end && w.end > e.start; }); }).map(function (id) { return evs[id]; }).sort(function (a, b) { return a.start - b.start; });
+    return { patch: p, gone: sw.del.length, cut: sw.cut.length, stay: sw.stay.length, over: over, end: placed.length ? placed[placed.length - 1].end : 0 };
+  }
+  function keysText(ks) { var f = function (k) { return DAYNAMES[new Date(E.fromKey(k)).getDay()] + ', ' + shortDay(k); }; return ks.length === 1 ? f(ks[0]) : f(ks[0]) + ' – ' + f(ks[ks.length - 1]) + ' (' + ks.length + ' days)'; }
+  function applyConfirm(t, o) {
+    var r = applyRun(t, o), when = o.keys ? keysText(o.keys) : keysText([E.dateKey(o.start)]) + ', ' + hm(o.start) + '–' + hm(r.end);
+    var pop = popCard('pop-tsure', '<h3>Are you sure?</h3><p>' + (o.keys ? 'All events from the selected days will be replaced with the template’s events.' : 'The events in this time will be replaced with the template’s events.') + '</p>' +
+      '<div class="tm-sum" style="--c:' + esc(tplColor(t)) + '"><b>' + esc(tplName(t)) + '</b><span>' + when + '</span><small>' + ([[r.gone, 'replaced'], [r.cut, 'shortened'], [r.stay, r.stay > 1 ? 'stay' : 'stays']].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' event' + (x[0] > 1 ? 's ' : ' ') + x[1]; }).join(' · ') || 'Nothing to replace') + '</small></div>' +
+      (r.over.length ? '<div class="tm-warn"><b>⚠️ ' + (r.over.length > 1 ? r.over.length + ' events stay and overlap' : '1 event stays and overlaps') + '</b>' + r.over.slice(0, 4).map(function (e) { return '<span>' + esc(e.title) + ' <small>' + keysText([E.dateKey(e.start)]) + ', ' + hm(e.start) + '–' + hm(e.end) + '</small></span>'; }).join('') + (r.over.length > 4 ? '<small>+' + (r.over.length - 4) + ' more</small>' : '') + '</div>' : '') +
+      '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>Apply</button></div>');
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return; pop.close(); if (!b.hasAttribute('data-ok')) return;
+      apply(applyRun(t, o).patch); S.ev = null; S.evIx = null; S.calSel = {};
+      if (S.tpl) { S.tpl = null; if (calView() !== 'month') { S.calView = 'week'; } S.calDay = o.keys ? o.keys[0] : E.dateKey(o.start); if (o.start) S.calScroll = null; }
+      render(); toastUndo(tplName(t) + ' applied', undoThis(), 8000);
+    });
+  }
+  // The Apply button: the days (drag or click), or the starting time of a chain.
+  function tplApply(t, o) {
+    if (!(t.items || []).length && t.kind === 'chain') return toast('This chain has no events yet');
+    if (t.kind === 'chain') return chainWhen(t, o || {});
+    if (o && o.keys) return applyConfirm(t, { keys: o.keys });
+    var L = E.tplDays(t), td = E.dateKey(now()), a = '', b = '', armed = false, down = null, m = new Date(E.fromKey(td)), y = m.getFullYear(), mo = m.getMonth();
+    var plus = function (k, n) { return E.dateKey(E.addDays(E.fromKey(k), n)); };
+    var pop = popCard('pop-date pop-days', '<h3>Which days?</h3><div class="dp-head"><button type="button" class="dp-n" data-n="-1">‹</button><b class="dp-t"></b><button type="button" class="dp-n" data-n="1">›</button></div><div class="dp-wd">' + DAYNAMES.map(function (d) { return '<i>' + d.slice(0, 2) + '</i>'; }).join('') + '</div><div class="dp-grid"></div>' +
+      '<p class="muted tm-pick"></p><div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok disabled>Continue ›</button></div>');
+    var g = pop.box.querySelector('.dp-grid');
+    function keys() { var ks = []; if (a) for (var k = a; k <= b && ks.length < 366; k = plus(k, 1)) ks.push(k); return ks; }
+    function paint() {
+      pop.box.querySelector('.dp-t').textContent = MONTHS[mo] + ' ' + y;
+      var first = new Date(y, mo, 1).getDay(), n = new Date(y, mo + 1, 0).getDate(), h = '';
+      for (var i = 0; i < first; i++) h += '<i></i>';
+      for (var d = 1; d <= n; d++) { var k = y + '-' + p2(mo + 1) + '-' + p2(d); h += '<button type="button" class="dp-d' + (a && k >= a && k <= b ? ' in' : '') + (k === a || k === b ? ' on' : '') + (k === td ? ' today' : '') + '" data-v="' + k + '">' + d + '</button>'; }
+      g.innerHTML = h; pop.box.querySelector('[data-ok]').disabled = !a;
+      pop.box.querySelector('.tm-pick').textContent = a ? keysText(keys()) : 'Click a day, or drag across several.';
+    }
+    var at = function (e) { var x = document.elementFromPoint(e.clientX, e.clientY); x = x && x.closest('[data-v]'); return x && g.contains(x) ? x.getAttribute('data-v') : ''; };
+    g.style.touchAction = 'none';
+    g.addEventListener('pointerdown', function (e) { var k = at(e); if (!k) return; down = { k: k, moved: false }; try { g.setPointerCapture(e.pointerId); } catch (x) {} });
+    g.addEventListener('pointermove', function (e) { if (!down) return; var k = at(e); if (!k || (k === down.k && !down.moved)) return; down.moved = true; a = k < down.k ? k : down.k; b = k < down.k ? down.k : k; paint(); });
+    g.addEventListener('pointerup', function () {
+      if (!down) return; var w = down; down = null; if (w.moved) { armed = false; return; }
+      // A click picks as many days as the template lasts; a second click, later on, sets the last day.
+      if (armed && w.k > a) { b = w.k; armed = false; } else { a = w.k; b = plus(a, L - 1); armed = true; } paint();
+    });
+    g.addEventListener('pointercancel', function () { down = null; });
+    pop.box.addEventListener('click', function (e) {
+      var x = e.target.closest('button'); if (!x) return;
+      if (x.hasAttribute('data-n')) { var q = y * 12 + mo + (+x.getAttribute('data-n')); y = Math.floor(q / 12); mo = q % 12; paint(); }
+      else if (x.hasAttribute('data-no')) pop.close(); else if (x.hasAttribute('data-ok')) { pop.close(); applyConfirm(t, { keys: keys() }); }
+    });
+    paint();
+  }
+  function chainWhen(t, o) {
+    var dk = o.day || E.dateKey(now()), tm = o.time || hm(Math.ceil(now() / (15 * E.MIN)) * 15 * E.MIN);
+    var pop = popCard('pop-tcopy', '<h3>' + esc(tplName(t)) + '</h3><label class="field">Day<input type="date" name="d" required value="' + dk + '"></label><label class="field">Starting time<input type="time" name="s" required value="' + tm + '"></label><p class="muted">' + t.items.length + ' event' + (t.items.length > 1 ? 's' : '') + ' · ' + mins(chainLen(t)) + '</p>' +
+      '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn primary" data-ok>Continue ›</button></div>');
+    pop.box.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; if (b.hasAttribute('data-no')) pop.close(); else if (b.hasAttribute('data-ok')) { var d = pop.box.querySelector('[name=d]').value, s = pop.box.querySelector('[name=s]').value; if (!d || !s) return; pop.close(); applyConfirm(t, { start: E.at(E.fromKey(d), s) }); } });
+  }
+  function tplPick(o) {   // from the calendar's right-click: which template
+    var L = tplList();
+    var pop = popCard('pop-tnew', '<h3>Apply a template</h3><p class="muted">' + keysText(o.keys) + '</p>' + (L.length ? '<div class="tm-list">' + L.map(function (t) {
+      return '<button type="button" class="tm-opt" data-t="' + esc(t.id) + '" style="--c:' + esc(tplColor(t)) + '"><i class="tm-dot" style="background:' + esc(tplColor(t)) + '"></i><span><b>' + esc(tplName(t)) + '</b><small>' + (t.kind === 'chain' ? 'Event Chain' : 'Full Day') + ' · ' + esc(tplSpan(t)) + '</small></span></button>'; }).join('') + '</div>' : '<p class="empty">No templates yet.</p>') +
+      '<div class="pop-act"><button type="button" class="btn" data-all>Templates</button><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
+    pop.box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return; pop.close();
+      if (b.hasAttribute('data-all')) return A.templates();
+      var t = b.dataset.t && S.state.cfg[b.dataset.t]; if (!t) return;
+      tplApply(t, t.kind === 'chain' ? { day: o.day, time: o.time } : { keys: o.keys });
+    });
+  }
+  // Right-click on the days (a finger: hold). A picked range of days is one thing: "Apply template to all".
+  function dayMenu(target, x, y) {
+    if (S.view !== 'calendar' || S.pv || S.tpl || S.modalOpen || document.querySelector('.top-layer')) return false;
+    var el = target.closest('.cal-main .cal-day[data-id], .cal-main .cv-dh[data-id], .cal-main .cv-col[data-day], .mm-g [data-mm]'); if (!el) return false;
+    var k = el.getAttribute('data-id') || el.getAttribute('data-day'), col = el.matches('.cv-col'), v = calView(), all = null, a = calAnchor();
+    if (v === 'range') all = rangeKeys(calRange()); else if (v === 'week') { all = []; for (var i = 0; i < 7; i++) all.push(E.dateKey(E.addDays(weekStart(a), i))); }
+    if (all && all.indexOf(k) < 0) all = null;
+    var m = col ? Math.max(0, Math.min(1425, Math.round((y - el.getBoundingClientRect().top) / HOUR_PX * 4) * 15)) : null, one = { keys: [k], day: k, time: m == null ? '' : clockOf(m) }, many = all && all.length > 1 ? { keys: all, day: k, time: one.time } : null;
+    var dn = DAYNAMES[new Date(E.fromKey(k)).getDay()] + ', ' + shortDay(k);
+    closeCalMenu();
+    var b = document.createElement('div'); b.className = 'cal-menu'; b.id = 'cal-menu';
+    b.innerHTML = '<b class="cm-t">' + (many ? keysText(all) : dn) + '</b>' + (many ? '<button type="button" data-cm="all">📋 Apply template to all</button>' : '') + (!many || v === 'week' || v === 'range' ? '<button type="button" data-cm="one">📋 Apply template' + (many ? ' to ' + dn : '') + '</button>' : '');
+    document.body.appendChild(b);
+    b.style.left = Math.max(8, Math.min(window.innerWidth - b.offsetWidth - 8, x)) + 'px'; b.style.top = Math.max(8, Math.min(window.innerHeight - b.offsetHeight - 8, y)) + 'px';
+    b.addEventListener('click', function (e) { e.stopPropagation(); var q = e.target.closest('button'); if (!q) return; closeCalMenu(); tplPick(q.getAttribute('data-cm') === 'all' ? many : one); });
+    setTimeout(function () { document.addEventListener('click', outsideCalMenu, true); }, 0);
+    return true;
+  }
+  var hold = null, held = 0, touchAt = 0;
+  document.addEventListener('contextmenu', function (e) {
+    if (e.defaultPrevented || !e.target.closest) return;
+    if (Date.now() - touchAt < 1500) { if (e.target.closest('.cal-main, .mm-g')) e.preventDefault(); return; }   // a finger: the hold below does it
+    if (dayMenu(e.target, e.clientX, e.clientY)) e.preventDefault();
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' || !e.target.closest) return;
+    touchAt = Date.now(); if (hold) clearTimeout(hold.tm); hold = null;
+    if (!e.isPrimary || e.target.closest('.mdrag, .cv-ev.drag, .evp-new') || !e.target.closest('.cal-main .cal-day, .cal-main .cv-dh, .cal-main .cv-col, .mm-g')) return;
+    hold = { x: e.clientX, y: e.clientY }; var t = e.target;
+    hold.tm = setTimeout(function () { var h = hold; hold = null; if (h && dayMenu(t, h.x, h.y)) { held = Date.now(); touchAt = held; try { navigator.vibrate && navigator.vibrate(15); } catch (x) {} } }, 420);
+  }, true);
+  document.addEventListener('pointermove', function (e) { if (hold && Math.abs(e.clientX - hold.x) + Math.abs(e.clientY - hold.y) > 10) { clearTimeout(hold.tm); hold = null; } }, true);
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { if (hold) { clearTimeout(hold.tm); hold = null; } if (held) held = Date.now(); }, true); });
+  document.addEventListener('click', function (e) { if (!held) return; var was = held; held = 0; if (Date.now() - was < 500 && !e.target.closest('#cal-menu')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);   // the click that ends the hold
+
+  function minOf(v) { var m = /^(\d{1,2}):(\d\d)/.exec(v || ''); return m ? +m[1] * 60 + +m[2] : 0; }
+  function tplWhen(tp) {
+    var t = tp.tpl, x = tp.x, n = E.tplDays(t), o = '';
+    if (t.kind === 'chain') { var l = x.len || 60; return '<div class="field">How long<div class="pair"><input type="number" name="lh" min="0" max="23" value="' + (l / 60 | 0) + '"><span>h</span><input type="number" name="lm" min="0" max="59" value="' + l % 60 + '"><span>min</span></div></div>'; }
+    for (var i = 0; i < n; i++) o += '<option value="' + i + '"' + (i === (x.d || 0) ? ' selected' : '') + '>' + tplDayName(t, i) + '</option>';
+    return (n > 1 ? '<label class="field">Day<select name="tday">' + o + '</select></label>' : '') +
+      '<div class="two f-t"><label class="field">Starts<input type="time" name="start" required value="' + clockOf(x.a) + '"></label><label class="field">Ends<input type="time" name="end" required value="' + clockOf(x.b) + '"></label></div>';
+  }
+  function tplRead(tp, f, fd) {
+    if (tp.tpl.kind === 'chain') { var l = Math.round((+fd.get('lh') || 0) * 60 + (+fd.get('lm') || 0)); if (l < 1) { f.querySelector('[data-etab="when"]').click(); toast('Set how long it takes'); return null; } return { len: Math.min(l, 1439) }; }
+    var x = { d: +fd.get('tday') || 0, a: minOf(fd.get('start')), b: minOf(fd.get('end')) }; if (fd.get('allDay')) x.allDay = true;
+    if (x.b < x.a) x.b += 1440;   // it ends on the next day
+    if (x.b === x.a) { f.querySelector('[data-etab="when"]').click(); toast('The start and the end are the same'); return null; }
+    return x;
+  }
+  // tp: the event belongs to a template (see tplItemEdit): no date, no repeat; a day + times, or a length in a chain.
+  function openEventEditor(ev, tp) {
     var isNew = !ev || !ev.id, day = S.calDay || E.dateKey(now());
     var t = Object.assign({ title: '', allDay: false, start: E.at(E.fromKey(day), '10:00'), end: E.at(E.fromKey(day), '11:00') }, ev || {});
     var blank = !!t.blank; delete t.blank;   // from the preview's pencil: no day and no time until they are typed
@@ -2947,7 +3396,7 @@
     var rule = E.parseRule(t.rrule), canRule = !rule || rule.simple, desc0 = descMd(t.desc);
     // A new event made for a task or habit starts with its description (a copy: the two boxes aren't linked).
     var linkDesc = function (v) { var i = (v || '').indexOf(':'), r = i > 0 && /^(todo|habit)$/.test(v.slice(0, i)) ? linkRec({ k: v.slice(0, i), id: v.slice(i + 1) }) : null; return r && r.desc ? String(r.desc).replace(/\s+$/, '') : ''; };
-    var autoDesc = isNew && !desc0 && t.link && t.link.k ? linkDesc(t.link.k + ':' + t.link.id) : '';
+    var autoDesc = isNew && !(tp && tp.item) && !desc0 && t.link && t.link.k ? linkDesc(t.link.k + ':' + t.link.id) : '';
     var rf = rule && rule.simple ? rule.freq : rule ? 'custom' : 'none', rdays = rule && rule.days.length ? rule.days : [new Date(t.start).getDay()];
     var rend = rule && rule.count ? 'count' : rule && rule.until ? 'until' : 'never';
     var L0 = isNew ? null : E.linkOf(E.linkIndex(S.state), t), link0 = L0 ? L0.link.k + ':' + L0.link.id : t.link && t.link.k ? t.link.k + ':' + t.link.id : '';
@@ -2964,7 +3413,7 @@
         cardRow('Tasks', todos.map(function (x) { return cd('todo', x, '✅'); }), link0) +
         cardRow('Habits', live('tasks').filter(function (x) { return !x.test; }).map(function (x) { return cd('habit', x, '🔁'); }), link0) +
         cardRow('Projects', live('projects').map(function (x) { return cd('project', x, '🗂️'); }), link0) +
-        '<p class="muted">Tap the picked card again to unlink it.</p></div><div class="field f-stasks"></div>';
+        '<p class="muted">Tap the picked card again to unlink it.</p></div>' + (tp ? '' : '<div class="field f-stasks"></div>');
     };
     var evTitle = '<label class="field">Title<input name="title" required maxlength="120" value="' + esc(t.title) + '"' + dis + '></label>',
       evMode = ro ? '' : '<label class="field"' + (strict() ? '' : ' style="display:none"') + '>🛡️ Restriction mode <small>(on while the event runs)</small><select name="emode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, mode0) + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>',
@@ -2982,15 +3431,19 @@
         '<button type="button" class="btn sm" data-ecolor-more>＋ New</button><button type="button" class="btn sm" data-ecolor-edit>Edit colors</button></div></div>',
       evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : rteField(desc0 || autoDesc, 'Description', 'Details, links, a checklist…'),
       evMonthly = '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>',
+      evSub = ro ? '' : '<label class="check"><input type="checkbox" name="sub"> Substitutable by template <small class="muted">(applying a template can replace it)</small></label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
+    if (tp) { evRepeat = evMonthly = evSub = evSync = ''; if (tp.tpl.kind === 'chain') evAllDay = ''; evTimes = tplWhen(tp); }
     // Tabs (0.7.22, the user's pick): Basics · When · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
     var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' + evTitle + evAllDay + evTimes + evDesc + evMonthly
       : sessBox + etabs([['basics', 'Basics'], ['when', 'When'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['focus', 'Focus']] : [])) +
-        epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
+        epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
         epane('links', linkSel()) + epane('remind', evRem) + epane('focus', evMode);
-    $modal.innerHTML = modalShell(isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, !isNew && !ro);
+    $modal.innerHTML = modalShell(tp ? tp.item ? 'Edit template event' : 'New template event' : isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, tp ? !!tp.item : !isNew && !ro);
     if (!ro) wireTabs(document.getElementById('editor'), null, { next: true });
     var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
+    var rdMine = false; if (!tp) whenRules(); else if (f.start) { var len0 = minOf(f.end.value) - minOf(f.start.value); f.start.addEventListener('change', function () { f.end.value = clockOf(minOf(f.start.value) + len0); }); f.end.addEventListener('change', function () { len0 = minOf(f.end.value) - minOf(f.start.value); }); }
+    function whenRules() {
     // Like Google: moving the start moves the end with it (same length); the end can be on a later day.
     var whenOf = function (dk, tm) { return dk ? E.at(E.fromKey(dk), f.allDay.checked ? '00:00' : tm || '00:00') : null; };
     var s0 = whenOf(f.sdate.value, f.start.value);
@@ -3007,10 +3460,15 @@
       ne += dl; f.edate.value = E.dateKey(ne); if (!f.allDay.checked) f.end.value = hm(ne);
     };
     // Weekly repeat follows the day of a new event, until the user picks the weekdays.
-    var rdMine = !isNew || !!(rule && rule.days.length);
+    rdMine = !isNew || !!(rule && rule.days.length);
     f.sdate.addEventListener('change', function () { if (rdMine || !f.sdate.value) return; rd = [new Date(E.fromKey(f.sdate.value)).getDay()]; f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); });
     f.sdate.addEventListener('change', keepLen); f.start.addEventListener('change', keepLen);
     f.allDay.addEventListener('change', function () { s0 = whenOf(f.sdate.value, f.start.value); });
+    }
+    // "Substitutable by template" follows its default (repeats and isn't in monthly) until it is clicked.
+    var mark0 = isNew ? null : markRec(t), subSet = !!(mark0 && mark0.sub != null), subPick = false;
+    var subFollow = function () { if (f.sub && !subSet && !subPick) f.sub.checked = subDefault(Object.assign({}, t, { rrule: f.rf && f.rf.value !== 'none' ? 'x' : '', virt: '', series: t.series }), f.monthly.checked); };
+    if (f.sub) { if (subSet) f.sub.checked = !!mark0.sub; subFollow(); f.sub.addEventListener('change', function () { subPick = true; }); f.monthly.addEventListener('change', subFollow); f.rf.addEventListener('change', subFollow); }
     // A project event: pick the tasks for this one session.
     var paintSt = function () {
       var box = f.querySelector('.f-stasks'); if (!box || !f.link) return;
@@ -3046,7 +3504,15 @@
       if (b.hasAttribute('data-rday')) { rdMine = true; var d = +b.getAttribute('data-rday'), i = rd.indexOf(d); if (i >= 0) { if (rd.length > 1) rd.splice(i, 1); } else rd.push(d); f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); }
     });
     wire(t, function (fd) {
-      var monthly = !!fd.get('monthly');
+      if (tp) {
+        var x = tplRead(tp, f, fd); if (!x) return;
+        x.title = fd.get('title').trim(); if (color) x.color = color; if (v2 && fd.get('cal')) x.cal = fd.get('cal');
+        var td = drte.value().replace(/\s+$/, ''); if (E.plainNote(td).trim()) x.desc = td === desc0 && t.desc ? t.desc : descHtml(td);
+        var tl = fd.get('link') || '', tli = tl.indexOf(':'); if (tl) x.link = { k: tl.slice(0, tli), id: tl.slice(tli + 1) };
+        if (fd.get('emode')) x.mode = fd.get('emode'); var tr = readRem(f); if (tr.length) x.rem = tr;
+        tp.save(x); return closeModal();
+      }
+      var monthly = !!fd.get('monthly'), saveMarks = function (e) { var m = {}; if (monthly !== was) m.monthly = monthly; if (subPick) m.sub = f.sub.checked; if (Object.keys(m).length) apply(markPut(e, m)); };
       if (!ro) {
         var need = !fd.get('sdate') ? 'Pick the day of the event' : !fd.get('allDay') && !fd.get('start') ? 'Pick a time, or turn on “All day”' : '';
         if (need) { f.querySelector('[data-etab="when"]').click(); return toast(need); }
@@ -3090,22 +3556,23 @@
           if (scope) { c.scope = scope; if (scope !== 'one' && t.series && !isNew) c.chg = chg; }
           if (!c.series) { if (!c.rrule) delete c.rrule; delete c.keepRule; }
           var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks();
-          if (monthly !== was) apply(E.opPut('marks', { id: markKey(c), monthly: monthly }, by(), now()));
+          saveMarks(c);
           S.calDay = fd.get('sdate'); closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
         };
         if (changed && t.series) return scopeBox('Edit repeating event', ruleChanged || (c.cal !== myCal), save);
         if (changed) return save();
         saveTasks();
       }
-      if (monthly !== was) apply(E.opPut('marks', { id: markKey(t), monthly: monthly }, by(), now()));
+      saveMarks(t);
       closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
     }, function () {
+      if (tp) return tp.del();
       var go = function (scope) { var c = JSON.parse(JSON.stringify(t)); if (scope) c.scope = scope; apply(E.opDel('events', c, by(), now())); closeModal(); };
       if (t.series) return scopeBox('Delete repeating event', false, go, null, true);
       confirmBox('Delete “' + t.title + '”?', t.gid ? 'It is removed from Google Calendar too.' : t.rrule ? 'Every repeat is removed, on every device.' : 'This removes it from every device.', 'Delete', function () { go(''); });
     },
     function (f) {
-      f.querySelectorAll('.f-t').forEach(function (x) { x.style.display = f.allDay.checked ? 'none' : ''; });
+      f.querySelectorAll('.f-t').forEach(function (x) { x.style.display = f.allDay && f.allDay.checked ? 'none' : ''; });
       if (!f.rf) return;
       var r = f.rf.value;
       f.querySelector('.f-rdays').style.display = r === 'weekly' ? '' : 'none';
@@ -3115,7 +3582,11 @@
     });
   }
 
-  function closeModal() { $modal.innerHTML = ''; S.modalOpen = false; render(); }
+  function closeModal() {
+    $modal.innerHTML = ''; S.modalOpen = false;
+    if (S.pv && S.pv.ed) return pvClose();   // the event editor opened from the preview: done (or cancelled), back to where it started
+    render();
+  }
 
   // ---------- permissions asked at first use (phones, 0.7) ----------
   // The first time a feature is used without a permission it needs, a box lists the missing ones with their Turn on
@@ -3236,13 +3707,13 @@
   }
 
   // A toast with an Undo button (5 s).
-  function toastUndo(msg, undo) {
+  function toastUndo(msg, undo, ms) {
     toast(msg);
     var el = document.getElementById('toast'), b = document.createElement('button');
     b.className = 't-undo'; b.type = 'button'; b.textContent = 'Undo';
     b.onclick = function (e) { e.stopPropagation(); el.className = ''; undo(); };
     el.appendChild(b); el.classList.add('has-undo');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.className = ''; }, 5000);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.className = ''; }, ms || 5000);
   }
   var toastTimer;
   function toast(msg) {
