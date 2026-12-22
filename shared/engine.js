@@ -224,6 +224,8 @@
     return { key: today, first: today, deadline: today };
   }
   // ---------- "At the end of the event": the deadline is when the event linked to the habit / task ends ----------
+  // The project of a task or habit: that project's events can pick it for a session (sess.tasks).
+  function projOf(state, k, id) { var x = ((k === 'todo' ? state.todos : k === 'habit' ? state.tasks : null) || {})[id]; return (x && x.project) || ''; }
   // Looked up per state for a few seconds (merge() clears it): { 'YYYY-MM-DD' (the day a linked block starts): when the last one that day ends }.
   var _evEnd = { s: null, t: 0, m: {} };
   function eventEnd(state, k, id, day) {
@@ -232,7 +234,7 @@
     var key = k + ':' + id, map = c.m[key];
     if (!map) {
       map = c.m[key] = {};
-      var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, pid = k === 'todo' && state.todos && state.todos[id] ? state.todos[id].project : '';
+      var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, pid = projOf(state, k, id);
       Object.keys(evs).forEach(function (eid) {
         var e = evs[eid]; if (!e || e.del) return;
         var L = linkOf(ix, e); if (!L) return;
@@ -240,7 +242,7 @@
         if (isPast(rec, L.o) || isPast(rec, sessKey(L, e))) return;
         if (L.link.k !== k || L.link.id !== id) {
           var s = sess[sessKey(L, e)];
-          if (!(k === 'todo' && L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
+          if (!(L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
         }
         var d = dateKey(e.start), en = e.end || e.start;
         if (!map[d] || en > map[d]) map[d] = en;
@@ -888,7 +890,7 @@
   // The time blocks of one task / habit / project between from and to, soonest first. A task also gets the project
   // sessions it was given. Each: { e (the event), key (its session key), start, end, done (session ended), via ('project' or '') }.
   function blocksFor(state, k, id, from, to) {
-    var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, out = [], pid = k === 'todo' && state.todos && state.todos[id] ? state.todos[id].project : '';
+    var ix = linkIndex(state), evs = eventsFor(state), sess = state.sess || {}, out = [], pid = projOf(state, k, id);
     Object.keys(evs).forEach(function (eid) {
       var e = evs[eid];
       if (!e || e.del || e.start >= to || (e.end || e.start) <= from) return;
@@ -896,7 +898,7 @@
       var key = sessKey(L, e), s = sess[key], via = '', rec = k === 'todo' ? (state.todos || {})[id] : null;
       if (isPast(rec, L.o) || isPast(rec, key)) return;
       if (L.link.k !== k || L.link.id !== id) {
-        if (!(k === 'todo' && L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
+        if (!(L.link.k === 'project' && L.link.id === pid && s && (s.tasks || []).indexOf(id) >= 0)) return;
         via = 'project';
       }
       out.push({ e: e, link: L.link, key: key, start: e.start, end: e.end || e.start, done: !!(s && s.done) || linkDone(state, L.link, e.start), via: via });

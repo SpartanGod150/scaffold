@@ -316,7 +316,7 @@ public final class Engine {
     private static long lastStart(JSONObject state, JSONObject gev, String kind, String id, long lo, long hi) {
         long best = 0; Map<String, JSONObject> ix = modeIndex(state);
         JSONObject sess = map(state, "sess"), todo = "todo".equals(kind) ? map(state, "todos").optJSONObject(id) : null, local = map(state, "events");
-        String pid = todo == null ? "" : todo.optString("project", ""); java.util.Set<String> mine = new java.util.HashSet<>();
+        String pid = projOf(state, kind, id); java.util.Set<String> mine = new java.util.HashSet<>();
         for (int src = 0; src < 2; src++) {
             JSONObject evs = src == 0 ? local : gev; if (evs == null) continue;
             Iterator<String> k = evs.keys();
@@ -354,12 +354,13 @@ public final class Engine {
         }
         return out;
     }
+    private static String projOf(JSONObject state, String kind, String id) { JSONObject x = map(state, "todo".equals(kind) ? "todos" : "tasks").optJSONObject(id); return x == null ? "" : x.optString("project", ""); }
     /** When the last block linked to this habit / task that starts on `day` ends (0 = none). */
     static long eventEnd(JSONObject state, JSONObject gev, String kind, String id, String day) {
         long best = 0;
         Map<String, JSONObject> ix = modeIndex(state);
         JSONObject sess = map(state, "sess"), todo = "todo".equals(kind) ? map(state, "todos").optJSONObject(id) : null;
-        String pid = todo == null ? "" : todo.optString("project", "");
+        String pid = projOf(state, kind, id);
         java.util.Set<String> mine = new java.util.HashSet<>();
         JSONObject local = map(state, "events");
         Iterator<String> k = local.keys();
@@ -386,7 +387,7 @@ public final class Engine {
         if (isPast(todo, o) || isPast(todo, o + "@" + dateKey(e.optLong("ostart", e.optLong("start", 0))))) return 0;
         boolean mineLink = kind.equals(lk.optString("k")) && id.equals(lk.optString("id"));
         if (!mineLink) {
-            if (!(kind.equals("todo") && lk.optString("k").equals("project") && lk.optString("id").equals(pid))) return 0;
+            if (!(lk.optString("k").equals("project") && lk.optString("id").equals(pid))) return 0;
             JSONObject s = sess.optJSONObject(lk.optString("o", "") + "@" + dateKey(e.optLong("ostart", e.optLong("start", 0))));
             JSONArray ts = s == null ? null : s.optJSONArray("tasks"); boolean has = false;
             for (int i = 0; ts != null && i < ts.length(); i++) if (id.equals(ts.optString(i))) has = true;

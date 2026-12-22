@@ -518,6 +518,16 @@ t('a note’s title: its own, or its first line', () => {
   assert.deepStrictEqual([{ title: ' Bag ', text: 'x' }, { text: '**Keys** first\nthen' }, { title: '', text: '\nLater' }, {}].map(E.noteTitle), ['Bag', 'Keys first', 'Later', '']);
 });
 
+t('a project’s event can pick the project’s habits, for that session only', () => {
+  const s = base(), put = (m, r) => E.merge(s, JSON.parse(JSON.stringify(E.opPut(m, r, 'A', at('06:00')))));
+  put('projects', { id: 'p', name: 'P' }); ['h', 'g'].forEach((id) => put('tasks', { id, title: id, project: 'p', dueOn: true, dueMode: 'event', from: '2026-01-01' })); put('tasks', { id: 'x', title: 'x', project: 'q' });
+  put('events', { id: 'e', title: 'e', start: at('10:00'), end: at('11:00'), link: { k: 'project', id: 'p', o: 'e' } });
+  put('sess', { id: 'e@' + E.dateKey(at('10:00')), tasks: ['h', 'x'] });
+  const n = (id) => E.blocksFor(s, 'habit', id, at('00:00'), at('23:59')).map((b) => b.via).join();
+  assert.deepStrictEqual([n('h'), n('g'), n('x')], ['project', '', '']);
+  assert.strictEqual(E.eventEnd(s, 'habit', 'h', E.dateKey(at('10:00'))), at('11:00'));
+});
+
 t('habits in a project leave its progress to the singles', () => {
   const s = base();
   addTodo(s, { id: 'a', title: 'A', project: 'p1' });
@@ -736,6 +746,10 @@ Object.assign(fx.tasks, E.opTask({ id: 'grpH', title: 'Shared', grp: 1, solo: ['
 ['goH', 'goE'].forEach((id) => Object.assign(fx.tasks, E.opTask({ id, title: id, push: 'nag', remind: 25, steps: [{ i: 'a', t: 'A' }], cx: at('06:00') }, 'A', at('06:00')).tasks));
 fx.steps = Object.assign(fx.steps || {}, E.opStart('goH', 'draw', 'A', at('07:00')).steps);
 Object.assign(fx.events, E.opPut('events', { id: 'gE', title: 'gE', start: at('13:05'), end: at('13:20'), link: { k: 'habit', id: 'goE', o: 'gE' } }, 'A', at('06:00')).events);
+// A project's session that picked a habit: its deadline follows that event.
+Object.assign(fx.tasks, E.opTask({ id: 'pjH', title: 'pjH', project: 'pjX', dueOn: true, dueMode: 'event' }, 'A', at('06:00')).tasks);
+Object.assign(fx.events, E.opPut('events', { id: 'pjE', title: 'pjE', start: at('15:10'), end: at('15:50'), link: { k: 'project', id: 'pjX', o: 'pjE' } }, 'A', at('06:00')).events);
+fx.sess = Object.assign(fx.sess || {}, E.opPut('sess', { id: 'pjE@' + E.dateKey(at('10:00')), tasks: ['pjH'] }, 'A', at('06:00')).sess);
 fx.tasks.gym.active = false;
 E.merge(fx, E.opAck('n1', 'B', at('13:00')));
 // weekly / monthly boxes: old ticks and old holds, on a Monday (Nov 9)

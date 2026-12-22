@@ -470,9 +470,14 @@
     sessHabitUndo: function (key, id) { if (E.stepsOf(rec(id))) return openSteps(id, sessDayT(key)); var p = sessPeriod(key, id); if (p) apply(E.opSetDone(id, p, false, by(), now(), S.state)); toast('Undone'); if (S.modalOpen) closeModal(); },
     sessReopen: function (key) { sessPut(key, { done: 0 }); toast('Session reopened'); if (S.modalOpen) closeModal(); },
     sessTick: function (key, id) { if (viaSteps(id, 0, function () { A.sessTick(key, id); })) return; concludeTask(id); toast('✅ Task concluded'); if (S.modalOpen) closeModal(); },
+    sessHabitTick: function (key, id) {   // a habit picked for a project's session: done for the session's day, the session goes on
+      if (E.stepsOf(rec(id))) return openSteps(id, sessDayT(key));
+      var p = sessPeriod(key, id), on = !E.doneAt(S.state, id, sessDayT(key)); if (p) apply(E.opSetDone(id, p, on, by(), now(), S.state));
+      toast(on ? '✅ Done for the Day' : 'Undone'); if (S.modalOpen) closeModal();
+    },
     sessAdd: function (key, pid) {
       var have = ((S.state.sess || {})[key] || {}).tasks || [];
-      pickTasks('Add tasks to this session', openTasksOf(pid).filter(function (t) { return have.indexOf(t.id) < 0; }), function (ids) { sessPut(key, { tasks: have.concat(ids) }); if (S.modalOpen) closeModal(); });
+      pickTasks('Add tasks to this session', openTasksOf(pid, sessDayT(key)).filter(function (t) { return have.indexOf(t.id) < 0; }), function (ids) { sessPut(key, { tasks: have.concat(ids) }); if (S.modalOpen) closeModal(); });
     },
     editMode: function (id) { openModeEditor(id && S.state.modes[id] ? JSON.parse(JSON.stringify(S.state.modes[id])) : null); },
     editUnblock: function (id) { openUnblockEditor(id); },
@@ -786,7 +791,8 @@
     var td = k === 'todo' && (S.state.todos || {})[id];
     if (td && (E.isPast(td, b.link.o) || E.isPast(td, b.key))) return false;   // from before "Do it again"
     if (b.link.k === k && b.link.id === id) return true;
-    return !!(td && b.link.k === 'project' && b.link.id === td.project && (b.tasks || []).indexOf(id) >= 0);
+    var it = td || (k === 'habit' && (S.state.tasks || {})[id]);
+    return !!(it && b.link.k === 'project' && b.link.id === it.project && (b.tasks || []).indexOf(id) >= 0);
   }
   function myBlocks(k, id) { return allBlocks().filter(function (b) { return blockMatch(b, k, id); }); }
   function linkRec(L) { var m = { todo: 'todos', habit: 'tasks', project: 'projects' }[L.k]; var r = m && (S.state[m] || {})[L.id]; return r && !r.del ? r : null; }
@@ -809,10 +815,10 @@
     var end = b.done ? '<button type="button" class="chip done undoable" data-a="sessReopen" data-id="' + key + '" title="Tap to undo">✓ Session ended</button>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
     if (L.k === 'todo') return '<div class="sess-acts">' + end + (done(L.id) ? '<span class="chip done">✓ Task concluded</span>' : '<button type="button" class="btn primary sm" data-a="sessConclude" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Task Concluded</button>') + '</div>';
     if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<button type="button" class="chip done undoable" data-a="sessHabitUndo" data-id="' + key + '" data-k="' + esc(L.id) + '" title="Tap to undo">✓ Done for the Day</button>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for the Day</button>') + '</div>';
-    var ts = (b.tasks || []).filter(function (id) { var t = (S.state.todos || {})[id]; return t && !t.del; }), all = ts.every(done);
+    var ts = (b.tasks || []).filter(function (id) { var t = rec(id); return t && !t.del; }), all = ts.every(done);
     return '<div class="sess-tasks">' + (ts.length ? ts.map(function (id) {
-        var t = S.state.todos[id];
-        return done(id) ? '<span class="st dn">☑ ' + esc(t.title) + '</span>' : '<button type="button" class="st" data-a="sessTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ ' + esc(t.title) + '</button>';
+        var t = rec(id), h = !(S.state.todos || {})[id];
+        return done(id) && h ? '<button type="button" class="st dn" data-a="sessHabitTick" data-id="' + key + '" data-k="' + esc(id) + '" title="Tap to undo">☑ 🔁 ' + esc(t.title) + '</button>' : h ? '<button type="button" class="st" data-a="sessHabitTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ 🔁 ' + esc(t.title) + '</button>' : done(id) ? '<span class="st dn">☑ ' + esc(t.title) + '</span>' : '<button type="button" class="st" data-a="sessTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ ' + esc(t.title) + '</button>';
       }).join('') : '<span class="muted">No tasks picked for this session.</span>') + '</div>' +
       '<div class="sess-acts">' + end + (all ? '<button type="button" class="btn sm" data-a="sessAdd" data-id="' + key + '" data-k="' + esc(L.id) + '">＋ Add tasks</button>' : '') + '</div>';
   }
@@ -881,7 +887,7 @@
   function pickTasks(title, list, fn) {
     var el = document.createElement('div');
     el.className = 'modal-bg top-layer';
-    el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2>' + (list.length ? '<div class="apps">' + list.map(function (t) { return '<label class="check sm"><input type="checkbox" value="' + esc(t.id) + '"> ' + esc((t.emoji || '') + ' ' + t.title) + '</label>'; }).join('') + '</div>' : '<p class="muted">No other open tasks in this project.</p>') +
+    el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2>' + (list.length ? '<div class="apps">' + list.map(function (t) { return '<label class="check sm"><input type="checkbox" value="' + esc(t.id) + '"> ' + esc(((S.state.tasks || {})[t.id] ? '🔁 ' : '') + (t.emoji || '') + ' ' + t.title) + '</label>'; }).join('') + '</div>' : '<p class="muted">No other open tasks in this project.</p>') +
       '<div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn primary" data-yes>Add</button></div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (e) {
@@ -889,7 +895,8 @@
       else if (e.target.closest('[data-no]') || e.target === el) el.remove();
     });
   }
-  function openTasksOf(pid) { return live('todos').filter(function (t) { var c = (S.state.comps || {})[E.itemKey(S.state, t.id, now())]; return t.project === pid && (t.repeat || 'none') === 'none' && !(c && !c.undone); }); }
+  // What a project's session can pick: its open tasks, and its habits of that day.
+  function openTasksOf(pid, day) { return live('todos').filter(function (t) { var c = (S.state.comps || {})[E.itemKey(S.state, t.id, now())]; return t.project === pid && (t.repeat || 'none') === 'none' && !(c && !c.undone); }).concat(live('tasks').filter(function (h) { return h.project === pid && h.active !== false && E.habitDay(h, day, S.state).on && !E.doneAt(S.state, h.id, day); })); }
 
   // ---------- full-screen modes ----------
   function blockView(it) {
@@ -4053,10 +4060,10 @@
       var box = f.querySelector('.f-stasks'); if (!box || !f.link) return;
       var v = f.link.value, pid = v.indexOf('project:') === 0 ? v.slice(8) : '';
       if (!pid) { box.innerHTML = ''; box.style.display = 'none'; return; }
-      var list = openTasksOf(pid), ids = {}; list.forEach(function (x) { ids[x.id] = 1; });
-      stasks0.forEach(function (id) { var x = (S.state.todos || {})[id]; if (x && !ids[id] && x.project === pid) list.push(x); });
+      var list = openTasksOf(pid, E.at(t.start, '12:00')), ids = {}; list.forEach(function (x) { ids[x.id] = 1; });
+      stasks0.forEach(function (id) { var x = rec(id); if (x && !x.del && !ids[id] && x.project === pid) list.push(x); });
       box.style.display = '';
-      box.innerHTML = 'Tasks for this session <small>(this day only)</small>' + (list.length ? '<div class="apps">' + list.map(function (x) { return '<label class="check sm"><input type="checkbox" name="stask" value="' + esc(x.id) + '"' + (stasks0.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc((x.emoji || '') + ' ' + x.title) + '</label>'; }).join('') + '</div>' : '<p class="muted">This project has no open tasks.</p>');
+      box.innerHTML = 'Tasks for this session <small>(this day only)</small>' + (list.length ? '<div class="apps">' + list.map(function (x) { return '<label class="check sm"><input type="checkbox" name="stask" value="' + esc(x.id) + '"' + (stasks0.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(((S.state.tasks || {})[x.id] ? '🔁 ' : '') + (x.emoji || '') + ' ' + x.title) + '</label>'; }).join('') + '</div>' : '<p class="muted">This project has no open tasks.</p>');
     };
     paintSt(); if (f.link) f.link.addEventListener('change', paintSt);
     // Linking a task or habit fills an empty description, or replaces the one it filled itself (until you edit it).
