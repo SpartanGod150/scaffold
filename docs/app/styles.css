@@ -597,7 +597,10 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .erem-c { display: inline-flex; align-items: center; gap: 4px; }
 .erem-c input[type=number] { width: 58px; }
 .erem-c span { color: var(--mute); font-weight: 400; }
+.f-adv { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.f-adv.off .erems, .f-adv.off [data-erem-add] { display: none; }
 .erem .erem-x { position: static; margin-left: auto; }
+@media (max-width: 520px) { .erem { position: relative; padding-right: 38px; } .erem .erem-x { position: absolute; right: 0; top: 3px; } .erem-c input[type=number] { width: 50px; } }
 .ev-desc { white-space: pre-wrap; }
 .chip.mdrag { cursor: grab; touch-action: pan-y; }
 .chip.dragsrc { opacity: .35; }

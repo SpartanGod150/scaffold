@@ -1,1 +1,1 @@
-window.SCAFFOLD_WEB_VERSION = '0.7.42';
+window.SCAFFOLD_WEB_VERSION = '0.7.43';
