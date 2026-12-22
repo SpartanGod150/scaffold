@@ -713,7 +713,7 @@ public final class Engine {
         return out;
     }
     // ---------- event reminders (mirror of engine.js) ----------
-    static final class EvRem { String id, key, title; long start, end, at; int m; boolean popup, allDay; }
+    static final class EvRem { String id, key, title, kind = "", ref = "", icon = "📅"; long start, end, at; int m; boolean popup, allDay; }
     private static Map<String, JSONObject> remIndex(JSONObject state) {
         Map<String, JSONObject> ix = new HashMap<>();
         JSONObject ev = map(state, "events");
@@ -790,12 +790,50 @@ public final class Engine {
         }
         return out;
     }
+    // ---------- "In Advance" reminders of habits and tasks (mirror of engine.js dueOnDay / dueHits) ----------
+    static JSONObject recOf(JSONObject state, String kind, String id) { return map(state, "habit".equals(kind) ? "tasks" : "todos").optJSONObject(id); }
+    private static void dueHitsOf(List<EvRem> out, JSONObject state, String kind, long lo, long hi) {
+        JSONObject recs = map(state, "habit".equals(kind) ? "tasks" : "todos"), comps = map(state, "comps");
+        Iterator<String> k = recs.keys();
+        while (k.hasNext()) {
+            String id = k.next(); JSONObject t = recs.optJSONObject(id);
+            if (t == null || t.optBoolean("del", false)) continue;
+            JSONArray rs = t.optJSONArray("rem");
+            if (rs == null || rs.length() == 0 || !hasDue(t, kind)) continue;
+            boolean once = isNone(t.optString("repeat", "none"));
+            for (int i = 0; i < rs.length(); i++) {
+                JSONObject r = rs.optJSONObject(i); if (r == null) continue;
+                int m = Math.max(0, r.optInt("m", 0)); String last = dateKey(hi + m * MIN);
+                for (long d = addDays(lo + m * MIN, "event".equals(t.optString("dueMode", "")) ? -1 : 0); dateKey(d).compareTo(last) <= 0; d = addDays(d, 1)) {
+                    String D = dateKey(d); String[] p = null;
+                    if ("habit".equals(kind)) p = habitPeriod(state, t, d);
+                    else if (todoActive(t) && (once ? D.equals(t.optString("date", "")) : D.compareTo(t.optString("from", "0000-00-00")) >= 0)) p = periodOf(t, d);
+                    if (p == null || !D.equals(p[2])) continue;
+                    long due = timing(state, t, kind, p[2], d).due, at0 = due - m * MIN;
+                    JSONObject c = comps.optJSONObject(compKey(id, p[0]));
+                    if (at0 <= lo || at0 > hi || (c != null && !c.optBoolean("undone", false))) continue;
+                    EvRem h = new EvRem(); h.id = kind + ":" + id; h.kind = kind; h.ref = id; h.start = due; h.end = due; h.at = at0; h.m = m;
+                    h.icon = t.optString("emoji", "").isEmpty() ? "⏰" : t.optString("emoji"); h.popup = "nag".equals(r.optString("push")); h.title = t.optString("title"); out.add(h);
+                }
+            }
+        }
+    }
+    static List<EvRem> dueHits(JSONObject state, long lo, long hi) {
+        List<EvRem> out = new ArrayList<>();
+        dueHitsOf(out, state, "habit", lo, hi); dueHitsOf(out, state, "todo", lo, hi);
+        return out;
+    }
     static List<EvRem> eventReminders(JSONObject state, JSONObject gev, long from, long to) {
         List<EvRem> out = new ArrayList<>();
         JSONObject pause = state.optJSONObject("pause");
         if (pause != null && pause.optBoolean("on", false)) return out;
         Map<String, EvRem> by = new HashMap<>();
-        for (EvRem h : remHits(state, gev, Math.max(from, to - 30 * MIN), to)) {
+        from = Math.max(from, to - 30 * MIN);
+        List<EvRem> hits = remHits(state, gev, from, to), dh = dueHits(state, from, to);
+        Map<String, Integer> rec = new HashMap<>();
+        if (!dh.isEmpty()) for (Reminder x : dueReminders(state, from, to)) rec.put(x.item.type + ":" + x.item.id, x.popup ? 2 : 1);
+        for (EvRem h : dh) { Integer v = rec.get(h.id); if ((v == null ? 0 : v) < (h.popup ? 2 : 1)) hits.add(h); }   // the item's Recurrent reminder goes off right now too: one is enough
+        for (EvRem h : hits) {
             String key = h.id + "@" + h.start; EvRem o = by.get(key);
             if (o == null) { h.key = key; by.put(key, h); out.add(h); continue; }
             if (h.popup) o.popup = true;
@@ -809,6 +847,7 @@ public final class Engine {
         if (pause != null && pause.optBoolean("on", false)) return 0;
         long best = 0;
         for (EvRem h : remHits(state, gev, now, now + DAY)) if (best == 0 || h.at < best) best = h.at;
+        for (EvRem h : dueHits(state, now, now + DAY)) if (best == 0 || h.at < best) best = h.at;
         return best;
     }
     static String remLead(int m) {
@@ -818,6 +857,7 @@ public final class Engine {
         return m + " min";
     }
     static String remWhen(EvRem h) {
+        if (!h.kind.isEmpty()) return (h.m != 0 ? "Due in " + remLead(h.m) : "Due now") + " · " + hhmm(h.start);
         String span = h.allDay ? "All day" : hhmm(h.start) + "–" + hhmm(h.end);
         return (h.m != 0 ? "Starts in " + remLead(h.m) : h.allDay ? "Today" : "Starting now") + " · " + span;
     }

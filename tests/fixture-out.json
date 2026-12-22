@@ -117,6 +117,72 @@
     "from": "2026-11-09",
     "ts": 1794214800000,
     "by": "A"
+   },
+   "advh": {
+    "id": "advh",
+    "title": "Adv",
+    "emoji": "📖",
+    "dueOn": true,
+    "due": "10:30",
+    "push": "off",
+    "rem": [
+     {
+      "m": 0,
+      "push": "nag"
+     },
+     {
+      "m": 30,
+      "push": "nudge"
+     },
+     {
+      "m": 1440,
+      "push": "nudge"
+     }
+    ],
+    "from": "2026-11-09",
+    "ts": 1794214800000,
+    "by": "A"
+   },
+   "advw": {
+    "id": "advw",
+    "title": "AdvW",
+    "repeat": "week",
+    "dueDay": 1,
+    "dueOn": true,
+    "due": "12:00",
+    "push": "nudge",
+    "rfrom": "12:00",
+    "rto": "13:00",
+    "remind": 30,
+    "rem": [
+     {
+      "m": 1440,
+      "push": "nudge"
+     },
+     {
+      "m": 1380,
+      "push": "nag"
+     }
+    ],
+    "from": "2026-11-09",
+    "ts": 1794214800000,
+    "by": "A"
+   },
+   "adve": {
+    "id": "adve",
+    "title": "AdvE",
+    "dueOn": true,
+    "dueMode": "event",
+    "push": "off",
+    "rem": [
+     {
+      "m": 90,
+      "push": "nag"
+     }
+    ],
+    "from": "2026-11-09",
+    "ts": 1794214800000,
+    "by": "A"
    }
   },
   "todos": {
@@ -203,6 +269,26 @@
     "from": "2026-11-09",
     "ts": 1794214800000,
     "by": "A"
+   },
+   "advt": {
+    "id": "advt",
+    "title": "AdvT",
+    "date": "2026-11-13",
+    "due": "14:00",
+    "push": "off",
+    "rem": [
+     {
+      "m": 5760,
+      "push": "nag"
+     },
+     {
+      "m": 5820,
+      "push": "nudge"
+     }
+    ],
+    "from": "2026-11-09",
+    "ts": 1794214800000,
+    "by": "A"
    }
   },
   "projects": {},
@@ -282,6 +368,19 @@
       "push": "nudge"
      }
     ]
+   },
+   "eve": {
+    "id": "eve",
+    "title": "Late",
+    "start": 1794276000000,
+    "end": 1794281400000,
+    "link": {
+     "k": "habit",
+     "id": "adve",
+     "o": "eve"
+    },
+    "ts": 1794214800000,
+    "by": "A"
    }
   },
   "notes": {
@@ -487,6 +586,19 @@
       "push": "nudge"
      }
     ]
+   },
+   "eve": {
+    "id": "eve",
+    "title": "Late",
+    "start": 1794276000000,
+    "end": 1794281400000,
+    "link": {
+     "k": "habit",
+     "id": "adve",
+     "o": "eve"
+    },
+    "ts": 1794214800000,
+    "by": "A"
    }
   },
   "notes": {
@@ -612,12 +724,13 @@
    "lock": null,
    "next": 1794218400000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:open",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -627,6 +740,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [],
@@ -644,12 +759,13 @@
    "lock": null,
    "next": 1794219000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -659,6 +775,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [],
@@ -676,12 +794,13 @@
    "lock": null,
    "next": 1794219000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -691,6 +810,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [],
@@ -708,7 +829,7 @@
    "lock": "teeth",
    "next": 1794219600000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true"
    ],
@@ -716,6 +837,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -725,6 +847,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [],
@@ -742,7 +866,7 @@
    "lock": "teeth",
    "next": 1794223200000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true"
    ],
@@ -750,6 +874,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -759,6 +884,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [
@@ -778,7 +905,7 @@
    "lock": "teeth",
    "next": 1794226800000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "buy:false",
     "teeth:true"
@@ -787,6 +914,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -796,6 +924,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [],
@@ -813,12 +943,13 @@
    "lock": "teeth",
    "next": 1794228000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -828,6 +959,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [
@@ -847,12 +980,13 @@
    "lock": "teeth",
    "next": 1794229200000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -862,6 +996,8 @@
     "some@once:upcoming",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [
@@ -881,7 +1017,7 @@
    "lock": "teeth",
    "next": 1794229800000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true",
     "mo:true",
@@ -891,6 +1027,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:open",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -900,12 +1037,15 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [
-    "em2@1794229200000:false:0"
+    "em2@1794229200000:false:0",
+    "habit:advh@1794231000000:false:30"
    ],
-   "enext": 1794240000000,
+   "enext": 1794231000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "full:event:1794229200000:1794231900000",
    "pops": [
@@ -919,7 +1059,7 @@
    "lock": "teeth",
    "next": 1794231600000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "buy:false",
     "some:false"
@@ -928,6 +1068,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -937,10 +1078,15 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
-   "erem": [],
-   "enext": 1794240000000,
+   "erem": [
+    "habit:advh@1794231000000:true:0",
+    "habit:advh@1794317400000:false:1440"
+   ],
+   "enext": 1794236400000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "full:event:1794229200000:1794231900000",
    "pops": [
@@ -954,12 +1100,13 @@
    "lock": "teeth",
    "next": 1794232500000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -969,10 +1116,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:upcoming",
     "fut@once:upcoming"
    ],
    "erem": [],
-   "enext": 1794240000000,
+   "enext": 1794236400000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794225600000:1794232800000",
    "pops": [
@@ -986,15 +1135,17 @@
    "lock": "teeth",
    "next": 1794237600000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "buy:false",
-    "teeth:true"
+    "teeth:true",
+    "advw:false"
    ],
    "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -1004,6 +1155,8 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:upcoming"
    ],
    "erem": [],
@@ -1017,18 +1170,20 @@
    ]
   },
   {
-   "now": 1794240600000,
+   "now": 1794240000000,
    "lock": "teeth",
-   "next": 1794241200000,
+   "next": 1794240600000,
    "done": 0,
-   "total": 12,
-   "rem": [],
-   "notes": [
-    "n1:1794240600000"
+   "total": 15,
+   "rem": [
+    "teeth:true",
+    "fut:true"
    ],
+   "notes": [],
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -1038,10 +1193,53 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
+    "fut@once:open"
+   ],
+   "erem": [
+    "em3@1794241800000:false:30",
+    "habit:advw@1794322800000:true:1380",
+    "todo:advt@1794589200000:false:5820"
+   ],
+   "enext": 1794243600000,
+   "mode": "full:lock:1794218400000:0",
+   "mode2": "none",
+   "pops": [
+    "n1:1794237900000:1794240600000",
+    "n2:0:1794267600000",
+    "n3:0:1794280200000"
+   ]
+  },
+  {
+   "now": 1794240600000,
+   "lock": "teeth",
+   "next": 1794241200000,
+   "done": 0,
+   "total": 15,
+   "rem": [],
+   "notes": [
+    "n1:1794240600000"
+   ],
+   "keys": [
+    "buy@once:late",
+    "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
+    "wk@W2026-11-08:upcoming",
+    "study@2026-11-09:upcoming",
+    "chap@W2026-11-08:upcoming",
+    "read@2026-11-09:upcoming",
+    "pay@once:open",
+    "mo@2026-11:open",
+    "some@once:open",
+    "cus@C2026-11-09:upcoming",
+    "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794247200000,
+   "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
    "pops": [
@@ -1055,7 +1253,7 @@
    "lock": "teeth",
    "next": 1794242700000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true"
    ],
@@ -1065,6 +1263,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -1074,10 +1273,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794247200000,
+   "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794241800000:1794245400000",
    "pops": [
@@ -1091,7 +1292,7 @@
    "lock": "teeth",
    "next": 1794243600000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [
     "n1:1794243300000"
@@ -1099,6 +1300,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:upcoming",
     "chap@W2026-11-08:upcoming",
@@ -1108,10 +1310,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794247200000,
+   "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794241800000:1794245400000",
    "pops": [
@@ -1125,7 +1329,7 @@
    "lock": "teeth",
    "next": 1794244800000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true",
     "study:true"
@@ -1136,6 +1340,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:open",
     "chap@W2026-11-08:upcoming",
@@ -1145,9 +1350,13 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
-   "erem": [],
+   "erem": [
+    "todo:advt@1794589200000:true:5760"
+   ],
    "enext": 1794247200000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794241800000:1794245400000",
@@ -1162,7 +1371,7 @@
    "lock": "teeth",
    "next": 1794248100000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "buy:false",
     "teeth:true",
@@ -1174,6 +1383,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:upcoming",
     "study@2026-11-09:open",
     "chap@W2026-11-08:upcoming",
@@ -1183,12 +1393,14 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [
     "g4@1794333600000:false:1440"
    ],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
    "pops": [
@@ -1202,7 +1414,7 @@
    "lock": "teeth",
    "next": 1794251400000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -1215,6 +1427,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:open",
     "study@2026-11-09:open",
     "chap@W2026-11-08:upcoming",
@@ -1224,10 +1437,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:manual:1794250800000:1794255600000",
    "pops": [
@@ -1241,7 +1456,7 @@
    "lock": "teeth",
    "next": 1794255000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -1253,6 +1468,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:open",
     "chap@W2026-11-08:upcoming",
@@ -1262,10 +1478,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:manual:1794250800000:1794255600000",
    "pops": [
@@ -1279,7 +1497,7 @@
    "lock": "teeth",
    "next": 1794255000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [
     "n1:1794254100000"
@@ -1287,6 +1505,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:open",
     "chap@W2026-11-08:upcoming",
@@ -1296,10 +1515,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:manual:1794250800000:1794255600000",
    "pops": [
@@ -1313,7 +1534,7 @@
    "lock": "teeth",
    "next": 1794256800000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "study:true"
    ],
@@ -1323,6 +1544,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:open",
     "chap@W2026-11-08:upcoming",
@@ -1332,10 +1554,12 @@
     "some@once:open",
     "cus@C2026-11-09:upcoming",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
    "pops": [
@@ -1349,7 +1573,7 @@
    "lock": "teeth",
    "next": 1794268800000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [
     "n1:1794267600000",
@@ -1358,6 +1582,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:late",
     "chap@W2026-11-08:open",
@@ -1367,10 +1592,12 @@
     "some@once:open",
     "cus@C2026-11-09:open",
     "free@2026-11-09:upcoming",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
    "pops": [
@@ -1384,7 +1611,7 @@
    "lock": "teeth",
    "next": 1794270000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [
     "teeth:true",
     "wk:true",
@@ -1401,6 +1628,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:late",
     "chap@W2026-11-08:late",
@@ -1410,10 +1638,12 @@
     "some@once:open",
     "cus@C2026-11-09:open",
     "free@2026-11-09:open",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
    "pops": [
@@ -1427,7 +1657,7 @@
    "lock": "teeth",
    "next": 1794270000000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [
     "n1:1794267600000",
@@ -1436,6 +1666,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:late",
     "chap@W2026-11-08:late",
@@ -1445,10 +1676,12 @@
     "some@once:open",
     "cus@C2026-11-09:open",
     "free@2026-11-09:open",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
-   "enext": 1794308400000,
+   "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
    "pops": [
@@ -1458,12 +1691,19 @@
    ]
   },
   {
-   "now": 1794277860000,
-   "lock": null,
-   "next": 1794278340000,
+   "now": 1794276000000,
+   "lock": "teeth",
+   "next": 1794276540000,
    "done": 0,
-   "total": 12,
-   "rem": [],
+   "total": 15,
+   "rem": [
+    "teeth:true",
+    "wk:true",
+    "study:true",
+    "chap:true",
+    "read:true",
+    "free:false"
+   ],
    "notes": [
     "n1:1794270300000",
     "n2:1794273000000"
@@ -1471,6 +1711,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:late",
     "chap@W2026-11-08:late",
@@ -1480,6 +1721,48 @@
     "some@once:open",
     "cus@C2026-11-09:open",
     "free@2026-11-09:open",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
+    "fut@once:open"
+   ],
+   "erem": [
+    "habit:adve@1794281400000:true:90"
+   ],
+   "enext": 1794308400000,
+   "mode": "full:lock:1794218400000:0",
+   "mode2": "none",
+   "pops": [
+    "n1:1794270300000:1794310800000",
+    "n2:1794273000000:1794278400000",
+    "n3:0:1794280200000"
+   ]
+  },
+  {
+   "now": 1794277860000,
+   "lock": null,
+   "next": 1794278340000,
+   "done": 0,
+   "total": 15,
+   "rem": [],
+   "notes": [
+    "n1:1794270300000",
+    "n2:1794273000000"
+   ],
+   "keys": [
+    "buy@once:late",
+    "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
+    "wk@W2026-11-08:late",
+    "study@2026-11-09:late",
+    "chap@W2026-11-08:late",
+    "read@2026-11-09:late",
+    "pay@once:open",
+    "mo@2026-11:open",
+    "some@once:open",
+    "cus@C2026-11-09:open",
+    "free@2026-11-09:open",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],
@@ -1497,7 +1780,7 @@
    "lock": null,
    "next": 1794279601000,
    "done": 0,
-   "total": 12,
+   "total": 15,
    "rem": [],
    "notes": [
     "n1:1794270300000",
@@ -1506,6 +1789,7 @@
    "keys": [
     "buy@once:late",
     "teeth@2026-11-09:late",
+    "advh@2026-11-09:late",
     "wk@W2026-11-08:late",
     "study@2026-11-09:late",
     "chap@W2026-11-08:late",
@@ -1515,6 +1799,8 @@
     "some@once:open",
     "cus@C2026-11-09:late",
     "free@2026-11-09:open",
+    "adve@2026-11-09:open",
+    "advw@W2026-11-08:open",
     "fut@once:open"
    ],
    "erem": [],

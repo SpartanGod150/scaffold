@@ -104,20 +104,21 @@ public final class Notif {
         c.getSystemService(NotificationManager.class).notify(id, b.build());
     }
 
-    /** An event reminder: a notification (Nudge), or a full-screen one that opens the pop-up (Nag). */
+    /** An event reminder, or an In Advance reminder of a habit / task: a notification (Nudge), or a full-screen one that opens the pop-up (Nag). */
     static void eventReminder(Context c, Engine.EvRem h) {
         int id = 400000 + Math.abs(h.key.hashCode() % 100000);
         String when = Engine.remWhen(h), desc = "";
-        JSONObject e = Store.state(c).optJSONObject("events") != null ? Store.state(c).optJSONObject("events").optJSONObject(h.id) : null;
-        if (e == null) e = Store.gev(c).optJSONObject(h.id);
+        boolean item = !h.kind.isEmpty();   // an In Advance reminder of a habit / task
+        JSONObject e = item ? Engine.recOf(Store.state(c), h.kind, h.ref) : Store.state(c).optJSONObject("events") != null ? Store.state(c).optJSONObject("events").optJSONObject(h.id) : null;
+        if (e == null && !item) e = Store.gev(c).optJSONObject(h.id);
         if (e != null) desc = Engine.plainNote(e.optString("desc", "").replaceAll("<[^>]+>", " ")).trim();
         Notification.Builder b = new Notification.Builder(c, h.popup ? CH_URGENT : CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("📅 " + h.title)
+                .setContentTitle(h.icon + " " + h.title)
                 .setContentText(when)
-                .setCategory(Notification.CATEGORY_EVENT)
+                .setCategory(item ? Notification.CATEGORY_REMINDER : Notification.CATEGORY_EVENT)
                 .setAutoCancel(true)
-                .setContentIntent(h.popup ? open(c, "evremind", h.key, id) : open(c, "main", "", id));
+                .setContentIntent(h.popup || item ? open(c, "evremind", h.key, id) : open(c, "main", "", id));
         if (!desc.isEmpty()) b.setStyle(new Notification.BigTextStyle().bigText(when + "\n" + desc));
         if (h.popup) b.setFullScreenIntent(open(c, "evremind", h.key, id + 1), true);
         c.getSystemService(NotificationManager.class).notify(id, b.build());

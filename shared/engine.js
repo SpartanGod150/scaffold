@@ -768,12 +768,44 @@
     });
     return out;
   }
-  // Event reminders due in (from, to]: one per occurrence (a pop-up if any of its due reminders is a Nag). Stale ones
+  // ---------- "In Advance" reminders of habits and tasks: rem = [{ m: minutes before the deadline, push }], like events ----------
+  // The deadline of a habit / task on day D: { key: the period's key, due } or null (no deadline that day).
+  function dueOnDay(state, kind, id, D) {
+    var t = ((kind === 'habit' ? state.tasks : state.todos) || {})[id], d = fromKey(D), p = null;
+    if (!t || !hasDue(t, kind)) return null;
+    if (kind === 'habit') p = habitPeriod(t, d, state);
+    else if (todoActive(t) && ((t.repeat || 'none') === 'none' || D >= (t.from || '0000-00-00'))) p = (t.repeat || 'none') === 'none' && t.date !== D ? null : periodOf(t, d);
+    if (!p || p.deadline !== D) return null;
+    return { key: compKey(id, p.key), due: timing(t, kind, p, d, state).due };
+  }
+  // Every In Advance reminder in (lo, hi] of a habit / task that isn't done yet. ref = its id, start = end = the deadline.
+  function dueHits(state, lo, hi) {
+    var out = [];
+    [['habit', state.tasks], ['todo', state.todos]].forEach(function (g) {
+      Object.keys(g[1] || {}).forEach(function (id) {
+        var t = g[1][id]; if (!t || t.del || !t.rem || !t.rem.length || !hasDue(t, g[0])) return;
+        t.rem.forEach(function (r) {
+          var m = Math.max(0, +r.m || 0), last = dateKey(hi + m * MIN);
+          // a deadline at the end of an event can fall after midnight: it belongs to the day the event starts
+          for (var d = addDays(lo + m * MIN, t.dueMode === 'event' ? -1 : 0); dateKey(d) <= last; d = addDays(d, 1)) {
+            var x = dueOnDay(state, g[0], id, dateKey(d)), at0 = x ? x.due - m * MIN : 0, c = x && (state.comps || {})[x.key];
+            if (x && at0 > lo && at0 <= hi && !(c && !c.undone)) out.push({ id: g[0] + ':' + id, kind: g[0], ref: id, icon: t.emoji || '⏰', start: x.due, end: x.due, at: at0, m: m, popup: r.push === 'nag', title: t.title || '', allDay: false });
+          }
+        });
+      });
+    });
+    return out;
+  }
+  // Event reminders and In Advance reminders due in (from, to]: one per occurrence (a pop-up if any of its due reminders is a Nag). Stale ones
   // (over 30 min old) are skipped; nothing while Scaffold is stopped. key = id@start (the pop-up's address).
   function eventReminders(state, from, to) {
     if (state.pause && state.pause.on) return [];
     var by = {}, out = [];
-    remHits(state, Math.max(from, to - 30 * MIN), to).forEach(function (h) {
+    from = Math.max(from, to - 30 * MIN);
+    var dh = dueHits(state, from, to), rec = {};
+    if (dh.length) dueReminders(state, from, to).forEach(function (x) { rec[x.item.type + ':' + x.id] = x.popup ? 2 : 1; });
+    dh = dh.filter(function (h) { return (rec[h.id] || 0) < (h.popup ? 2 : 1); });   // the item's Recurrent reminder goes off right now too: one is enough
+    remHits(state, from, to).concat(dh).forEach(function (h) {
       var k = h.id + '@' + h.start, o = by[k];
       if (!o) { h.key = k; by[k] = h; out.push(h); return; }
       if (h.popup) o.popup = true;
@@ -786,7 +818,7 @@
   function nextEventReminder(state, now) {
     if (state.pause && state.pause.on) return 0;
     var best = 0;
-    remHits(state, now, now + DAY).forEach(function (h) { if (!best || h.at < best) best = h.at; });
+    remHits(state, now, now + DAY).concat(dueHits(state, now, now + DAY)).forEach(function (h) { if (!best || h.at < best) best = h.at; });
     return best;
   }
   function remLead(m) {
@@ -798,6 +830,7 @@
   }
   // "Starts in 15 min · 10:00–11:00", "Starting now · 10:00–11:00", "Starts in 1 day · All day".
   function remWhen(h) {
+    if (h.kind) return (h.m ? 'Due in ' + remLead(h.m) : 'Due now') + ' · ' + hhmm(h.start);
     var span = h.allDay ? 'All day' : hhmm(h.start) + '–' + hhmm(h.end);
     return (h.m ? 'Starts in ' + remLead(h.m) : h.allDay ? 'Today' : 'Starting now') + ' · ' + span;
   }
@@ -998,7 +1031,7 @@
     MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
     fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
-    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
+    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck

@@ -140,10 +140,11 @@
       notify('✅ Timer done', (rec(id).title || 'Task') + ' counts as done.', 'timer');
       return;
     }
-    var r = E.compute(state, now);
+    var full = Object.assign({}, state, { gev: gev });   // with Google's events: a deadline "at the end of the event" follows them
+    var r = E.compute(full, now);
     // a page that slept for hours must not replay every reminder it missed: only the last 10 minutes
     var from = Math.max(local.lastCheck || now - 60000, now - 10 * 60000);
-    E.dueReminders(state, from, now).forEach(function (x) {
+    E.dueReminders(full, from, now).forEach(function (x) {
       var it = x.item;
       var when = !it.hasDue ? 'no deadline' : it.status === 'late' ? (it.dueToday ? 'late since ' + hm(it.due) : 'overdue since ' + it.deadlineDay) : it.future ? 'due ' + it.deadlineDay + ' ' + hm(it.due) : 'due ' + hm(it.due);
       notify((it.task.emoji || '⏰') + ' ' + it.task.title, (it.task.desc ? E.plainNote(it.task.desc).trim() + '\n' : '') + 'Time for this · ' + when, 'r:' + it.id + ':' + Math.floor(x.at / 60000));
@@ -151,9 +152,9 @@
     });
     local.lastCheck = now;
     var fromEv = Math.max(local.lastCheckEv || now - 60000, now - 10 * 60000);
-    E.eventReminders(Object.assign({}, state, { gev: gev }), fromEv, now).forEach(function (h) {
-      var e = (state.events || {})[h.id] || gev[h.id] || {};
-      notify('📅 ' + h.title, (e.desc ? E.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + E.remWhen(h), 'e:' + h.key + ':' + h.m);
+    E.eventReminders(full, fromEv, now).forEach(function (h) {
+      var e = h.kind ? rec(h.ref) || {} : (state.events || {})[h.id] || gev[h.id] || {};
+      notify((h.icon || '📅') + ' ' + h.title, (e.desc ? E.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + E.remWhen(h), 'e:' + h.key + ':' + h.m);
       if (h.popup) popup(h.key, 'evremind');
     });
     local.lastCheckEv = now;

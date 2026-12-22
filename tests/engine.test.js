@@ -470,6 +470,32 @@ t('habit history: every instance since it started, and fixing one by hand', () =
   assert.strictEqual(st.cells.find(c => c.day === '2026-11-07').s, 'full');
 });
 
+t('In Advance reminders: counted back from the deadline of habits and tasks', () => {
+  const s = E.emptyState(), N = (d, h) => E.at(E.fromKey('2026-11-' + d), h);
+  const hits = (now) => E.eventReminders(s, now - 60000, now).map(h => h.key.split('@')[0] + ':' + h.m + ':' + h.popup);
+  Object.assign(s.tasks, E.opTask({ id: 'h', title: 'Read', emoji: '📖', from: '2026-11-01', days: [1, 3, 5], dueOn: true, due: '21:00', push: 'off', rem: [{ m: 60, push: 'nudge' }, { m: 1440, push: 'nag' }, { m: 0, push: 'nag' }] }, 'A', N('01', '06:00')).tasks);
+  assert.deepStrictEqual(hits(N('09', '20:00')), ['habit:h:60:false'], 'Monday, 1 hour before');
+  assert.deepStrictEqual(hits(N('08', '21:00')), ['habit:h:1440:true'], 'the day before, when the habit is not scheduled');
+  assert.deepStrictEqual(hits(N('09', '21:00')), ['habit:h:0:true']);
+  assert.deepStrictEqual(hits(N('10', '20:00')), [], 'Tuesday: no deadline');
+  assert.strictEqual(E.nextEventReminder(s, N('09', '12:00')), N('09', '20:00'));
+  assert.strictEqual(E.remWhen(E.eventReminders(s, N('09', '19:59'), N('09', '20:00'))[0]), 'Due in 1 hour · 21:00');
+  E.merge(s, E.opComplete('h', 'full', 'A', N('09', '12:00'), s));
+  assert.deepStrictEqual(hits(N('09', '20:00')), [], 'done: quiet');
+  // a task days ahead with Recurrent off; then no deadline = nothing
+  addTodo(s, { id: 'p', title: 'Pay', date: '2026-11-20', due: '12:00', push: 'off', rem: [{ m: 3 * 1440, push: 'nudge' }] });
+  assert.deepStrictEqual(hits(N('17', '12:00')), ['todo:p:4320:false']);
+  s.todos.p.date = ''; assert.deepStrictEqual(hits(N('17', '12:00')), []);
+  // monthly and weekly habits; and a Recurrent reminder at the very same minute is enough
+  Object.assign(s.tasks, E.opTask({ id: 'm', title: 'Bills', from: '2026-10-01', repeat: 'month', dueDay: 1, dueOn: true, due: '09:00', push: 'off', rem: [{ m: 1440, push: 'nudge' }] }, 'A', N('01', '06:00')).tasks);
+  assert.deepStrictEqual(hits(N('30', '09:00')), ['habit:m:1440:false'], 'Dec 1st counted back into November');
+  Object.assign(s.tasks, E.opTask({ id: 'w', title: 'Clean', from: '2026-10-01', repeat: 'week', dueDay: 4, dueOn: true, due: '18:00', push: 'nag', rfrom: '17:00', rto: '18:00', remind: 30, rem: [{ m: 60, push: 'nudge' }, { m: 7 * 1440, push: 'nudge' }] }, 'A', N('01', '06:00')).tasks);
+  assert.deepStrictEqual(hits(N('13', '17:00')), [], 'Friday 17:00: the Recurrent pop-up goes off then');
+  assert.deepStrictEqual(hits(N('13', '18:00')), [], 'a week before the next one, right at this deadline: the Recurrent pop-up is enough');
+  s.pause = { on: true, ts: 1, by: 'A' };
+  assert.deepStrictEqual(hits(N('30', '09:00')), [], 'nothing while stopped');
+});
+
 // Fixture for the Java mirror: same state, a list of instants, expected lock / next / reminders.
 const fx = base();
 E.merge(fx, E.opSnooze(fx, 'teeth', 'A', at('07:00')));
@@ -493,9 +519,14 @@ fx.cfg.modeOn = { id: 'modeOn', mode: 'draw', at: at('16:00'), until: at('17:20'
 Object.assign(fx.notes, E.opPut('notes', { id: 'n1', text: 'x', every: 45, from: '08:00', to: '22:00' }, 'A', at('07:10')).notes);
 Object.assign(fx.notes, E.opPut('notes', { id: 'n2', text: '- [ ] y', every: 90, from: '20:00', to: '01:00', days: [1, 3] }, 'A', at('07:10')).notes);
 Object.assign(fx.notes, E.opPut('notes', { id: 'n3', text: 'z', every: 30, from: '09:00', to: '09:00', days: [2] }, 'A', at('07:10')).notes);
+Object.assign(fx.tasks, E.opTask({ id: 'advh', title: 'Adv', emoji: '📖', dueOn: true, due: '10:30', push: 'off', rem: [{ m: 0, push: 'nag' }, { m: 30, push: 'nudge' }, { m: 1440, push: 'nudge' }] }, 'A', at('06:00')).tasks);
+Object.assign(fx.tasks, E.opTask({ id: 'advw', title: 'AdvW', repeat: 'week', dueDay: 1, dueOn: true, due: '12:00', push: 'nudge', rfrom: '12:00', rto: '13:00', remind: 30, rem: [{ m: 1440, push: 'nudge' }, { m: 1380, push: 'nag' }] }, 'A', at('06:00')).tasks);
+Object.assign(fx.tasks, E.opTask({ id: 'adve', title: 'AdvE', dueOn: true, dueMode: 'event', push: 'off', rem: [{ m: 90, push: 'nag' }] }, 'A', at('06:00')).tasks);
+Object.assign(fx.events, E.opPut('events', { id: 'eve', title: 'Late', start: at('23:00'), end: at('23:00') + 90 * E.MIN, link: { k: 'habit', id: 'adve', o: 'eve' } }, 'A', at('06:00')).events);
+addTodo(fx, { id: 'advt', title: 'AdvT', date: '2026-11-13', due: '14:00', push: 'off', rem: [{ m: 4 * 1440, push: 'nag' }, { m: 4 * 1440 + 60, push: 'nudge' }] });
 fx.tasks.gym.active = false;
 E.merge(fx, E.opAck('n1', 'B', at('13:00')));
-const instants = ['06:59', '07:00', '07:05', '07:10', '08:00', '09:00', '09:30', '09:45', '10:00', '10:30', '10:50', '12:00', '13:10', '13:40', '13:59', '14:00', '15:00', '16:00', '17:00', '17:05', '17:30', '20:59', '21:00', '21:10', '23:31', '23:59'];
+const instants = ['06:59', '07:00', '07:05', '07:10', '08:00', '09:00', '09:30', '09:45', '10:00', '10:30', '10:50', '12:00', '13:00', '13:10', '13:40', '13:59', '14:00', '15:00', '16:00', '17:00', '17:05', '17:30', '20:59', '21:00', '21:10', '23:00', '23:31', '23:59'];
 // Modes without the habit lock in the way: same events, no tasks.
 const fxm = JSON.parse(JSON.stringify(fx)); fxm.tasks = {}; fxm.todos = {};
 const mstr = (m) => m ? m.mode.id + ':' + m.src + ':' + m.start + ':' + m.until : 'none';

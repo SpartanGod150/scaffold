@@ -159,9 +159,10 @@ function evaluate() {
     notify('✅ Timer done', (rec(id).title || 'Task') + ' counts as done.');
     return;
   }
-  const r = Engine.compute(state, now);
+  const full = Object.assign({}, state, { gev });   // with Google's events: a deadline "at the end of the event" follows them
+  const r = Engine.compute(full, now);
   // reminders
-  const rem = Engine.dueReminders(state, local.lastCheck || now - 60000, now);
+  const rem = Engine.dueReminders(full, local.lastCheck || now - 60000, now);
   local.lastCheck = now; saveLocalSoon();
   rem.forEach((x) => {
     const it = x.item;
@@ -171,12 +172,12 @@ function evaluate() {
     pushWeb(`${it.task.emoji || '⏰'} ${it.task.title}`, body, `r:${it.id}:${Math.floor(x.at / 60000)}`);
     if (x.popup && !r.lock) showPopup(it.id);
   });
-  // event reminders (Nudge = notification, Nag = pop-up too)
-  Engine.eventReminders(Object.assign({}, state, { gev }), local.lastCheckEv || now - 60000, now).forEach((h) => {
-    const e = (state.events || {})[h.id] || gev[h.id] || {};
+  // event reminders and In Advance reminders (Nudge = notification, Nag = pop-up too)
+  Engine.eventReminders(full, local.lastCheckEv || now - 60000, now).forEach((h) => {
+    const e = h.kind ? rec(h.ref) || {} : (state.events || {})[h.id] || gev[h.id] || {};
     const ebody = (e.desc ? Engine.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + Engine.remWhen(h);
-    notify(`📅 ${h.title}`, ebody);
-    pushWeb(`📅 ${h.title}`, ebody, `e:${h.key}:${h.m}`);
+    notify(`${h.icon || '📅'} ${h.title}`, ebody);
+    pushWeb(`${h.icon || '📅'} ${h.title}`, ebody, `e:${h.key}:${h.m}`);
     if (h.popup && !r.lock) showPopup(h.key, 'evremind');
   });
   local.lastCheckEv = now;

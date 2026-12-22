@@ -20,13 +20,13 @@
   var DAYNAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var PUSH = {
-    off: { icon: '🔕', name: 'Off', desc: 'No reminders.' },
+    off: { icon: '🔕', name: 'Off', desc: 'No recurrent reminders.' },
     nudge: { icon: '🔔', name: 'Nudge', desc: 'Notifications.' },
     nag: { icon: '📣', name: 'Nag', desc: 'Pop-ups that take over the screen.' }
   };
   function strict() { return !!(S.state && E.strictOn(S.state)); }   // Presence features switch (Settings → Setup; called "strict" in the code)
-  function pushIcons(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? '🔒' : ''); }
-  function pushLabel(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; return p.icon + ' ' + p.name + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? ' · 🔒 lock at deadline' : ''); }
+  function pushIcons(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; var adv = E.hasDue(t, kind) && (t.rem || []).length; return (adv && p === PUSH.off ? '⏳' : p.icon + (adv ? '⏳' : '')) + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? '🔒' : ''); }
+  function pushLabel(t, kind) { var p = PUSH[E.pushOf(t, kind)] || PUSH.nudge; var adv = E.hasDue(t, kind) && (t.rem || []).length ? '⏳ In advance' : ''; return (adv && p === PUSH.off ? adv : p.icon + ' ' + p.name + (adv ? ' · ' + adv : '')) + (strict() && E.lockOf(t) && E.hasDue(t, kind) ? ' · 🔒 lock at deadline' : ''); }
   var TEMPLATES = [
     { emoji: '🪥', title: 'Brush teeth', dueOn: true, due: '08:00', rfrom: '07:00', rto: '08:00', push: 'nag', lock: true, kind: 'check', remind: 15, color: '#5cc8ff' },
     { emoji: '🛏️', title: 'Make the bed', dueOn: true, due: '09:00', rfrom: '07:00', rto: '09:00', push: 'nag', lock: false, kind: 'check', remind: 30, color: '#c58cff' },
@@ -183,7 +183,7 @@
       if (S.local.timer && S.local.timer.taskId === id) B.stopTimer();
       if (r && r.test) apply(E.opDelete(r, by(), now() + 1));
       toast(kind === 'tiny' ? '🌱 Tiny win counted' : '✅ Done!');
-      if (S.mode === 'remind') B.closeWindow();
+      if (S.mode === 'remind' || S.mode === 'evremind') B.closeWindow();
     },
     undo: function (id) { apply(E.opUndo(id, by(), now(), S.state)); },
     // The "Task Completed" box next to the time square (Tasks and Habits lists): done for now / this period, with Undo.
@@ -196,12 +196,12 @@
       var p = E.opSnooze(S.state, id, by(), now());
       if (!p) return toast('No snoozes left today');
       apply(p); toast('⏸ Snoozed for ' + E.SNOOZE_MIN + ' min');
-      if (S.mode === 'remind') B.closeWindow();
+      if (S.mode === 'remind' || S.mode === 'evremind') B.closeWindow();
     },
     timer: function (id) {
       var r = rec(id); if (!r) return;
       B.startTimer(id, r.minutes || 20);
-      if (S.mode === 'remind') S.mode = 'main';
+      if (S.mode === 'remind' || S.mode === 'evremind') S.mode = 'main';
     },
     stopTimer: function () { confirmBox('Stop the timer?', 'The task will not count as done.', 'Stop timer', function () { B.stopTimer(); }); },
     stopAll: function () {
@@ -459,7 +459,7 @@
     if (lockHere) return paint(blockView(S.r.lock));
     if (S.mode === 'closeprog') return paint(closeProgView());
     if (S.mode === 'block') { S.mode = 'main'; if (PLATFORM === 'desktop') return B.closeWindow(); }
-    if (S.mode === 'evremind') { var evp = !S.r.paused && !(S.state.acks || {})['evpop:' + S.modeTask] && evRemindView(S.modeTask); return evp ? paint(evp) : B.closeWindow(); }
+    if (S.mode === 'evremind') { var evp = !S.r.paused && !(S.state.acks || {})['evpop:' + S.modeTask] && (/^(habit|todo):/.test(S.modeTask) ? advRemindView(S.modeTask) : evRemindView(S.modeTask)); return evp ? paint(evp) : B.closeWindow(); }
     if (S.mode === 'remind') {
       var it = item(S.modeTask), ak = (S.state.acks || {})['pop:' + S.modeTask];
       if (!S.popAt) S.popAt = now();
@@ -745,6 +745,22 @@
     return '<section class="remind" data-sk="r:' + esc(t.id || '') + '" style="--c:' + taskColor(t) + '"><div class="remind-emoji">' + esc(t.emoji) + '</div>' +
       '<h2>' + esc(t.title) + '</h2>' + descBox(t) + '<div class="remind-sub">' + when + '</div>' + lockWarn +
       '<div class="remind-actions">' + actions(it) + '<button class="btn ghost sm" data-a="close">Later</button></div></section>';
+  }
+
+  // An In Advance reminder's pop-up. key = 'habit:id@deadline' or 'todo:id@deadline'. "I did it" only when that deadline is the
+  // one a tick would count for now (a daily habit's reminder can come the day before).
+  function advRemindView(key) {
+    var i = key.lastIndexOf('@'), j = key.indexOf(':'), kind = key.slice(0, j), id = key.slice(j + 1, i), due = +key.slice(i + 1), t = rec(id);
+    if (!t || t.del || !due) return '';
+    var it = item(id), cur = null, day = E.dateKey(due);
+    [day, E.dateKey(E.addDays(due, -1))].forEach(function (d) { var x = E.dueOnDay(S.state, kind, id, d); if (!cur && x && x.due === due) cur = x; });
+    if (!cur) return '';   // the deadline was moved or removed
+    var c = (S.state.comps || {})[cur.key]; if (c && !c.undone) return '';   // done meanwhile
+    var act = it && it.key === cur.key ? actions(it, true) : E.itemKey(S.state, id, now()) === cur.key ? actions({ id: id, task: t }, true) : '';
+    var when = (due > now() ? 'Due in <span data-left="' + due + '"></span> · ' : 'Late · deadline was ') + (day === E.dateKey(now()) ? '' : cap(niceDay(day)) + ' ') + hm(due);
+    var lockWarn = strict() && E.lockOf(t) && due > now() ? '<div class="warn">🔒 Devices lock at ' + hm(due) + (day === E.dateKey(now()) ? '' : ' on ' + niceDay(day)) + ' if this is not done.</div>' : '';
+    return '<section class="remind" data-sk="r:' + esc(id) + '" style="--c:' + taskColor(t) + '"><div class="remind-emoji">' + esc(t.emoji || '⏰') + '</div><h2>' + esc(t.title) + '</h2>' + descBox(t) +
+      '<div class="remind-sub">' + when + '</div>' + lockWarn + '<div class="remind-actions">' + act + '<button class="btn ' + (act ? 'ghost sm' : 'primary big') + '" data-a="evGot">Got it</button></div></section>';
   }
 
   // An event reminder's pop-up (Nag). key = event id @ occurrence start.
@@ -1863,14 +1879,15 @@
   function pushField(t, kind) {
     var cur = E.pushOf(t, kind), rw = { from: t.rfrom || t.start || '09:00', to: t.rto || t.due || '21:00' };
     var every = +(t.remind || 30), pre = [1, 5, 15, 30, 45, 60, 90, 120], custom = pre.indexOf(every) < 0;
-    return '<div class="field">How hard should Scaffold push?<div class="levels three">' + ['off', 'nudge', 'nag'].map(function (k) {
+    return '<div class="field">🔁 Recurrent <small>(repeats until it is done)</small><div class="levels three">' + ['off', 'nudge', 'nag'].map(function (k) {
         return '<label class="lvl' + (cur === k ? ' on' : '') + '"><input type="radio" name="push" value="' + k + '"' + (cur === k ? ' checked' : '') + '><span class="lvl-ic">' + PUSH[k].icon + '</span><span><b>' + PUSH[k].name + '</b><small>' + PUSH[k].desc + '</small></span></label>';
       }).join('') + '</div></div>' +
       '<div class="f-rem"><div class="two"><label class="field">Remind me every<select name="remind">' + pre.map(function (m) { return '<option value="' + m + '"' + (!custom && every === m ? ' selected' : '') + '>' + m + (m === 1 ? ' minute' : ' minutes') + '</option>'; }).join('') +
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select></label>' +
       '<div class="field f-remind">Every<div class="pair">' + unitPick('remindN', 'remindU', every) + '</div></div></div>' +
       '<div class="field">Reminder window' + (kind === 'todo' ? ' <small>(every day until it is done)</small>' : '') + '<div class="pair"><input type="time" name="rfrom" value="' + esc(rw.from) + '"><span>to</span><input type="time" name="rto" value="' + esc(rw.to) + '"></div></div></div>' +
-      '';
+      '<div class="field f-adv">⏳ In Advance <small>(counts back from the deadline)</small><div class="erems">' + normRem(t.rem).map(function (r) { return remRow(r, true); }).join('') + '</div>' +
+      '<button type="button" class="btn sm" data-erem-add>＋ Add Reminder</button><p class="muted f-advnote">Needs a deadline. Set one in the When tab.</p></div>';
   }
   // 🔒 Lock at deadline (only while Presence features are on)
   function lockField(t) {
@@ -1982,6 +1999,7 @@
       pushVis(f);
       if (onChange) onChange(f, e);
     });
+    if (f.querySelector('.f-adv')) wireRem(f, true);
     f.addEventListener('input', function (e) { if (e.target.name === 'due') pushVis(f); });
     f.addEventListener('submit', function (e) { e.preventDefault(); onSave(new FormData(f), f); });
     if (f.remind && f.querySelector('.f-remind')) f.querySelector('.f-remind').style.display = f.remind.value === 'custom' ? '' : 'none';
@@ -1994,10 +2012,13 @@
   function pushVis(f) {
     var pv = f.querySelector('input[name="push"]:checked'), rem = f.querySelector('.f-rem'); if (!rem) return;
     rem.style.display = pv && pv.value !== 'off' ? '' : 'none';
-    var dl = f.dl || f.dueOn, has = !dl || (dl.checked && (!!(f.due && f.due.value) || (f.dueMode && f.dueMode.value === 'event' && (!f.repeat || f.repeat.value === 'weekdays'))));   // "by the end of the day" can't lock
+    var dl = f.dl || f.dueOn, adv = f.querySelector('.f-adv'), dead = !dl || dl.checked;
+    if (adv) { adv.classList.toggle('off', !dead); adv.querySelector('.f-advnote').style.display = dead ? 'none' : ''; }
+    var has = !dl || (dl.checked && (!!(f.due && f.due.value) || (f.dueMode && f.dueMode.value === 'event' && (!f.repeat || f.repeat.value === 'weekdays'))));   // "by the end of the day" can't lock
     if (f.lock) { f.lock.disabled = !has; f.querySelector('.f-lock').classList.toggle('off', !has); f.querySelector('.f-locknote').style.display = has ? 'none' : ''; f.querySelector('.f-lockmode').style.display = has && f.lock.checked ? '' : 'none'; }
   }
   function readDone(t, fd, apps) {
+    var rm = readRem(document.getElementById('editor')); if (rm.length) t.rem = rm; else delete t.rem;
     t.push = fd.get('push') || 'off'; t.lock = !!fd.get('lock'); t.rfrom = fd.get('rfrom') || '09:00'; t.rto = fd.get('rto') || '21:00';
     t.kind = fd.get('timer') ? 'timer' : 'check'; t.minutes = Math.max(1, Math.min(240, Math.round(+fd.get('minutes') || 20)));
     delete t.tiny; delete t.level; delete t.start; delete t.dueEnd; delete t.desktop; delete t.allowApps; t.lockMode = fd.get('lockMode') || 'full';
@@ -2782,13 +2803,31 @@
     (list || []).forEach(function (r) { var m = Math.max(0, +r.m || 0), p = r.push === 'nag' ? 'nag' : 'nudge'; if (!seen[m + p]) { seen[m + p] = 1; out.push({ m: m, push: p }); } });
     return out.sort(function (a, b) { return a.m - b.m || (a.push < b.push ? -1 : 1); });
   }
-  function remRow(r) {
+  // adv: a habit's / task's row (counts back from its deadline instead of the event's start).
+  function remRow(r, adv) {
     var m = Math.max(0, +r.m || 0), custom = !REM_PRE.some(function (o) { return o[0] === m; });
-    return '<div class="erem"><select class="erem-w">' + REM_PRE.map(function (o) { return '<option value="' + o[0] + '"' + (!custom && o[0] === m ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+    return '<div class="erem"><select class="erem-w">' + REM_PRE.map(function (o) { return '<option value="' + o[0] + '"' + (!custom && o[0] === m ? ' selected' : '') + '>' + (adv && !o[0] ? 'At the deadline' : o[1]) + '</option>'; }).join('') +
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select>' +
       '<span class="erem-c"' + (custom ? '' : ' style="display:none"') + '>' + unitPick('', '', custom ? m : 10) + '<span>before</span></span>' +
       '<select class="erem-p"><option value="nudge"' + (r.push !== 'nag' ? ' selected' : '') + '>🔔 Nudge</option><option value="nag"' + (r.push === 'nag' ? ' selected' : '') + '>📣 Nag</option></select>' +
       '<button type="button" class="x erem-x" title="Remove">✕</button></div>';
+  }
+  // The reminder rows of an editor: add, remove, "Custom…". Read them with readRem(f).
+  function wireRem(f, adv) {
+    f.addEventListener('change', function (e) { if (e.target.classList.contains('erem-w')) e.target.closest('.erem').querySelector('.erem-c').style.display = e.target.value === 'custom' ? '' : 'none'; });
+    f.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow({ m: 0, push: 'nudge' }, adv));
+      if (b.classList.contains('erem-x')) b.closest('.erem').remove();
+    });
+  }
+  function readRem(f) {
+    var out = [];
+    f.querySelectorAll('.erem').forEach(function (row) {
+      var w = row.querySelector('.erem-w').value, m = w === 'custom' ? Math.max(1, Math.round(+row.querySelector('.u-n').value || 1)) * (+row.querySelector('.u-u').value || 1) : +w;
+      out.push({ m: Math.min(m, 365 * 1440), push: row.querySelector('.erem-p').value });
+    });
+    return normRem(out);
   }
   function openEventEditor(ev) {
     var isNew = !ev || !ev.id, day = S.calDay || E.dateKey(now());
@@ -2887,19 +2926,9 @@
       var cur = drte.value().trim(); if (cur && cur !== autoDesc.trim()) return;
       autoDesc = linkDesc(f.link.value); drte.set(autoDesc);
     });
-    f.addEventListener('change', function (e) { if (e.target.classList.contains('erem-w')) e.target.closest('.erem').querySelector('.erem-c').style.display = e.target.value === 'custom' ? '' : 'none'; });
-    var readRem = function () {
-      var out = [];
-      f.querySelectorAll('.erem').forEach(function (row) {
-        var w = row.querySelector('.erem-w').value, m = w === 'custom' ? Math.max(1, Math.round(+row.querySelector('.u-n').value || 1)) * (+row.querySelector('.u-u').value || 1) : +w;
-        out.push({ m: Math.min(m, 365 * 1440), push: row.querySelector('.erem-p').value });
-      });
-      return normRem(out);
-    };
+    wireRem(f);
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
-      if (b.hasAttribute('data-erem-add')) f.querySelector('.erems').insertAdjacentHTML('beforeend', remRow({ m: 0, push: 'nudge' }));
-      if (b.classList.contains('erem-x')) b.closest('.erem').remove();
       if (b.hasAttribute('data-ecolor')) { color = b.getAttribute('data-ecolor'); f.querySelectorAll('.ecp').forEach(function (x) { x.classList.toggle('on', x === b); }); }
       if (b.hasAttribute('data-ecolor-edit')) colorManager(pal, evColorList, function () { f.querySelector('[data-ecolor-row]').innerHTML = colorBtns(color); });
       if (b.hasAttribute('data-ecolor-more')) {
@@ -2930,7 +2959,7 @@
         else if (L0) c.link = { k: '', id: '', o: L0.o }; else delete c.link;
         var stasks = lv.indexOf('project:') === 0 ? fd.getAll('stask') : null, mv = fd.get('emode') || '';
         if (mv || mode0) c.mode = mv; else delete c.mode;
-        var rv = readRem(); if (rv.length || rem0.length) c.rem = rv; else delete c.rem;
+        var rv = readRem(f); if (rv.length || rem0.length) c.rem = rv; else delete c.rem;
         if (nf === 'custom' || !ruleChanged) { c.rrule = t.rrule || ''; c.keepRule = true; } else delete c.keepRule;
         var changed = isNew || JSON.stringify([c.title, c.allDay, c.start, c.end, c.cal || myCal, c.color || '', c.desc != null ? c.desc : desc0, c.rrule || '', lv, mv, rv]) !== orig;
         var saveTasks = function () { if (stasks && c.link && JSON.stringify(stasks) !== JSON.stringify(stasks0)) sessPut(E.sessKey({ o: c.link.o }, c), { tasks: stasks }); };
@@ -2999,7 +3028,7 @@
     if (PLATFORM !== 'android' || !patch) return;
     var c = patch.cfg || {}, nag = false, nudge = false;
     if (c.strict && c.strict.on) askPerms('presence', ['usage', 'overlay'], 'To lock your devices and block apps, Scaffold needs:');
-    ['tasks', 'todos'].forEach(function (m) { Object.keys(patch[m] || {}).forEach(function (id) { var t = patch[m][id]; if (!t || t.del) return; var pu = E.pushOf(t, m === 'tasks' ? 'habit' : 'todo'); if (pu === 'nag') nag = true; else if (pu === 'nudge') nudge = true; }); });
+    ['tasks', 'todos'].forEach(function (m) { Object.keys(patch[m] || {}).forEach(function (id) { var t = patch[m][id]; if (!t || t.del) return; var pu = E.pushOf(t, m === 'tasks' ? 'habit' : 'todo'); if (pu === 'nag') nag = true; else if (pu === 'nudge') nudge = true; (t.rem || []).forEach(function (r) { if (r.push === 'nag') nag = true; else nudge = true; }); }); });
     Object.keys(patch.events || {}).forEach(function (id) { var e = patch.events[id]; if (!e || e.del || !e.rem) return; e.rem.forEach(function (r) { if (r.push === 'nag') nag = true; else nudge = true; }); });
     if (Object.keys(patch.notes || {}).some(function (id) { var n = patch.notes[id]; return n && !n.del; })) askPerms('notes', ['overlay', 'fullScreen', 'notifications'], 'For notes that pop up over other apps, Scaffold needs:');
     if (nag) askPerms('nag', ['fullScreen', 'overlay', 'notifications', 'exactAlarm'], 'For pop-ups that take over the screen, Scaffold needs:');
