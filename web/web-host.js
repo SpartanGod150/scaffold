@@ -141,14 +141,14 @@
     E.dueReminders(full, from, now).forEach(function (x) {
       var it = x.item;
       var when = !it.hasDue ? 'no deadline' : it.status === 'late' ? (it.dueToday ? 'late since ' + hm(it.due) : 'overdue since ' + it.deadlineDay) : it.future ? 'due ' + it.deadlineDay + ' ' + hm(it.due) : 'due ' + hm(it.due);
-      notify((it.task.emoji || '⏰') + ' ' + it.task.title, (it.task.desc ? E.plainNote(it.task.desc).trim() + '\n' : '') + 'Time for this · ' + when, 'r:' + it.id + ':' + Math.floor(x.at / 60000));
+      notify((it.task.emoji || '⏰') + ' ' + it.task.title, (E.taskText(state, it.id, now) + '\n').replace(/^\n/, '') + 'Time for this · ' + when, 'r:' + it.id + ':' + Math.floor(x.at / 60000));
       if (x.popup) popup(it.id);
     });
     local.lastCheck = now;
     var fromEv = Math.max(local.lastCheckEv || now - 60000, now - 10 * 60000);
     E.eventReminders(full, fromEv, now).forEach(function (h) {
       var e = h.kind ? rec(h.ref) || {} : (state.events || {})[h.id] || gev[h.id] || {};
-      notify((h.icon || '📅') + ' ' + h.title, (e.desc ? E.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + E.remWhen(h), 'e:' + h.key + ':' + h.m);
+      notify((h.icon || '📅') + ' ' + h.title, (h.kind && E.stepsOf(e) ? E.taskText(state, h.ref, h.start) + '\n' : e.desc ? E.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + E.remWhen(h), 'e:' + h.key + ':' + h.m);
       if (h.popup) popup(h.key, 'evremind');
     });
     local.lastCheckEv = now;

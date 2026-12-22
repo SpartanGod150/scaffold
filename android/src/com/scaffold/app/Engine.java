@@ -20,7 +20,7 @@ public final class Engine {
     static final String NAG_STOP = "23:30";
     static final int MAX_SNOOZES = 2;
     static final int SNOOZE_MIN = 10;
-    static final String[] MAPS = {"tasks", "todos", "projects", "events", "notes", "acks", "vault", "comps", "snoozes", "log", "cfg", "marks", "sess", "modes", "devs", "offs"};
+    static final String[] MAPS = {"tasks", "todos", "projects", "events", "notes", "acks", "vault", "comps", "snoozes", "log", "cfg", "marks", "sess", "modes", "devs", "offs", "steps"};
 
     static final class Item {
         String id, type, key, sKey, status, doneKind, deadlineDay;
@@ -132,6 +132,7 @@ public final class Engine {
                     if (newer(v, dst.optJSONObject(k))) { dst.put(k, v); changed = true; }
                 }
             }
+            if (inc.has("steps") || inc.has("comps")) settleSteps(into, inc);
             JSONObject p = inc.optJSONObject("pause");
             if (p != null && newer(p, into.optJSONObject("pause"))) { into.put("pause", p); changed = true; }
         } catch (Exception e) { throw new RuntimeException(e); }
@@ -575,6 +576,43 @@ public final class Engine {
         }
         if (next != 0 && !inHours(note, next)) next = 0;
         return new long[]{last, next};
+    }
+
+    // ---------- complex tasks: a list of small tasks (mirror of engine.js; ticking them happens in the app's own page) ----------
+    static JSONArray stepsOf(JSONObject task) { JSONArray s = task == null ? null : task.optJSONArray("steps"); return s != null && s.length() > 0 ? s : null; }
+    private static JSONObject anyRec(JSONObject state, String id) { JSONObject r = map(state, "todos").optJSONObject(id); return r != null ? r : map(state, "tasks").optJSONObject(id); }
+    private static JSONObject stepRec(JSONObject state, String key, String i) { JSONObject r = map(state, "steps").optJSONObject(key + "#" + i); return r != null && !r.optBoolean("none", false) ? r : null; }
+    private static void settleSteps(JSONObject state, JSONObject inc) throws org.json.JSONException {
+        java.util.Set<String> keys = new java.util.TreeSet<>();
+        for (Iterator<String> it = map(inc, "steps").keys(); it.hasNext(); ) { String k = it.next(); int h = k.lastIndexOf('#'); if (h > 0) keys.add(k.substring(0, h)); }
+        for (Iterator<String> it = map(inc, "comps").keys(); it.hasNext(); ) keys.add(it.next());
+        for (String key : keys) {
+            int a = key.lastIndexOf('@'); if (a < 0) continue;
+            JSONArray s = stepsOf(anyRec(state, key.substring(0, a))); if (s == null) continue;
+            if (state.optJSONObject("comps") == null) state.put("comps", new JSONObject());
+            JSONObject comps = state.getJSONObject("comps"), c = comps.optJSONObject(key), last = null;
+            boolean done = c != null && !c.optBoolean("undone", false), all = true, off = false;
+            for (int n = 0; n < s.length(); n++) {
+                JSONObject r = stepRec(state, key, s.getJSONObject(n).optString("i"));
+                if (r == null) { all = false; continue; }
+                if (!r.optBoolean("on", false)) { all = false; off = true; }
+                if (newer(r, last)) last = r;
+            }
+            if (all && !done && newer(last, c)) comps.put(key, new JSONObject().put("kind", "full").put("ts", last.optLong("ts", 0)).put("by", last.optString("by", "")));
+            else if (off && done) comps.put(key, new JSONObject().put("undone", true).put("ts", c.optLong("ts", 0) + 1).put("by", c.optString("by", "")));
+        }
+    }
+    /** What a notification says about a task: its list of small tasks, or its description. key = the period's tick key. */
+    static String taskText(JSONObject state, JSONObject task, String key, boolean done) {
+        JSONArray s = stepsOf(task);
+        if (s == null) return plainNote(task == null ? "" : task.optString("desc", "")).trim();
+        StringBuilder b = new StringBuilder();
+        for (int n = 0; n < s.length(); n++) {
+            JSONObject x = s.optJSONObject(n), r = stepRec(state, key, x.optString("i"));
+            if (n > 0) b.append('\n');
+            b.append(r != null ? (r.optBoolean("on", false) ? "☑ " : "☐ ") : done ? "☑ " : "☐ ").append(x.optString("t"));
+        }
+        return b.toString();
     }
 
     /** Note text without its Markdown marks (for notifications). */
@@ -1052,6 +1090,16 @@ public final class Engine {
                 while (it.hasNext()) { String k = it.next(); String[] p = k.split("@"); if (p.length > 1 && p[1].matches("\\d{4}-\\d\\d-\\d\\d") && p[1].compareTo(cut) < 0) drop.add(k); }
                 for (String k : drop) comps.remove(k);
             }
+            JSONObject st = s.optJSONObject("steps");
+            if (st != null) {
+                List<String> drop = new ArrayList<>();
+                Iterator<String> it = st.keys();
+                while (it.hasNext()) {
+                    String k = it.next(); String[] p = k.split("@"); String d = p.length > 1 ? p[1].split("#")[0] : "";
+                    if (d.matches("\\d{4}-\\d\\d-\\d\\d") ? d.compareTo(cut) < 0 : !d.equals("once") && st.getJSONObject(k).optLong("ts", 0) < now - 400L * DAY) drop.add(k);
+                }
+                for (String k : drop) st.remove(k);
+            }
             JSONObject sn = s.optJSONObject("snoozes");
             if (sn != null) {
                 List<String> drop = new ArrayList<>();
@@ -1128,6 +1176,16 @@ public final class Engine {
                             .append(" rem ").append(rem).append('/').append(exp)
                             .append(" notes ").append(notes).append('/').append(expNotes)
                             .append(" items ").append(itemKeys).append('/').append(expKeys).append('\n');
+            }
+            JSONObject sf = fx.optJSONObject("steps");
+            if (sf != null) {
+                JSONObject st = sf.getJSONObject("state"); JSONArray ps = sf.getJSONArray("patches"), ex = sf.getJSONArray("exp");
+                for (int i = 0; i < ps.length(); i++) merge(st, ps.getJSONObject(i));
+                for (int i = 0; i < ex.length(); i++) {
+                    String id = ex.getString(i).split("\\|")[0], k = id + "@once"; JSONObject c = map(st, "comps").optJSONObject(k); boolean d = c != null && !c.optBoolean("undone", false);
+                    String got = id + "|" + d + "|" + (c == null ? "" : c.optLong("ts") + c.optString("by")) + "|" + taskText(st, anyRec(st, id), k, d);
+                    if (!got.equals(ex.getString(i))) bad.append("steps ").append(got).append(" / ").append(ex.getString(i)).append('\n');
+                }
             }
         } catch (Exception e) { bad.append("error ").append(e); }
         return bad.toString();

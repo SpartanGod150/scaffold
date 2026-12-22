@@ -94,9 +94,10 @@ public final class Notif {
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setAutoCancel(true)
                 .setContentIntent(open(c, "remind", it.id, id));
-        String desc = Engine.plainNote(it.task.optString("desc", "")).trim();
+        String desc = Engine.taskText(Store.state(c), it.task, it.key, it.done).trim();
         if (!desc.isEmpty()) b.setContentText(desc).setStyle(new Notification.BigTextStyle().bigText(desc + "\n" + when));
-        b.addAction(new Notification.Action.Builder(null, "✓ Done", action(c, AlarmReceiver.DONE, it.id, id + 2)).build());
+        if (Engine.stepsOf(it.task) != null) b.addAction(new Notification.Action.Builder(null, "☑ Open list", open(c, "remind", it.id, id + 2)).build());   // only the list can finish it
+        else b.addAction(new Notification.Action.Builder(null, "✓ Done", action(c, AlarmReceiver.DONE, it.id, id + 2)).build());
         if (it.snoozesLeft > 0) b.addAction(new Notification.Action.Builder(null, "⏸ " + Engine.SNOOZE_MIN + " min", action(c, AlarmReceiver.SNOOZE, it.id, id + 3)).build());
         if (popup) b.setFullScreenIntent(open(c, "remind", it.id, id + 4), true);
         c.getSystemService(NotificationManager.class).notify(id, b.build());
@@ -109,7 +110,8 @@ public final class Notif {
         boolean item = !h.kind.isEmpty();   // an In Advance reminder of a habit / task
         JSONObject e = item ? Engine.recOf(Store.state(c), h.kind, h.ref) : Store.state(c).optJSONObject("events") != null ? Store.state(c).optJSONObject("events").optJSONObject(h.id) : null;
         if (e == null && !item) e = Store.gev(c).optJSONObject(h.id);
-        if (e != null) desc = Engine.plainNote(e.optString("desc", "").replaceAll("<[^>]+>", " ")).trim();
+        if (item && Engine.stepsOf(e) != null) desc = Engine.taskText(Store.state(c), e, Engine.itemKey(Store.state(c), h.ref, h.start), false);
+        else if (e != null) desc = Engine.plainNote(e.optString("desc", "").replaceAll("<[^>]+>", " ")).trim();
         Notification.Builder b = new Notification.Builder(c, h.popup ? CH_URGENT : CH_REMIND)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(h.icon + " " + h.title)

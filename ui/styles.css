@@ -971,3 +971,21 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .fav-card .fav-b { position: absolute; right: 4px; top: 3px; }
 .fav-b { width: 30px; height: 28px; font-size: 17px; line-height: 1; color: var(--mute); }
 .fav-b.on, .fav-save.on { color: #ffd75e; }
+
+/* ---------- complex tasks: the list of small tasks (0.9) ---------- */
+.cx-steps { width: 100%; max-width: 520px; margin: 4px auto 14px; display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; text-align: left; }
+.block .cx-steps { max-height: 34vh; }
+.step { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 14px; border-radius: 12px; background: color-mix(in srgb, var(--c) 14%, var(--card)); color: var(--txt); text-align: left; flex: none; box-sizing: border-box; }
+.step i { flex: none; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--mute); box-sizing: border-box; font-style: normal; font-weight: 800; font-size: 14px; line-height: 20px; text-align: center; color: #0f1117; }
+.step.on i { background: var(--ok, #4ade80); border-color: var(--ok, #4ade80); }
+.step span { min-width: 0; overflow-wrap: anywhere; }
+.step b { display: block; font-size: 16px; font-weight: 600; line-height: 24px; }
+.step small { display: block; color: var(--mute); font-size: 13px; white-space: pre-wrap; }
+.step.on b { opacity: .55; text-decoration: line-through; }
+#steps-box .sec-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cx-row { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 8px; }
+.cx-row.drag { opacity: .7; }
+.cx-in { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.cx-in input, .cx-in textarea { width: 100%; box-sizing: border-box; margin: 0; }
+.cx-grip { flex: none; width: 24px; line-height: 42px; text-align: center; color: var(--mute); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cx-b { flex: none; width: 32px; height: 42px; color: var(--mute); font-size: 14px; }

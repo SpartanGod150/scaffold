@@ -160,7 +160,7 @@ function evaluate() {
   rem.forEach((x) => {
     const it = x.item;
     const when = !it.hasDue ? 'no deadline' : it.status === 'late' ? (it.dueToday ? 'late since ' + hm(it.due) : 'overdue since ' + it.deadlineDay) : it.future ? 'due ' + it.deadlineDay + ' ' + hm(it.due) : 'due ' + hm(it.due);
-    const body = (it.task.desc ? Engine.plainNote(it.task.desc).trim() + '\n' : '') + `Time for this · ${when}`;
+    const body = (Engine.taskText(state, it.id, now) + '\n').replace(/^\n/, '') + `Time for this · ${when}`;
     notify(`${it.task.emoji || '⏰'} ${it.task.title}`, body);
     pushWeb(`${it.task.emoji || '⏰'} ${it.task.title}`, body, `r:${it.id}:${Math.floor(x.at / 60000)}`);
     if (x.popup && !r.lock) showPopup(it.id);
@@ -168,7 +168,7 @@ function evaluate() {
   // event reminders and In Advance reminders (Nudge = notification, Nag = pop-up too)
   Engine.eventReminders(full, local.lastCheckEv || now - 60000, now).forEach((h) => {
     const e = h.kind ? rec(h.ref) || {} : (state.events || {})[h.id] || gev[h.id] || {};
-    const ebody = (e.desc ? Engine.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + Engine.remWhen(h);
+    const ebody = (h.kind && Engine.stepsOf(e) ? Engine.taskText(state, h.ref, h.start) + '\n' : e.desc ? Engine.plainNote(String(e.desc).replace(/<[^>]+>/g, ' ')).trim().slice(0, 200) + '\n' : '') + Engine.remWhen(h);
     notify(`${h.icon || '📅'} ${h.title}`, ebody);
     pushWeb(`${h.icon || '📅'} ${h.title}`, ebody, `e:${h.key}:${h.m}`);
     if (h.popup && !r.lock) showPopup(h.key, 'evremind');

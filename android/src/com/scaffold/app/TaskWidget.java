@@ -40,8 +40,9 @@ public class TaskWidget extends AppWidgetProvider {
             String sub = "upcoming".equals(it.status) ? "from " + Notif.hm(it.start) : "open".equals(it.status) ? "by " + Notif.hm(it.due) : "late · was due " + Notif.hm(it.due);
             if (it.locked) sub = "🔒 locked · " + sub;
             v.setTextViewText(SUBS[shown], sub);
-            v.setTextViewText(BTNS[shown], "✓");
-            PendingIntent pi = Notif.action(c, AlarmReceiver.DONE, it.id, 70 + shown);
+            boolean list = Engine.stepsOf(it.task) != null;   // a list of small tasks: only the list can finish it
+            v.setTextViewText(BTNS[shown], list ? "☑" : "✓");
+            PendingIntent pi = list ? Notif.open(c, "remind", it.id, 90 + shown) : Notif.action(c, AlarmReceiver.DONE, it.id, 70 + shown);
             v.setOnClickPendingIntent(BTNS[shown], pi);
             v.setOnClickPendingIntent(ROWS[shown], Notif.open(c, "remind", it.id, 80 + shown));
             shown++;

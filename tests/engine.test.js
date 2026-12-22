@@ -421,6 +421,55 @@ t('do it again: open without its deadline; earlier events stay done and separate
   assert.ok(E.linkedBlocks(s, 0, 1e15).filter((b) => b.link.k !== 'project').every((b) => b.done), 'still done after it became a habit');
 });
 
+t('complex tasks: done once every small task is ticked, open again when one is unticked, a new list each period', () => {
+  const s = base(), L = [{ i: 'a', t: 'Bed' }, { i: 'b', t: 'Teeth', d: 'two minutes' }], step = (id, i, on, h) => E.merge(s, JSON.parse(JSON.stringify(E.opStep(s, id, i, on, 'A', at(h)))));
+  const on = (id, t, d) => E.stepList(s, id, t, d).map((x) => x.on);
+  Object.assign(s.tasks, E.opTask({ id: 'r', title: 'Morning', steps: L }, 'A', at('07:00')).tasks);
+  step('r', 'b', true, '08:00');
+  assert.deepStrictEqual([on('r', at('08:01')), E.doneAt(s, 'r', at('08:01'))], [[false, true], false], 'any order');
+  assert.strictEqual(E.taskText(s, 'r', at('08:01')), '☐ Bed\n☑ Teeth');
+  step('r', 'a', true, '08:05');
+  assert.strictEqual(E.doneAt(s, 'r', at('08:06')), true);
+  assert.deepStrictEqual([on('r', at('08:06') + E.DAY), E.doneAt(s, 'r', at('08:06') + E.DAY)], [[false, false], false], 'the next day starts unticked');
+  step('r', 'a', false, '09:00');
+  assert.deepStrictEqual([on('r', at('09:01')), E.doneAt(s, 'r', at('09:01'))], [[false, true], false]);
+  // the list is edited
+  const edit = (steps, h) => { const old = s.tasks.r; E.merge(s, E.opPut('tasks', Object.assign({}, old, { steps }), 'A', at(h))); const p = E.opStepsEdited(s, 'r', old, 'A', at(h)); if (p) E.merge(s, p); return E.doneAt(s, 'r', at(h) + 1); };
+  assert.strictEqual(edit([L[1]], '10:00'), true, 'the last open one taken out');
+  assert.strictEqual(edit([L[1], { i: 'c', t: 'Dress' }], '10:10'), false, 'one added to a finished task');
+  assert.deepStrictEqual(on('r', at('10:11')), [true, false]);
+  // by hand in the history, and a task that was finished before it had a list
+  E.merge(s, E.opSetDone('r', '2026-11-09', true, 'A', at('11:00'), s)); assert.deepStrictEqual(on('r', at('11:01')), [true, true]);
+  E.merge(s, E.opSetDone('r', '2026-11-09', false, 'A', at('11:10'), s)); assert.deepStrictEqual([on('r', at('11:11')), E.doneAt(s, 'r', at('11:11'))], [[false, false], false]);
+  addTodo(s, { id: 'o', title: 'Old' }); E.merge(s, E.opComplete('o', 'full', 'A', at('08:00'), s)); s.todos.o.steps = L;
+  assert.deepStrictEqual([on('o', at('09:00')), E.opStepsEdited(s, 'o', { id: 'o' }, 'A', at('09:00'))], [[true, true], null]);
+  step('o', 'a', false, '09:10'); assert.deepStrictEqual([on('o', at('09:11')), E.doneAt(s, 'o', at('09:11'))], [[false, true], false]);
+  // a favorite done again, and a changed type
+  addTodo(s, { id: 'f', title: 'Bag', fav: true, steps: L }); step('f', 'a', true, '12:00'); step('f', 'b', true, '12:01');
+  E.merge(s, E.opAgain(s, 'f', 'A', at('12:10')));
+  assert.deepStrictEqual([on('f', at('12:11')), E.doneAt(s, 'f', at('12:11')), on('f', at('12:11'), true)], [[false, false], false, [true, true]]);
+  step('f', 'b', true, '12:20'); E.merge(s, E.opTurn(s, 'todo', 'f', Object.assign({}, s.todos.f, { repeat: 'weekdays' }), 'A', at('12:30')));
+  assert.deepStrictEqual(on(s.todos.f.to.id, at('12:31')), [false, true], 'what was ticked stays ticked');
+  // snapshots keep a single's ticks, and drop the old days of a habit
+  s.steps['r@2026-09-01#a'] = { on: true, ts: 1, by: 'A' }; s.steps['o@once#a'].ts = 1;
+  const k = Object.keys(E.snapshot(s, at('13:00')).steps); assert.ok(k.indexOf('r@2026-09-01#a') < 0 && k.indexOf('o@once#a') >= 0 && k.indexOf('r@2026-11-09#b') >= 0);
+});
+
+t('complex tasks: devices that ticked different small tasks at the same time agree, in any order', () => {
+  const mk = () => { const s = base(); addTodo(s, { id: 'x', title: 'X', steps: [{ i: 'a', t: 'A' }, { i: 'b', t: 'B' }] }); return s; }, copy = (x) => JSON.parse(JSON.stringify(x));
+  const A = mk(), B = mk(), p1 = copy(E.opStep(A, 'x', 'a', true, 'A', at('09:00'))), p2 = copy(E.opStep(B, 'x', 'b', true, 'B', at('09:01')));
+  E.merge(A, p1); E.merge(B, p2); assert.ok(!E.doneAt(A, 'x', at('09:02')) && !E.doneAt(B, 'x', at('09:02')));
+  E.merge(A, p2); E.merge(B, p1);
+  assert.deepStrictEqual(A.comps, B.comps); assert.ok(E.doneAt(A, 'x', at('09:02')));
+  // A unticks one while B, not knowing, ticks the last one later
+  const C = mk(), D = mk(), a0 = copy(E.opStep(C, 'x', 'a', true, 'A', at('10:00'))); E.merge(C, a0); E.merge(D, a0);
+  const off = copy(E.opStep(C, 'x', 'a', false, 'A', at('10:01'))), last = copy(E.opStep(D, 'x', 'b', true, 'B', at('10:02')));
+  E.merge(C, off); E.merge(D, last); E.merge(C, last); E.merge(D, off);
+  assert.deepStrictEqual(C.comps, D.comps); assert.ok(!E.doneAt(C, 'x', at('10:03')));
+  E.merge(C, last); assert.ok(!E.doneAt(C, 'x', at('10:03')), 'the same news twice changes nothing');
+  E.merge(C, E.opStep(C, 'x', 'a', true, 'A', at('10:05'))); assert.ok(E.doneAt(C, 'x', at('10:06')));
+});
+
 t('habits in a project leave its progress to the singles', () => {
   const s = base();
   addTodo(s, { id: 'a', title: 'A', project: 'p1' });
@@ -649,7 +698,19 @@ const out = instants.map(h => {
   const now = at(h), r = E.compute(fx, now);
   return { now, lock: r.lock ? r.lock.id : null, next: r.next, done: r.done, total: r.total, rem: E.dueReminders(fx, now - 60000, now).map(x => x.id + ':' + x.popup), notes: r.notes.map(n => n.id + ':' + n.since), keys: r.items.map(i => i.key + ':' + i.status), erem: E.eventReminders(fx, now - 60000, now).map(x => x.key + ':' + x.popup + ':' + x.m), enext: E.nextEventReminder(fx, now), mode: mstr(E.activeMode(fx, now, r)), mode2: mstr(E.activeMode(fxm, now)), pops: Object.keys(fx.notes).sort().map(id => { const p = E.notePops(fx.notes[id], now); return id + ':' + p.last + ':' + p.next; }) };
 });
-fs.writeFileSync(path.join(__dirname, 'fixture-out.json'), JSON.stringify({ state: fx, modeState: fxm, cases: out }, null, 1));
+// Small tasks: the same news, merged by the Android engine, must end the same way.
+const fs0 = E.emptyState(), LS = [{ i: 'a', t: 'A' }, { i: 'b', t: 'B', d: 'x' }], jc = (x) => JSON.parse(JSON.stringify(x));
+['s1', 's2', 's3', 's4'].forEach((id) => addTodo(fs0, { id, title: id, steps: LS })); addTodo(fs0, { id: 's5', title: 'plain', desc: '- [x] **q**' });
+const stp = [];
+{ const b0 = jc(fs0), one = (id, i, on, by, h) => stp.push(jc(E.opStep(b0, id, i, on, by, at(h))));
+  one('s1', 'a', true, 'A', '09:00'); one('s1', 'b', true, 'B', '09:01');   // each knew only its own: done
+  one('s2', 'a', true, 'A', '09:00');
+  stp.push({ comps: { 's3@once': { kind: 'full', ts: at('09:05'), by: 'B' } } }); one('s3', 'a', false, 'A', '09:04');   // unticked meanwhile: open
+  stp.push(jc(E.opComplete('s4', 'full', 'A', at('09:00'), b0))); stp.push(jc(E.opUndo('s4', 'A', at('09:10'), b0))); }
+const fs1 = jc(fs0); stp.forEach((p) => E.merge(fs1, jc(p)));
+const stepsOut = { state: fs0, patches: stp, exp: ['s1', 's2', 's3', 's4', 's5'].map((id) => { const c = fs1.comps[id + '@once'], d = !!(c && !c.undone); return id + '|' + d + '|' + (c ? c.ts + c.by : '') + '|' + E.taskText(fs1, id, at('10:00')); }) };
+assert.deepStrictEqual(stepsOut.exp.map((x) => x.split('|')[1]), ['true', 'false', 'false', 'false', 'false']);
+fs.writeFileSync(path.join(__dirname, 'fixture-out.json'), JSON.stringify({ state: fx, modeState: fxm, cases: out, steps: stepsOut }, null, 1));
 
 t('a change pushed to Google: its own copies show only once this device read Google after the push', () => {
   const day = (d, h) => new Date(2026, 10, d, h).getTime(), st = E.emptyState(), T = day(16, 10);

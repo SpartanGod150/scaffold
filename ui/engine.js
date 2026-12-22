@@ -52,7 +52,7 @@
     if (g.by && (live.indexOf(g.by) >= 0 || !live.length)) return g.by;
     return live[0] || g.by || '';
   }
-  var MAPS = ['tasks', 'todos', 'projects', 'events', 'notes', 'acks', 'vault', 'comps', 'snoozes', 'log', 'cfg', 'marks', 'sess', 'modes', 'devs', 'offs'];   // cfg.relay = Google backup mailbox {url, secret}; marks = "Show in monthly" per event (key: event id, or 'gid:'+gid for repeating Google events)
+  var MAPS = ['tasks', 'todos', 'projects', 'events', 'notes', 'acks', 'vault', 'comps', 'snoozes', 'log', 'cfg', 'marks', 'sess', 'modes', 'devs', 'offs', 'steps'];   // cfg.relay = Google backup mailbox {url, secret}; marks = "Show in monthly" per event (key: event id, or 'gid:'+gid for repeating Google events)
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function dateKey(t) { var d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -97,8 +97,70 @@
         if (newer(inc[m][k], into[m][k])) { into[m][k] = inc[m][k]; changed = true; }
       });
     });
+    if (inc.steps || inc.comps) settleSteps(into, inc);
     if (inc.pause && newer(inc.pause, into.pause)) { into.pause = inc.pause; changed = true; }
     return changed;
+  }
+
+  // ---------- complex tasks: a list of small tasks ----------
+  // task.steps: [{ i: id, t: title, d: description (optional) }], instead of its description. Their ticks are their own records,
+  // state.steps: '<the task's tick key>#<i>' = { on }, so two devices can tick different ones and each period starts unticked.
+  // The task is done once all are ticked (its own tick, in comps, is written then) and open again once one is unticked.
+  function stepsOf(task) { return task && task.steps && task.steps.length ? task.steps : null; }
+  function stepRec(state, key, i) { var r = (state.steps || {})[key + '#' + i]; return r && !r.none ? r : null; }
+  // One period of the list: [{ i, t, d, on }]. No record: ticked if the task itself is done (it was finished before it had the list).
+  function stepList(state, id, t, done) {
+    var s = stepsOf((state.todos || {})[id] || (state.tasks || {})[id]); if (!s) return null;
+    var key = itemKey(state, id, t), all = done || doneAt(state, id, t);
+    return s.map(function (x) { var r = done ? null : stepRec(state, key, x.i); return { i: x.i, t: x.t, d: x.d || '', on: r ? !!r.on : all }; });
+  }
+  // Two devices can each tick one of the last small tasks without knowing of the other: every device then draws the same
+  // conclusion from the same records (nothing to send).
+  function settleSteps(state, inc) {
+    var keys = {}, comps = state.comps = state.comps || {};
+    Object.keys(inc.steps || {}).forEach(function (k) { keys[k.slice(0, k.lastIndexOf('#'))] = 1; });
+    Object.keys(inc.comps || {}).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (key) {
+      var id = key.slice(0, key.lastIndexOf('@')), s = stepsOf((state.todos || {})[id] || (state.tasks || {})[id]); if (!s) return;
+      var c = comps[key], done = !!(c && !c.undone), all = true, off = false, last = null;
+      s.forEach(function (x) { var r = stepRec(state, key, x.i); if (!r) { all = false; return; } if (!r.on) { all = false; off = true; } if (newer(r, last)) last = r; });
+      if (all && !done && newer(last, c)) comps[key] = { kind: 'full', ts: last.ts, by: last.by };
+      else if (off && done) comps[key] = { undone: true, ts: (c.ts || 0) + 1, by: c.by };
+    });
+  }
+  // The whole list on or off, along with the task's own tick (patch).
+  function withSteps(state, id, key, on, by, now, patch) {
+    var s = state && stepsOf((state.todos || {})[id] || (state.tasks || {})[id]);
+    if (s) { patch.steps = {}; s.forEach(function (x) { patch.steps[key + '#' + x.i] = { on: !!on, ts: now, by: by }; }); }
+    return patch;
+  }
+  // Ticks or unticks one small task, in the period of t (default: now).
+  function opStep(state, id, i, on, by, now, t) {
+    t = t || now;
+    var key = itemKey(state, id, t), was = doneAt(state, id, t), p = { steps: {} }, all = true;
+    stepList(state, id, t).forEach(function (x) {
+      var v = x.i === i ? !!on : x.on; if (!v) all = false;
+      if (x.i === i || (was && !stepRec(state, key, x.i))) p.steps[key + '#' + x.i] = { on: v, ts: now, by: by };
+    });
+    if (all !== was) p.comps = opSetDone(id, key.slice(key.lastIndexOf('@') + 1), all, by, now, state).comps;
+    return p;
+  }
+  // After the list was edited (old = the task before): a small task added to a finished task opens it again; taking out the last open one finishes it.
+  function opStepsEdited(state, id, old, by, now) {
+    var had = {}, os = stepsOf(old), ls = stepList(state, id, now); if (!ls || !os) return null;
+    os.forEach(function (x) { had[x.i] = 1; });
+    var key = itemKey(state, id, now), was = doneAt(state, id, now), fresh = ls.filter(function (x) { return !had[x.i]; });
+    if (was && fresh.length) {
+      var p = one('comps', key, { undone: true, ts: now, by: by }); p.steps = {};
+      ls.forEach(function (x) { p.steps[key + '#' + x.i] = { on: !!had[x.i], ts: now, by: by }; });
+      return p;
+    }
+    return !was && ls.every(function (x) { return x.on; }) ? opComplete(id, 'full', by, now, state) : null;
+  }
+  // What a notification says about a task: its list, or its description.
+  function taskText(state, id, t) {
+    var r = (state.todos || {})[id] || (state.tasks || {})[id], ls = stepList(state, id, t);
+    return ls ? ls.map(function (x) { return (x.on ? '☑ ' : '☐ ') + x.t; }).join('\n') : r && r.desc ? plainNote(r.desc).trim() : '';
   }
 
   // ---------- habits ----------
@@ -455,8 +517,9 @@
     gone.to = { k: to, id: n.id };
     var patch = opPut(map, n, by, now);
     patch[from] = opDel(from, gone, by, now)[from];
+    var p = to === 'habit' ? schedPeriod(patch.tasks[n.id], now) : { key: 'once' }, ok = itemKey(state, id, now);
+    if (p) (stepsOf(n) || []).forEach(function (x) { var r = stepRec(state, ok, x.i); if (r) (patch.steps = patch.steps || {})[compKey(n.id, p.key) + '#' + x.i] = { on: !!r.on, ts: now, by: by }; });
     if (c && !c.undone) {
-      var p = to === 'habit' ? schedPeriod(patch.tasks[n.id], now) : { key: 'once' };
       if (p && (to === 'todo' || (c.on || dateKey(c.ts || 0)) >= p.first)) { patch.comps = {}; patch.comps[compKey(n.id, p.key)] = { kind: 'full', ts: now, by: by }; }
     }
     Object.keys(state.cfg || {}).forEach(function (k) {
@@ -477,7 +540,7 @@
     Object.keys(sess).forEach(function (k) { if (sess[k] && !sess[k].del && (sess[k].tasks || []).indexOf(id) >= 0) add(k); });
     if (past.length) t.past = past;
     t.date = ''; t.due = ''; delete t.dueMode; delete t.monthly; t.from = dateKey(now);
-    var patch = opPut('todos', t, by, now); patch.comps = opUndo(id, by, now, state).comps;
+    var patch = opPut('todos', t, by, now); var un = opUndo(id, by, now, state); patch.comps = un.comps; if (un.steps) patch.steps = un.steps;
     return patch;
   }
   function itemKey(state, id, now) {
@@ -486,8 +549,8 @@
     var hp = habit && habitPeriod(habit, now);
     return compKey(id, hp ? hp.key : dateKey(now));
   }
-  function opComplete(id, kind, by, now, state) { return one('comps', state ? itemKey(state, id, now) : compKey(id, dateKey(now)), { kind: kind || 'full', ts: now, by: by }); }
-  function opUndo(id, by, now, state) { return one('comps', state ? itemKey(state, id, now) : compKey(id, dateKey(now)), { undone: true, ts: now, by: by }); }
+  function opComplete(id, kind, by, now, state) { var k = state ? itemKey(state, id, now) : compKey(id, dateKey(now)); return withSteps(state, id, k, true, by, now, one('comps', k, { kind: kind || 'full', ts: now, by: by })); }
+  function opUndo(id, by, now, state) { var k = state ? itemKey(state, id, now) : compKey(id, dateKey(now)); return withSteps(state, id, k, false, by, now, one('comps', k, { undone: true, ts: now, by: by })); }
   function opSnooze(state, id, by, now) {
     var key = compKey(id, dateKey(now)), s = (state.snoozes || {})[key], n = s ? s.n || 0 : 0;
     if (n >= MAX_SNOOZES) return null;
@@ -525,7 +588,7 @@
   function opSetDone(id, key, done, by, now, state) {
     var p = null; ((state && habitHistory(state, id, now)) || []).forEach(function (x) { if (x.key === key) p = x; });
     var on = p ? (p.deadline < dateKey(now) ? p.deadline : dateKey(now)) : undefined;
-    return one('comps', compKey(id, key), done ? { kind: 'full', ts: now, by: by, on: on } : { undone: true, ts: now, by: by });
+    return withSteps(state, id, compKey(id, key), done, by, now, one('comps', compKey(id, key), done ? { kind: 'full', ts: now, by: by, on: on } : { undone: true, ts: now, by: by }));
   }
 
   // Hold a day (or a week / month square) in the habit tracking: it stops counting, or counts again. A by-hand switch that
@@ -1206,6 +1269,7 @@
   function snapshot(state, now) {
     var cut = dateKey(now - 40 * DAY), s = JSON.parse(JSON.stringify(state));
     Object.keys(s.comps || {}).forEach(function (k) { var p = k.split('@')[1] || ''; if (/^\d{4}-\d\d-\d\d$/.test(p) && p < cut) delete s.comps[k]; });
+    Object.keys(s.steps || {}).forEach(function (k) { var p = (k.split('@')[1] || '').split('#')[0]; if (/^\d{4}-\d\d-\d\d$/.test(p) ? p < cut : p !== 'once' && (s.steps[k].ts || 0) < now - 400 * DAY) delete s.steps[k]; });
     Object.keys(s.snoozes || {}).forEach(function (k) { if ((k.split('@')[1] || '') < cut) delete s.snoozes[k]; });
     Object.keys(s.events || {}).forEach(function (k) {
       var e = s.events[k];
@@ -1223,7 +1287,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    chunks: chunks, snapshot: snapshot,
+    stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });
