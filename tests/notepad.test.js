@@ -2,11 +2,13 @@
 'use strict';
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8'), css = fs.readFileSync(path.join(__dirname, '../ui/styles.css'), 'utf8');
-const from = app.indexOf('  function openNoteEditor(n) {'), src = app.slice(from, app.indexOf('\n  }\n', from));
+const fn = (h) => { const i = app.indexOf(h); return app.slice(i, app.indexOf('\n  }\n', i)); };
+const own = fn('  function openNoteEditor(n) {'), src = fn('  function notePad(') + own;   // the pad is shared with the task page (0.9.14)
 let n = 0; const ok = (x, why) => { n++; assert(x, why); };
 ['title', 'n', 'unit', 'from', 'to', 'hold', 'active'].forEach((f) => { ok(src.includes('name="' + f + '"'), 'the field ' + f); ok(src.includes("fd.get('" + f + "')"), 'saves ' + f); });
 ['data-day', 'data-ncolor-grid', 'data-ncolor-more', 'data-ncolor-edit', 'rteBar()', 'contenteditable="true"', "'Delete this note?'", "'Write the note first'"].forEach((x) => ok(src.includes(x), x));
 ok(src.indexOf('rteBar()') < src.indexOf('class="pad"') && src.indexOf('class="pad"') < src.indexOf('class="ne-set"'), 'buttons, pad, settings');
+ok(/notePad\(/.test(own) && own.indexOf('notePad(') < own.indexOf('class="ne-set"'), 'the note editor uses the pad, settings after it');
 ['bold', 'italic', 'underline', 'strikeThrough', 'ul', 'ol', 'cl', 'h1'].forEach((k) => ok(new RegExp("\\['" + k + "'").test(app), 'the button ' + k));
 // The lines (--ink) against the paper, for the app's colors and very dark or light ones
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16)), mix = (a, b, p) => hex(a).map((v, i) => v * p + hex(b)[i] * (1 - p));

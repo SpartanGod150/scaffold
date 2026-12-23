@@ -25,7 +25,7 @@ is('Enter', { layer: true, primary: true, held: true }, 'swallow', 'a delete wai
 is('Enter', { layer: true, primary: true, native: true }, '', 'the focused button does its own');
 is('Enter', { layer: true, editor: true }, 'swallow', 'never the button underneath');
 is('Enter', { pv: true, pick: true }, 'pvNext', 'the time is picked');
-is('Enter', { pv: true }, '', 'nothing picked');
+is('Enter', { pv: true }, 'pvNext', 'nothing picked: Skip');
 is('Enter', { pv: true, pick: true, editor: true }, '', 'the editor has its own steps');
 is('Enter', {}, '', 'a tab with nothing open');
 // Numbers

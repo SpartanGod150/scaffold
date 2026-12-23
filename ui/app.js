@@ -261,7 +261,7 @@
     }
     if (k === 'Enter') {
       if (c.layer) return c.native ? '' : c.blocked || c.held || !c.primary ? 'swallow' : 'confirm';   // never the button underneath
-      return !c.blocked && !c.menu && !c.drag && !c.editor && c.pv && c.pick && !c.typing && !c.onButton ? 'pvNext' : '';
+      return !c.blocked && !c.menu && !c.drag && !c.editor && c.pv && !c.typing && !c.onButton ? 'pvNext' : '';
     }
     if (c.blocked || c.menu || c.drag || c.layer || c.editor || c.pv || c.tplEdit || c.typing) return '';
     if (/^[1-9]$/.test(k)) return +k > c.tabs ? '' : 'tab';
@@ -369,7 +369,7 @@
     var act = keyAct(k, {
       menu: !!document.getElementById('cal-menu'), qaDrag: !!S.qaCancel, drag: !!S.dragging, layer: !!layer,
       blocked: !$app.querySelector('main.view'),   // lock, reminder, pop-up note, first-run setup
-      editor: !!$modal.querySelector('#editor'), dirty: e.key === 'Escape' && edDirty(), pv: !!S.pv, pick: !!(S.pv && S.pv.pick), tplEdit: !!(S.tpl && S.tpl.ed && S.view === 'calendar'), tpl: !!S.tpl, inField: !!t && t.nodeName === 'INPUT',
+      editor: !!$modal.querySelector('#editor'), dirty: e.key === 'Escape' && edDirty(), pv: !!S.pv, tplEdit: !!(S.tpl && S.tpl.ed && S.view === 'calendar'), tpl: !!S.tpl, inField: !!t && t.nodeName === 'INPUT',
       sel: S.view === 'calendar' && selCount() > 0, view: S.view, typing: typing, onButton: onButton, tabs: tabs.length,
       native: !!layer && layer.contains(t) && (onButton || t.nodeName === 'TEXTAREA' || t.isContentEditable || (t.nodeName === 'INPUT' && !!t.form)),
       primary: !!primary && !primary.disabled, held: !!primary && primary.hasAttribute('data-held')
@@ -391,7 +391,7 @@
     else if (act === 'sel') { S.calSel = {}; render(); }
     else if (act === 'quick') A.nav('quick');
     else if (act === 'confirm') primary.click();
-    else if (act === 'pvNext') A.pvNext();
+    else if (act === 'pvNext') { if (!(e.repeat && !S.pv.pick)) A.pvNext(); }
     else if (act === 'tab') tabs[+k - 1].click();
     else if (act === 'calPrev' || act === 'calNext') A[act]();
     else if (act === 'settings') A.nav('settings');
@@ -527,7 +527,7 @@
       apply(E.opPut('todos', c, by(), now())); render(); toast(c.fav ? '⭐ Saved as Favorite' : 'Removed from Favorites');
     },
     again: function (id) { if (!S.state.todos[id]) return; apply(E.opAgain(S.state, id, by(), now())); render(); toastUndo('↻ Ready to do again', undoStep); },
-    newTask: function (id, k) { openTodoEditor(k ? JSON.parse(k) : null, { start: 'type' }); },   // from anywhere but the lists: the type comes first (Single picked)
+    newTask: function (id, k) { openTodoEditor(k ? JSON.parse(k) : null); },
     tkSec: function (v) { lsSet('scaffold-tasks', v); render(); window.scrollTo(0, 0); },
     tkAll: function () { lsSet('scaffold-tasks-all', tkAll() ? '' : '1'); render(); window.scrollTo(0, 0); },
     template: function (i) { openHabitEditor(Object.assign({}, TEMPLATES[i])); },
@@ -545,7 +545,7 @@
     vaultTask: function (idx) {
       var p = S.state.projects[S.project], vp = p && vaultOf(p); if (!vp) return;
       var text = vp.items[+idx];
-      openTodoEditor({ title: cleanItem(text), project: p.id, vault: { key: p.vault, path: vp.path, item: text }, emoji: '🎯', color: p.color }, { start: 'type' });
+      openTodoEditor({ title: cleanItem(text), project: p.id, vault: { key: p.vault, path: vp.path, item: text }, emoji: '🎯', color: p.color });
     },
     editNote: function (id) { openNoteEditor(id && S.state.notes[id] ? JSON.parse(JSON.stringify(S.state.notes[id])) : null); },
     toggleNote: function (id) { var n = S.state.notes[id]; if (!n) return; var c = JSON.parse(JSON.stringify(n)); c.active = n.active === false; if (c.active) c.anchor = now(); apply(E.opPut('notes', c, by(), now())); },
@@ -618,8 +618,7 @@
     tplSave: function () { tplSave(); },
     chainAdd: function () { tplItemEdit({ len: 60 }, true); },
     chainLen: function (i, by5) { var x = tplItem(i); x.len = Math.max(5, Math.min(1435, (by5 > 0 ? Math.floor(x.len / 5) : Math.ceil(x.len / 5)) * 5 + (+by5))); S.tpl.dirty = true; render(); },
-    pvPen: function () { if (S.pv.pick) pvWithPick(); else pvGo({ blank: true }); },
-    pvNext: function () { if (S.pv.pick) pvWithPick(); },
+    pvNext: function () { if (S.pv.pick) pvWithPick(); else pvGo({ blank: true }); },   // Continue, or Skip: the day and the time are typed
     pvClose: function () { pvClose(); },
     editEvent: function (id) {
       if (!id) { S.calSel = {}; return previewEvent(); }   // ＋ Event: first the calendar preview
@@ -2237,7 +2236,7 @@
   // No Emergency stop panel: the top bar's "Stop all" / "Resume" button does it.
   // "What's new" for the latest main version (user, 2026-12-01: Claude drafts each one, the user approves; small updates get none).
   var WHATS_NEW = { v: '0.8', items: [
-    '<b>New events start on the calendar:</b> press ＋ Event, then click or drag a time block. The pencil lets you type the time instead.',
+    '<b>New events start on the calendar:</b> press ＋ Event, then click or drag a time block. “Skip” lets you type the time instead.',
     '<b>Templates</b> (next to ＋ Event): build a day, or a chain of events, once, then apply it to any days. Undo if it isn’t what you wanted.',
     '<b>Make a template</b> from scratch, from a day you already had, or by dragging in your habits and tasks. On a computer, also from selected events (right-click → Save in template…).',
     '<b>Changed plans?</b> Each day shows its template. Click it to swap the whole day for another one.',
@@ -2516,7 +2515,7 @@
       else if (b.dataset.emoji) { t.emoji = b.dataset.emoji; f.querySelectorAll('.ep').forEach(function (x) { x.classList.toggle('on', x === b); }); }
       else if (b.hasAttribute('data-emoji-more')) pickEmoji(t.emoji, function (em) { t.emoji = em; f.querySelector('[data-emoji-grid]').innerHTML = emojiButtons(t); });
       else if (b.dataset.color) { t.color = b.dataset.color; f.querySelectorAll('.cp').forEach(function (x) { x.classList.toggle('on', x === b); }); }
-      else if (b.hasAttribute('data-color-more')) pickColor(t.color, function (c) { t.color = c; saveColor(c); f.querySelector('[data-color-row]').innerHTML = colorButtons(t); });
+      else if (b.hasAttribute('data-color-more')) pickColor(t.color, function (c) { t.color = c; saveColor(c); f.querySelector('[data-color-row]').innerHTML = colorButtons(t); f.dispatchEvent(new Event('input')); });
       else if (b.classList.contains('cl-card')) cardClick(f, b);
       else if (b.hasAttribute('data-cl-exp')) { var row = b.closest('.cl').querySelector('.cl-row'); row.classList.toggle('wrap'); b.textContent = row.classList.contains('wrap') ? 'Show less' : 'Show all'; }
       else if (b.dataset.day) { t.days = t.days || []; var d = +b.dataset.day, i = t.days.indexOf(d); if (i >= 0) t.days.splice(i, 1); else t.days.push(d); t.days.sort(); b.classList.toggle('on'); }
@@ -2561,7 +2560,6 @@
   }
   // Details shown with the task when it's time to do it: notifications, the reminder pop-up and the lock screen.
   // Same editor as notes: formatting buttons, and the box grows as you write.
-  function descField(t, what) { return rteField(t.desc || '', what + ' description <small>(shows in its notifications, pop-up and lock screen)</small>', 'e.g. Draw them standing upright, in their fighting clothes, weapons in hand'); }
   function wireDesc() { return wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar')); }
   function readDesc(t, rte) { var d = rte.value(); if (E.plainNote(d).trim()) t.desc = d.replace(/\s+$/, ''); else delete t.desc; }
   function descBox(t) { return t.desc ? '<div class="task-desc md" data-sk="d:' + esc(t.id || '') + '">' + mdHtml(t.desc, t.id, 'tickDesc') + '</div>' : ''; }
@@ -2570,13 +2568,52 @@
   // o: { start: tab it opens on, was: { kind, id } when an existing task's type is being changed (it happens on Save),
   //      isNew, back: { kind, t } what the other type's fields were, so switching back and forth loses nothing }
   var TYPE_DEF = { habit: function () { return { emoji: '📖', color: COLORS[0], push: 'nag', remind: 30 }; }, todo: function () { return { emoji: '✅', color: COLORS[1], push: 'nudge', remind: 120 }; } };
-  function typePane(kind, t) {
+  // The task page (user, 2026-12-23): on the left the task's own card (icon, title, star), Single / Habit / Complex and the notepad; the tabs
+  // on the right. Phones: the card and the three buttons stay on top, and the notepad is the first tab. The event page's layout (.ev-ed).
+  function taskSide(kind, t, star) {
     var cx = !!E.stepsOf(t);
-    return epane('type', '<h3 class="ty-q">Single or Habit?</h3><div class="levels ty-pick">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
-      return '<label class="lvl' + (x[0] === kind ? ' on' : '') + '"><input type="radio" name="ttype" value="' + x[0] + '"' + (x[0] === kind ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
-    }).join('') + '</div><h3 class="ty-q">Complex or not?</h3><input type="checkbox" name="cx" hidden' + (cx ? ' checked' : '') + '><div class="levels ty-pick">' + [['', '▫️', 'Not complex', 'With a description'], ['1', '☑️', 'Complex', 'A list of small tasks']].map(function (x) {
-      return '<label class="lvl' + (!!x[0] === cx ? ' on' : '') + '"><input type="radio" name="tcx" value="' + x[0] + '"' + (!!x[0] === cx ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
-    }).join('') + '</div><div class="ty-mode"' + (strict() ? '' : ' hidden') + '><label class="field">🛡️ Restriction mode <small>(from Start until every small task is checked, and while its linked event runs)</small><select name="tmode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.mode || '') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label></div>');
+    return '<div class="ev-side"><div class="row tk-card"><button type="button" class="emoji sm tk-ic" data-tk-icon></button>' +
+      '<input name="title" class="tk-title" required maxlength="' + (kind === 'habit' ? 60 : 80) + '" value="' + esc(t.title) + '" placeholder="Title" aria-label="Title" autocomplete="off">' +
+      (star ? '<button type="button" class="fav-b tk-star' + (t.fav ? ' on' : '') + '" data-fav data-tip="Favorite" aria-label="Favorite" aria-pressed="' + !!t.fav + '">' + (t.fav ? '★' : '☆') + '</button>' : '') + '</div>' +
+      '<div class="tk-type ty-pick">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
+        return '<label class="lvl' + (x[0] === kind ? ' on' : '') + '"><input type="radio" name="ttype" value="' + x[0] + '"' + (x[0] === kind ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
+      }).join('') + '<label class="lvl tk-cx' + (cx ? ' on' : '') + '"><input type="checkbox" name="cx"' + (cx ? ' checked' : '') + '><span class="lvl-ic">☑️</span><span><b>Complex</b><small>A list of small tasks</small></span></label></div>' +
+      '<div class="tk-text">' + notePad(taskColor(t), '', t.desc || '', 'Description', 'Description (shows in its notifications, pop-up and lock screen)', '<div class="cx-ed"><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>') + '</div></div>';
+  }
+  function envPane(t) {
+    return epane('env', '<label class="field">🛡️ Restriction mode <small>(from Start until every small task is checked, and while its linked event runs)</small><select name="tmode"><option value="">None</option>' + allModes().map(function (m) { return '<option value="' + esc(m.id) + '"' + sel(m.id, t.mode || '') + '>' + esc((m.emoji || '🛡️') + ' ' + m.name) + '</option>'; }).join('') + '</select></label>');
+  }
+  function taskTabs(track) { return etabs([['desc', 'Description'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders'], ['env', 'Environment']].concat(track ? [['track', 'Tracking']] : [])) + epane('desc', ''); }
+  // The card follows what is picked; t is the record being edited. No icon picked: blank here, the type's own once saved (taskIcon).
+  function wireTaskPage(f, t, start) {
+    var ic = f.querySelector('[data-tk-icon]'), card = f.querySelector('.tk-card'), pad = f.querySelector('.pad'), envTab = f.querySelector('[data-etab="env"]');
+    f.classList.add('ev-ed', 'tk-ed');
+    var paint = function () {
+      var c = taskColor(t); card.style.setProperty('--c', c); pad.style.setProperty('--c', c); pad.classList.toggle('dark', lum(/^#[0-9a-f]{6}$/i.test(c) ? c : '#7c9cff') < .12);
+      ic.textContent = t.emoji || ''; ic.classList.toggle('on', !!t.emoji); ic.setAttribute('data-id', t.emoji || ''); ic.setAttribute('aria-label', t.emoji ? 'Icon ' + t.emoji : 'Pick an icon'); ic.setAttribute('data-tip', t.emoji ? 'Change the icon' : 'Pick an icon');
+      envTab.hidden = !(f.cx.checked && strict());
+      f.querySelector('[data-etab="desc"]').textContent = f.cx.checked ? 'Small tasks' : 'Description';
+    };
+    paint();
+    wireTabs(f, function (id) { if (id === 'track') paintTrack(t.id); var on = f.querySelector('[data-etab].on'), bar = on && on.parentNode; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2; }, { next: true, start: start && !f.querySelector('[data-etab="' + start + '"]').hidden ? start : 'desc' });
+    var place = sideTab(f, 'desc', f.querySelector('.tk-text'));
+    var fit = function () { if (!f.isConnected) return window.removeEventListener('resize', fit); place(); }; window.addEventListener('resize', fit); place();
+    ic.addEventListener('click', function () { pickEmoji(t.emoji, function (em) { t.emoji = em; paint(); }, true); });
+    f.addEventListener('click', function () { setTimeout(paint, 0); }); f.addEventListener('input', paint);
+    f.cx.addEventListener('change', function () { paint(); var on = f.querySelector('[data-etab].on'); (on.hidden ? f.querySelector('[data-etab="basics"]') : on).click(); });
+    fitKeyboard(f.parentNode);
+  }
+  function taskIcon(kind, t) { if (!t.emoji) t.emoji = TYPE_DEF[kind]().emoji; }
+  // A tab whose content sits in the left column on computers (box) and is a real tab on phones and narrow windows. Returns what moves it.
+  function sideTab(f, id, box) {
+    var wide = matchMedia('(min-width: 860px)'), pane = f.querySelector('[data-etab-pane="' + id + '"]'), tab = f.querySelector('[data-etab="' + id + '"]'), kids = (pane.firstChild ? pane : box);
+    return function () {
+      var w = wide.matches, to = w ? box : pane; if (!pane || (tab.hidden === w && kids === to)) return;
+      var clean = edBase && edBase.f === f && edBase.sig != null && !edDirty();
+      if (kids !== to) { while (kids.firstChild) to.appendChild(kids.firstChild); kids = to; }
+      tab.hidden = w; if (clean) edBase.sig = edSig(f);
+      var on = f.querySelector('[data-etab].on'); if (on) (on.hidden ? f.querySelector('[data-etab="basics"]') : on).click();   // Next / Save follow the tabs that are left
+    };
   }
   function projField(t) {
     return '<div class="field cl-group"><input type="hidden" name="project" value="' + esc(projectOf(t) ? t.project : '') + '">' + cardRow('Project', [{ v: '', emoji: '∅', name: 'None' }].concat(live('projects').map(function (p) { return { v: p.id, emoji: p.emoji || '🗂️', name: p.name, color: p.color }; })), projectOf(t) ? t.project : '') + '</div>';
@@ -2585,7 +2622,7 @@
   function asType(t, to, back, isNew) {
     var n = back ? clone(back) : {}, from = to === 'habit' ? 'todo' : 'habit', d0 = TYPE_DEF[from](), d1 = TYPE_DEF[to]();
     ['title', 'emoji', 'color', 'desc', 'steps', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
-    if (isNew) ['emoji', 'color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
+    if (isNew) ['color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
     if (back) return n;
     var on = E.hasDue(t, from), rep = t.repeat || 'none';
     n.due = on ? t.due || '' : ''; if (on && t.dueMode === 'event') n.dueMode = 'event';
@@ -2605,7 +2642,7 @@
         read(new FormData(f));
         var orig = o.was || (t.id && !isNew ? { kind: kind, id: t.id } : null), b = o.back, n = asType(t, to, b && b.kind === to ? b.t : null, isNew);
         if (orig && orig.kind === to) n.id = orig.id; else delete n.id;
-        var no = { start: 'type', was: orig && orig.kind !== to ? orig : null, back: { kind: kind, t: clone(t) } };
+        var tab = f.querySelector('[data-etab].on'), no = { start: tab && tab.getAttribute('data-etab') !== 'track' ? tab.getAttribute('data-etab') : '', was: orig && orig.kind !== to ? orig : null, back: { kind: kind, t: clone(t) } };
         if (to === 'habit') openHabitEditor(n, no); else openTodoEditor(n, no);
       };
       if (kind === 'habit' && t.id && !isNew && hasHistory(t.id)) {
@@ -2627,13 +2664,11 @@
 
   // "Complexity": a list of small tasks instead of the description. Turning it on makes each line of the description a small
   // task; turning it off makes the list the description again, one line per small task.
-  function descPart(t, what) { return '<div class="f-desc">' + descField(t, what) + '</div>' +
-      '<div class="field cx-ed">☑ Small tasks <small>(every one checked = done)</small><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>'; }
   function descToSteps(d) { return E.plainNote(d || '').split('\n').map(function (l) { return l.trim().replace(/^(☑|☐|•) /, ''); }).filter(Boolean).map(function (l) { return { i: E.uid(), t: l }; }); }
   function stepsToDesc(l) { return l.map(function (x) { return mdEsc(x.t); }).map(function (x) { return /^(#{1,2} |[-*] |\d+\. )/.test(x) ? '\\' + x : x; }).join('\n'); }
   // Returns { read(t) }: writes the list (or the description) into the record; '' or what is missing.
   function wireCx(f, t, drte) {
-    var list = (E.stepsOf(t) || []).map(function (x) { return { i: x.i, t: E.stepText(x) }; }), box = f.querySelector('.cx-list'), rte = f.querySelector('.f-desc .rte'), was = null;
+    var list = (E.stepsOf(t) || []).map(function (x) { return { i: x.i, t: E.stepText(x) }; }), box = f.querySelector('.cx-list'), rte = f.querySelector('.rte'), pad = f.querySelector('.ne'), was = null;
     function row(x) {
       return '<div class="cx-row" data-i="' + esc(x.i) + '"><span class="cx-grip" data-tip="Drag to move">⠿</span><div class="cx-in"><input type="text" maxlength="120" value="' + esc(x.t) + '" placeholder="e.g. Brush teeth" aria-label="Small task"></div>' +
         '<button type="button" class="cx-b" data-cx-x data-tip="Remove">✕</button></div>';
@@ -2647,8 +2682,7 @@
       var d = document.createElement('div'); d.innerHTML = row({ i: E.uid(), t: '' }); d = d.firstChild;
       box.insertBefore(d, after ? after.nextSibling : null); d.querySelector('input').focus(); return d;
     }
-    function vis() { var on = f.cx.checked; f.querySelector('.cx-ed').style.display = on ? '' : 'none'; f.querySelector('.f-desc').style.display = on ? 'none' : ''; f.querySelector('.ty-mode').style.display = on ? '' : 'none'; f.querySelectorAll('[name=tcx]').forEach(function (x) { x.checked = !!x.value === on; x.closest('.lvl').classList.toggle('on', x.checked); }); }
-    f.addEventListener('change', function (e) { if (e.target.name !== 'tcx' || f.cx.checked === !!e.target.value) return; f.cx.checked = !!e.target.value; f.cx.dispatchEvent(new Event('change')); });
+    function vis() { var on = f.cx.checked; pad.classList.toggle('cx', on); f.cx.closest('.lvl').classList.toggle('on', on); }   // the pad holds one or the other (CSS)
     f.cx.addEventListener('change', function () {
       // Turned on and off again with nothing changed in between: exactly what was there comes back (formatting, descriptions).
       var same = function (l) { return JSON.stringify(l.map(function (x) { return x.t; })); }, d;
@@ -2699,11 +2733,10 @@
   function openHabitEditor(task, o) {
     o = o || {};
     var isNew = (!task || !task.id) && !o.was;
-    var t = joinTask('habit', Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), task || {}));
+    var t = joinTask('habit', Object.assign({ title: '', days: [], allowApps: [], active: true }, TYPE_DEF.habit(), { emoji: '' }, task || {}));
     var apps = listApps(), r = t.repeat || 'weekdays', dueOn = E.hasDue(t, 'habit');
-    $modal.innerHTML = modalShell(isNew ? 'New task' : esc((t.emoji ? t.emoji + ' ' : '') + t.title),
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders']].concat(isNew || o.was ? [] : [['track', 'Tracking']])) + typePane('habit', t) +
-      epane('basics', '<label class="field">Title<input name="title" required maxlength="60" value="' + esc(t.title) + '" placeholder="e.g. Read"></label>' + descPart(t, 'Habit') + projField(t) + emojiField(t) + colorField(t), true) +
+    $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task', taskSide('habit', t) + taskTabs(!isNew && !o.was) + envPane(t) +
+      epane('basics', projField(t) + colorField(t), true) +
       epane('when',
         '<label class="field">Repeats<select name="repeat"><option value="weekdays"' + sel('weekdays', r) + '>Every day / on set days</option><option value="week"' + sel('week', r) + '>Every week</option><option value="month"' + sel('month', r) + '>Every month</option><option value="every"' + sel('every', r) + '>Every few days</option></select></label>' +
         '<div class="field f-days">Days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
@@ -2717,7 +2750,7 @@
       epane('remind', pushField(t, 'habit')) +
       (isNew || o.was ? '' : epane('track', '<div class="hab-track"></div>')), !isNew);
     var drte = wireDesc(), cx = wireCx(document.getElementById('editor'), t, drte);
-    wireTabs(document.getElementById('editor'), function (id) { if (id === 'track') paintTrack(t.id); }, { next: true, start: o.start || 'basics' });
+    wireTaskPage(document.getElementById('editor'), t, o.start);
     if (!isNew && !o.was) wireHold($modal);
     function read(fd) {
       t.title = fd.get('title').trim(); cx.read(t); t.project = fd.get('project') || ''; t.repeat = fd.get('repeat'); t.dueOn = !!fd.get('dueOn'); t.due = t.dueOn ? fd.get('due') || '' : '';
@@ -2729,8 +2762,8 @@
       t.active = !!fd.get('active'); readDone(t, fd, apps); if (!t.dueOn || (!t.due && t.dueMode !== 'event')) t.lock = false;
     }
     var f0 = wire(t, function (fd) {
-      if (cx.missing()) return toast('Add at least one small task, or pick “Not complex” in Type');
-      read(fd); saveTask('habit', t, o.was); closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
+      if (cx.missing()) return toast('Add at least one small task, or turn Complex off');
+      read(fd); taskIcon('habit', t); saveTask('habit', t, o.was); closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
     }, function () {
       if (o.was) return delWas(o.was);
       confirmBox('Delete “' + t.title + '”?', 'Its history stays in the tracker until it ages out.', 'Delete', function () { apply(E.opDel('tasks', t, by(), now())); closeModal(); }); },
@@ -2810,16 +2843,14 @@
   function openTodoEditor(task, o) {
     o = o || {};
     var isNew = (!task || !task.id) && !o.was;
-    var t = joinTask('todo', Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), task || {}));
+    var t = joinTask('todo', Object.assign({ title: '', date: '', due: '', allowApps: [] }, TYPE_DEF.todo(), { emoji: '' }, task || {}));
     var apps = listApps(), old = (t.repeat || 'none') !== 'none', dl = !!t.date && !old;
     $modal.innerHTML = modalShell(isNew ? 'New task' : 'Edit task',
-      etabs([['type', 'Type'], ['basics', 'Basics'], ['when', 'When'], ['remind', 'Reminders']]) + typePane('todo', t) +
-      epane('basics', '<label class="field">Title<input name="title" required maxlength="80" value="' + esc(t.title) + '" placeholder="e.g. Buy batteries"></label>' + descPart(t, 'Task') +
+      taskSide('todo', t, !old) + taskTabs() + envPane(t) +
+      epane('basics',
         (t.vault && isDev() ? '<p class="muted">🗂️ From the vault: “' + esc(cleanItem(t.vault.item)) + '”. Finishing it ticks it in Obsidian.</p>' : '') +
         (old ? '<p class="muted">🔁 This is an old repeating task (' + esc(todoWhen(t)) + '). To make it a habit, change its type.</p>' : '') +
-        (old ? '' : '<div class="field"><button type="button" class="btn sm fav-save' + (t.fav ? ' on' : '') + '" data-fav aria-pressed="' + !!t.fav + '">' + (t.fav ? '★ Saved as Favorite' : '☆ Save as Favorite') + '</button></div>') +
-        projField(t) +
-        emojiField(t) + colorField(t), true) +
+        projField(t) + colorField(t), true) +
       epane('when', old ? '<p class="muted">An old repeating task keeps its schedule until it becomes a habit.</p>' + lockField(t) :
         '<div class="two dl-top"><div class="field dl-row"><label class="check"><input type="checkbox" name="dl"' + (dl ? ' checked' : '') + '> ⏰ Deadline</label></div>' + dlModeField(t) + '</div>' + dlNote() +
         '<div class="two f-dl"><label class="field">Day <input type="date" name="date" value="' + esc(t.date || E.dateKey(now())) + '"></label>' +
@@ -2831,7 +2862,7 @@
           '<label class="field">Length<select name="blen">' + [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 hour'], [90, '1½ hours'], [120, '2 hours'], [180, '3 hours']].map(function (o) { return '<option value="' + o[0] + '"' + sel(o[0], 60) + '>' + o[1] + '</option>'; }).join('') + '</select></label></div></div>' : '')) +
       epane('remind', pushField(t, 'todo')), !isNew);
     var drte = wireDesc(), cx = wireCx(document.getElementById('editor'), t, drte);
-    wireTabs(document.getElementById('editor'), null, { next: true, start: o.start || 'basics' });
+    wireTaskPage(document.getElementById('editor'), t, o.start);
     function read(fd) {
       t.title = fd.get('title').trim(); cx.read(t); t.project = fd.get('project') || '';
       if (!old) {
@@ -2843,9 +2874,9 @@
       readDone(t, fd, apps); if (!old && (!t.date || (!t.due && t.dueMode !== 'event'))) t.lock = false;
     }
     var f0 = wire(t, function (fd) {
-      if (cx.missing()) return toast('Add at least one small task, or pick “Not complex” in Type');
+      if (cx.missing()) return toast('Add at least one small task, or turn Complex off');
       if (!old && fd.get('dl') && !fd.get('date')) return toast('Pick the deadline day');
-      read(fd);
+      read(fd); taskIcon('todo', t);
       var blk = isNew && !old && t.date && fd.get('blk') ? { start: fd.get('bstart'), len: +fd.get('blen') || 60 } : null;
       if (blk && !blk.start) return toast('Pick the start time');
       var tp = saveTask('todo', t, o.was);
@@ -2869,7 +2900,7 @@
     f0.addEventListener('click', function (e) {
       var b = e.target.closest('[data-fav]'); if (!b) return;
       if (t.fav) delete t.fav; else t.fav = true;
-      b.classList.toggle('on', !!t.fav); b.setAttribute('aria-pressed', !!t.fav); b.textContent = t.fav ? '★ Saved as Favorite' : '☆ Save as Favorite';
+      b.classList.toggle('on', !!t.fav); b.setAttribute('aria-pressed', !!t.fav); b.textContent = t.fav ? '★' : '☆';
     });
     wireType(f0, 'todo', t, o, isNew, read);
   }
@@ -3083,6 +3114,11 @@
   function rteField(text, label, ph) {
     return '<div class="field">' + (label || 'Note') + rteBar() +
       '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="' + esc(ph || 'e.g. Reply to João about Saturday') + '">' + (text ? mdHtml(text) : '<div data-t="p"><br></div>') + '</div></div>';
+  }
+  // The notepad (0.9.4): the formatting buttons beside the sheet. head: what stands above the line (a note's title); more: what else the sheet can hold.
+  function notePad(c, head, md, label, ph, more) {
+    return '<div class="ne' + (head ? '' : ' bare') + '">' + rteBar() + '<div class="pad" style="--c:' + esc(c) + '"><div class="pad-in">' + head +
+      '<div class="rte md" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="' + label + '" data-ph="' + esc(ph) + '">' + (md ? mdHtml(md) : '<div data-t="p"><br></div>') + '</div>' + more + '</div></div></div>';
   }
   function wireRte(ed, bar) {
     try { document.execCommand('styleWithCSS', false, false); } catch (e) {}
@@ -3365,9 +3401,7 @@
     var t = Object.assign({ text: '', every: 60, hold: 5, from: '08:00', to: '23:00', days: [], color: COLORS[6], active: true }, n || {});
     var unit = t.every % 1440 === 0 ? 1440 : t.every % 60 === 0 ? 60 : 1;
     // The notepad (user, 2026-12-23): formatting | pad | settings. Phones and narrow windows: the settings go below.
-    $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', '<div class="ne">' + rteBar() +
-      '<div class="pad" style="--c:' + esc(t.color || COLORS[6]) + '"><div class="pad-in"><input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" data-tip="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">' +
-      '<div class="rte md" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Note" data-ph="e.g. Reply to João about Saturday">' + (t.text ? mdHtml(t.text) : '<div data-t="p"><br></div>') + '</div></div></div>' +
+    $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', notePad(t.color || COLORS[6], '<input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" data-tip="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">', t.text, 'Note', 'e.g. Reply to João about Saturday', '').replace(/<\/div>$/, '') +
       '<div class="ne-set"><div class="field">Color<div data-ncolor-grid></div><div class="cg-foot"><button type="button" class="btn sm" data-ncolor-more>＋ New</button><button type="button" class="btn sm" data-ncolor-edit>Edit colors</button></div></div>' +
       '<div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
       '<div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
@@ -3550,7 +3584,7 @@
   // ---------- New event: the calendar itself is the preview (0.8.2) ----------
   // ＋ Event turns the calendar on screen into the preview: its events fade and a click picks the time (a day's number = all day;
   // in the month: the day's box = all day, its number = its week). From another page the calendar opens the same way, without its
-  // sidebar, and that page comes back at the end. The pencil skips the preview.
+  // sidebar, and that page comes back at the end. Skip (Continue, once a time is picked) goes on without one.
   // S.pv = { base: what the event already has (title, link), pick: { day, a, b } in minutes, out: what to go back to, ed: the editor is open }
   var DUP = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
   var PENCIL = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>';
@@ -3581,12 +3615,11 @@
   }
   // The buttons that stand where "＋ Event" was.
   function pvButtons() {
-    return '<button type="button" class="btn ghost sm pv-ic" data-a="pvPen" data-tip="Type the date and time" aria-label="Type the date and time">' + PENCIL + '</button>' +
-      '<button type="button" class="btn ghost sm" data-a="pvClose">Cancel</button><button type="button" class="btn primary sm" data-a="pvNext"' + (S.pv.pick ? '' : ' disabled') + '>Continue ›</button>';
+    return '<button type="button" class="btn ghost sm" data-a="pvClose">Cancel</button><button type="button" class="btn sm pv-go' + (S.pv.pick ? ' primary' : '') + '" data-a="pvNext">' + (S.pv.pick ? 'Continue ›' : 'Skip ›') + '</button>';
   }
   function pvPaint() {   // after the pick changed: the block, the line below and the Continue button
     var h = $app.querySelector('.pv-hint'), n = $app.querySelector('[data-a="pvNext"]'), old = $app.querySelector('.evp-new'), p = S.pv.pick;
-    if (h) h.innerHTML = pvHint(); if (n) n.disabled = !p; if (old) old.remove();
+    if (h) h.innerHTML = pvHint(); if (n) { n.classList.toggle('primary', !!p); n.textContent = p ? 'Continue ›' : 'Skip ›'; } if (old) old.remove();
     var col = p && $app.querySelector('.cal-main .cv-col[data-day="' + p.day + '"]'); if (!col) return;
     var el = document.createElement('div'); el.className = 'evp-new';
     el.style.top = p.a / 60 * HOUR_PX + 'px'; el.style.height = Math.max(10, (p.b - p.a) / 60 * HOUR_PX - 2) + 'px';
@@ -4251,22 +4284,14 @@
   }
   /*/evdDrag*/
   function wireEvDay(f, o) {
-    var side = f.querySelector('.ev-side'), box = side.querySelector('.ev-day'), remTo = side.querySelector('.ev-rem'), rem = f.querySelector('[data-etab-pane="remind"]'), remTab = f.querySelector('[data-etab="remind"]');
-    var wide = matchMedia('(min-width: 860px)'), H1 = 3600000, d = null, cur = null, scale = 1;
+    var side = f.querySelector('.ev-side'), box = side.querySelector('.ev-day'), remTo = side.querySelector('.ev-rem');
+    var H1 = 3600000, d = null, cur = null, scale = 1;
     f.classList.add('ev-ed', 'tabbed'); if (o.ro) f.classList.add('ev-ro');
     box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Preview of the day');
     box.innerHTML = '<div class="evd-t"></div><div class="evd-b"></div>';
     var head = box.firstChild, body = box.lastChild;
     // Computers: Reminders live under the preview. Phones and narrow windows: they are a tab.
-    function place() {
-      if (!rem) return;
-      var inSide = !!remTo.firstChild; if (inSide === wide.matches) return;
-      var clean = edBase && edBase.f === f && edBase.sig != null && !edDirty(), from = wide.matches ? rem : remTo, to = wide.matches ? remTo : rem;
-      if (wide.matches && remTab.classList.contains('on')) f.querySelector('[data-etab="basics"]').click();
-      while (from.firstChild) to.appendChild(from.firstChild);
-      remTab.hidden = wide.matches; if (clean) edBase.sig = edSig(f);
-      var on = f.querySelector('[data-etab].on'); if (on) on.click();   // Next / Save follow the tabs that are left
-    }
+    var place = o.ro ? function () {} : sideTab(f, 'remind', remTo);
     function read() {
       var dk = f.sdate.value, all = f.allDay.checked, st = f.start.value, ed = f.edate.value || dk, x = { all: all };
       if (!dk || (!all && !st)) return { none: 'Pick the day and the time' };
@@ -4359,7 +4384,7 @@
   function openEventEditor(ev, tp) {
     var isNew = !ev || !ev.id, day = S.calDay || E.dateKey(now());
     var t = Object.assign({ title: '', allDay: false, start: E.at(E.fromKey(day), '10:00'), end: E.at(E.fromKey(day), '11:00') }, ev || {});
-    var blank = !!t.blank; delete t.blank;   // from the preview's pencil: no day and no time until they are typed
+    var blank = !!t.blank; delete t.blank;   // from the preview's Skip: no day and no time until they are typed
     var ro = !!t.ro, dis = ro ? ' disabled' : '', was = isNew ? false : monthlyOn(t);
     var cals = gcals().filter(function (c) { return !c.ro; }), v2 = cals.length > 0, myCal = t.cal || (gcal('') || {}).id || '';
     var rule = E.parseRule(t.rrule), canRule = !rule || rule.simple, desc0 = descMd(t.desc);
@@ -4422,7 +4447,7 @@
     // The event page (user, 2026-12-23): a preview of the day, with Reminders under it, on the left; the tabs on the right. Not for a template's event: it has no date.
     if (!tp) evBody = (ro ? '<div class="etab">' + evBody + '</div>' : evBody) + '<div class="ev-side"><div class="ev-day"></div><div class="ev-rem"></div></div>';
     $modal.innerHTML = modalShell(tp ? tp.item ? 'Edit template event' : 'New template event' : isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, tp ? !!tp.item : !isNew && !ro);
-    // When comes before Basics (user, 2026-12-22), but it opens on Basics unless the time is still to be set (the pencil).
+    // When comes before Basics (user, 2026-12-22), but it opens on Basics unless the time is still to be set (Skip).
     if (!ro) wireTabs(document.getElementById('editor'), null, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics', stay: isNew && !(tp && tp.item) });
     var evd = null, setWhen = null, f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     var rdMine = false; if (!tp) whenRules(); else if (f.start) { var len0 = minOf(f.end.value) - minOf(f.start.value); f.start.addEventListener('change', function () { f.end.value = clockOf(minOf(f.start.value) + len0); }); f.end.addEventListener('change', function () { len0 = minOf(f.end.value) - minOf(f.start.value); }); }
@@ -4993,9 +5018,9 @@
     if (t.emoji && all.indexOf(t.emoji) < 0) all.unshift(t.emoji);
     return all.map(function (e) { return '<button type="button" class="ep' + (e === t.emoji ? ' on' : '') + '" data-emoji="' + e + '">' + e + '</button>'; }).join('') + '<button type="button" class="ep ep-more" data-emoji-more data-tip="More emojis">＋</button>';
   }
-  function pickEmoji(cur, done) {
-    var cats = EMOJI_CATS.map(function (c) { return c[1].split(' '); }), at = 0;
-    var pop = popCard('pop-emoji', '<div class="em-tabs">' + EMOJI_CATS.map(function (c, i) { return '<button type="button" class="em-t' + (i ? '' : ' on') + '" data-cat="' + i + '">' + c[0] + '</button>'; }).join('') + '</div><div class="em-grid"></div>' +
+  function pickEmoji(cur, done, used) {   // used: the first page is the ones used most
+    var CATS = used ? [['🕘', byUse(Object.keys(usedCount('emoji')).concat(EMOJIS), usedCount('emoji')).slice(0, 48).join(' ')]].concat(EMOJI_CATS) : EMOJI_CATS, cats = CATS.map(function (c) { return c[1].split(' '); }), at = 0;
+    var pop = popCard('pop-emoji', '<div class="em-tabs">' + CATS.map(function (c, i) { return '<button type="button" class="em-t' + (i ? '' : ' on') + '" data-cat="' + i + '">' + c[0] + '</button>'; }).join('') + '</div><div class="em-grid"></div>' +
       '<label class="field">Any other emoji <small>(type or paste it)</small><div class="join"><input class="em-in" maxlength="8" placeholder="🙂" autocomplete="off"><button type="button" class="btn primary" data-use>Use</button></div></label>' +
       '<div class="pop-act"><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
     function paint() { pop.box.querySelector('.em-grid').innerHTML = cats[at].map(function (e) { return '<button type="button" class="ep' + (e === cur ? ' on' : '') + '" data-pick="' + e + '">' + e + '</button>'; }).join(''); pop.box.querySelectorAll('.em-t').forEach(function (b) { b.classList.toggle('on', +b.getAttribute('data-cat') === at); }); }
