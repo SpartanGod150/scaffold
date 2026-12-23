@@ -1176,7 +1176,7 @@
       var b = e.target.closest('[data-ap]'); if (!b) return; e.stopPropagation();
       var w = b.getAttribute('data-ap');
       if (w === 'close') closeAppPicker();
-      else if (w === 'page') box.scrollTo({ left: +b.getAttribute('data-id') * box.clientWidth, behavior: 'smooth' });
+      else if (w === 'page') box.scrollTo({ left: +b.getAttribute('data-id') * box.clientWidth, behavior: calm() ? 'auto' : 'smooth' });
       else if (w === 'open') { closeAppPicker(); B.openApp(b.getAttribute('data-id')); }
     });
   }
