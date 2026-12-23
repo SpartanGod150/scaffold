@@ -1,0 +1,20 @@
+// The notepad (note editor, 0.9.4): nothing of the old editor may be lost, and its lines stay visible with every color.
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path');
+const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8'), css = fs.readFileSync(path.join(__dirname, '../ui/styles.css'), 'utf8');
+const from = app.indexOf('  function openNoteEditor(n) {'), src = app.slice(from, app.indexOf('\n  }\n', from));
+let n = 0; const ok = (x, why) => { n++; assert(x, why); };
+['title', 'n', 'unit', 'from', 'to', 'hold', 'active'].forEach((f) => { ok(src.includes('name="' + f + '"'), 'the field ' + f); ok(src.includes("fd.get('" + f + "')"), 'saves ' + f); });
+['data-day', 'colorField(t)', 'rteBar()', 'contenteditable="true"', "'Delete this note?'", "'Write the note first'"].forEach((x) => ok(src.includes(x), x));
+ok(src.indexOf('rteBar()') < src.indexOf('class="pad"') && src.indexOf('class="pad"') < src.indexOf('class="ne-set"'), 'buttons, pad, settings');
+['bold', 'italic', 'underline', 'strikeThrough', 'ul', 'ol', 'cl', 'h1'].forEach((k) => ok(new RegExp("\\['" + k + "'").test(app), 'the button ' + k));
+// The lines (--ink) against the paper, for the app's colors and very dark or light ones
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16)), mix = (a, b, p) => hex(a).map((v, i) => v * p + hex(b)[i] * (1 - p));
+const L = (c) => { const v = c.map((x) => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+const ratio = (a, b) => (Math.max(L(a), L(b)) + .05) / (Math.min(L(a), L(b)) + .05), paper = hex(/--paper: (#\w{6})/.exec(css)[1]);
+const m = [...css.matchAll(/--ink: color-mix\(in srgb, var\(--c\) (\d+)%, (#\w{6})\)/g)].map((x) => [x[1] / 100, x[2]]), lum = new Function(/function lum\(c\) \{.*\}/.exec(app)[0] + '; return lum;')();
+ok(m.length === 2, 'a mix for normal and one for dark colors');
+const COLORS = eval(/COLORS = (\[[^\]]*\])/.exec(app)[1]);
+COLORS.concat('#000000', '#ffffff', '#0000ff', '#300000', '#003000', '#6b6b6b', '#5a2d00', '#400080').forEach((c) => { const k = m[lum(c) < .12 ? 1 : 0]; ok(ratio(mix(c, k[1], k[0]), paper) >= 2.2, 'lines visible with ' + c); });
+ok(ratio(hex('#eef0f7'), paper) > 7, 'the text is readable on the paper');
+console.log(n + ' notepad checks passed');

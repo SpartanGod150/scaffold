@@ -233,7 +233,8 @@
   document.addEventListener('keydown', function (e) {
     var mod = (e.ctrlKey || e.metaKey) && !e.altKey; if (!mod || (e.code !== 'KeyZ' && e.code !== 'KeyY')) return;
     var t = e.target; if (t && (/INPUT|TEXTAREA|SELECT/.test(t.nodeName) || t.isContentEditable)) return;   // text boxes keep their own undo
-    if (S.modalOpen || document.querySelector('.top-layer') || (S.mode !== 'main' && S.mode)) return;
+    if (S.modalOpen || document.querySelector('.top-layer')) return e.preventDefault();   // or the browser would undo in the box behind the question
+    if (S.mode !== 'main' && S.mode) return;
     e.preventDefault();
     if (e.code === 'KeyZ' && !e.shiftKey) undoStep(); else redoStep();
   });
@@ -3125,6 +3126,7 @@
       fmt(k);
     });
     ed.addEventListener('beforeinput', function (e) {
+      var ly = topLayer(); if (ly && !ly.contains(ed)) { e.preventDefault(); return; }   // a question is open on top (the Mac menu's Undo still comes here)
       if (e.inputType === 'historyUndo') { e.preventDefault(); undo(); return; }
       if (e.inputType === 'historyRedo') { e.preventDefault(); redo(); return; }
       if (e.inputType !== 'insertParagraph' && e.inputType !== 'insertLineBreak' && e.inputType !== 'insertFromPaste') {
@@ -3218,18 +3220,38 @@
     return { value: function () { return mdFromEditor(ed); }, set: function (md) { ed.innerHTML = md ? mdHtml(md) : '<div data-t="p"><br></div>'; } };
   }
 
+  // Keeps an editor inside the part of the screen the on-screen keyboard leaves free (class kb: little height is left).
+  function fitKeyboard(bg) {
+    var vv = window.visualViewport, m = bg.querySelector('.modal'); if (!vv) return;
+    var fit = function () {
+      if (!bg.isConnected) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); return; }
+      if (vv.scale > 1.05) return;   // zoomed in with two fingers
+      bg.style.top = vv.offsetTop + 'px'; bg.style.bottom = 'auto'; bg.style.height = vv.height + 'px'; bg.style.setProperty('--vh', vv.height + 'px');
+      var kb = vv.height < 520, ed = document.activeElement; m.classList.toggle('kb', kb);
+      if (kb && ed && ed.closest && ed.closest('.pad')) m.querySelector('.ne').scrollTop = 0;   // the pad and its buttons stay in view
+    };
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+    m.addEventListener('focusin', function () { setTimeout(fit, 50); }); fit();
+  }
+  function lum(c) { var v = [1, 3, 5].map(function (i) { var x = parseInt(c.substr(i, 2), 16) / 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }
   function openNoteEditor(n) {
     var isNew = !n || !n.id;
     var t = Object.assign({ text: '', every: 60, hold: 5, from: '08:00', to: '23:00', days: [], color: COLORS[6], active: true }, n || {});
     var unit = t.every % 1440 === 0 ? 1440 : t.every % 60 === 0 ? 60 : 1;
-    $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note',
-      '<label class="field">Title <small>(optional; without one, the first line is used)</small><input name="title" maxlength="80" value="' + esc(t.title || '') + '"></label>' + rteField(t.text) +
-      '<div class="note-when"><div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
-      '<div class="field">Only between<div class="pair"><input type="time" name="from" value="' + esc(t.from) + '"><span>and</span><input type="time" name="to" value="' + esc(t.to) + '"></div></div></div>' +
-      '<div class="note-opts"><div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
-      '<label class="field">Can\'t dismiss for the first (seconds)<input type="number" name="hold" min="0" max="600" value="' + esc(t.hold) + '"></label></div>' +
-      '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active</label>' + colorField(t), !isNew);
-    var rte = wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar'));
+    // The notepad (user, 2026-12-23): formatting | pad | settings. Phones and narrow windows: the settings go below.
+    $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', '<div class="ne">' + rteBar() +
+      '<div class="pad" style="--c:' + esc(t.color || COLORS[6]) + '"><div class="pad-in"><input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" title="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">' +
+      '<div class="rte md" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Note" data-ph="e.g. Reply to João about Saturday">' + (t.text ? mdHtml(t.text) : '<div data-t="p"><br></div>') + '</div></div></div>' +
+      '<div class="ne-set">' + colorField(t) +
+      '<div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
+      '<div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
+      '<div class="field">Only between<div class="pair"><input type="time" name="from" value="' + esc(t.from) + '"><span>and</span><input type="time" name="to" value="' + esc(t.to) + '"></div></div>' +
+      '<label class="field ne-hold">Can\'t dismiss for the first (seconds)<input type="number" name="hold" min="0" max="600" value="' + esc(t.hold) + '"></label>' +
+      '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active</label></div></div>', !isNew);
+    var rte = wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar')), pad = $modal.querySelector('.pad');
+    $modal.querySelector('.modal').classList.add('note-ed'); fitKeyboard($modal.querySelector('.modal-bg'));
+    var tint = function () { var c = t.color || COLORS[6]; pad.style.setProperty('--c', c); pad.classList.toggle('dark', lum(c) < .12); };   // dark: lighter lines, or they vanish on the paper
+    tint(); new MutationObserver(tint).observe($modal.querySelector('[data-color-row]'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     wire(t, function (fd) {
       var text = rte.value();
       if (!E.plainNote(text).trim()) return toast('Write the note first');
