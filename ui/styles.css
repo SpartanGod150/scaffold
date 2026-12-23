@@ -1011,13 +1011,19 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .hold .qa-line, .hold .qa-eye { opacity: 1; }
 .qa-eye.hit { scale: 1.3; }
 @media (min-width: 900px) { .qa { min-height: calc(100vh - 130px); } .qa-in { --u: min(420px, calc(100vh - 220px)); } }
-/* Leaving it: it zooms out while the next page fades in. --zoom over 1 = zoom in instead. */
-.qa-out { --zoom: .55; position: fixed; z-index: 3; pointer-events: none; animation: qaOut .25s ease-in forwards; }
-.qa-out .qa { min-height: 0; height: 100%; }
-.qa-next { animation: qaNext .25s ease-out; }
-@keyframes qaOut { to { transform: scale(var(--zoom)); opacity: 0; } }
+/* Zoom: out when it is left (a copy, .qa-ghost.out, or .away behind a "New…" window), in when it comes back (.qa-zin). Same size and time. */
+.qa { transition: transform .25s ease-in-out, opacity .25s ease-in-out; }
+.qa.away { transform: scale(.55); opacity: 0; }
+.qa-zin { animation: qaIn .25s ease-in-out; }
+.qa-ghost { position: fixed; z-index: 3; pointer-events: none; animation: qaFade .25s ease-in-out forwards; }
+.qa-ghost.page { overflow: hidden; } .qa-ghost.page > main { margin: 0; }
+.qa-ghost.out { animation-name: qaOut; } .qa-ghost .qa { min-height: 0; height: 100%; }
+.qa-next { animation: qaNext .25s ease-in-out; }
+@keyframes qaIn { from { transform: var(--from, scale(.55)); opacity: var(--op, 0); } }
+@keyframes qaOut { from { transform: var(--from, none); opacity: var(--op, 1); } to { transform: scale(.55); opacity: 0; } }
+@keyframes qaFade { to { opacity: 0; } }
 @keyframes qaNext { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .qa-out, .qa-next { animation: none; } .qa-line, .qa-eye { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .qa-ghost, .qa-next, .qa-zin { animation: none; } .qa, .qa-line, .qa-eye { transition: none; } }
 .qa-ic { display: inline-flex; align-items: center; justify-content: center; }
 .qa-ic svg { width: 22px; height: 22px; }
 

@@ -777,6 +777,7 @@
   });
   function render() {
     load();
+    if (S.qaAway && !S.modalOpen) { S.qaAway = false; S.qaBack = true; }   // Quick Access's "New…" window closed: zoom in again
     document.body.className = 'p-' + PLATFORM + ' m-' + S.mode;
     var notes = S.r.notes;
     popIdle(PLATFORM === 'android' && !!(notes.length || ((S.mode === 'remind' || S.mode === 'evremind') && !(S.r.lock && !S.r.paused))));
@@ -806,8 +807,7 @@
     // Keep the scroll position of the same pop-up / note / description across a repaint (e.g. after ticking a box).
     var keep = {}; $app.querySelectorAll('[data-sk]').forEach(function (el) { if (el.scrollTop) keep[el.getAttribute('data-sk')] = el.scrollTop; });
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
-    var qa = $app.querySelector('main .qa'), qaBox = qa && qa.getBoundingClientRect(); if (qa) qa.remove();
-    $app.innerHTML = html; if (qa) quickLeave(qa, qaBox);
+    var qz = qaBefore(); $app.innerHTML = html; qaAfter(qz);
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
     paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
@@ -854,21 +854,50 @@
   };
   var QB = [['modes', -1, -1, '#ffb86b', 'New restriction mode', 'Modes'], ['calendar', 1, -1, '#7c9cff', 'New event', 'Calendar'], ['notes', -1, 1, '#c58cff', 'New note', 'Notes'], ['tasks', 1, 1, '#5ed3a8', 'New task', 'Tasks']];
   function quickView() {
-    return '<section class="qa"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
+    return '<section class="qa' + (S.qaAway ? ' away' : '') + '"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
       '<button type="button" class="qa-today" data-a="nav" data-id="today" data-tip="Today" aria-label="Today">' + QI.sun + '</button>' +
       QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" data-tip="' + b[4] + '" aria-label="' + b[4] + '" aria-description="Drag outwards to open ' + b[5] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
   }
   function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
-  // Leaving Quick Access: a copy of it zooms out and fades over the new page, which works right away (styles.css, .qa-out).
-  function quickLeave(old, box) {
-    var main = $app.querySelector('main.view'); if (!main || main.querySelector('.qa') || calm()) return;
-    var out = document.createElement('div'); out.className = 'qa-out'; out.setAttribute('aria-hidden', 'true'); out.setAttribute('inert', '');
-    out.style.left = box.left + 'px'; out.style.top = box.top + 'px'; out.style.width = box.width + 'px'; out.style.height = box.height + 'px';
-    out.appendChild(old); document.body.appendChild(out); main.classList.add('qa-next');
-    var fin = function () { out.remove(); main.classList.remove('qa-next'); };
-    out.addEventListener('animationend', fin); setTimeout(fin, 900);   // a slow phone starts it late; a hidden window never ends it
+  // Quick Access zooms out when it is left and zooms in when it comes back (styles.css, .qa-ghost and .qa-zin). The page being left is a
+  // copy that fades on top, so the new one works right away. A "New…" window opened from it covers it: it zooms out behind the window
+  // (class away) and back in when the window closes. Leaving midway goes on from the size it has at that moment.
+  function qaBefore() {
+    var main = $app.querySelector('main.view'), qa = main && main.querySelector('.qa');
+    var go = !qa && S.view === 'quick' && document.querySelector('.qa-ghost.out'), gc = go && getComputedStyle(go), gz = gc && { at: gc.transform, op: gc.opacity };   // coming back while it still zooms out
+    if (!qa !== (S.view !== 'quick')) document.querySelectorAll('.qa-ghost').forEach(function (g) { g.remove(); });   // turned around midway; a plain redraw lets it finish
+    if (!main || calm() || document.hidden) return null;
+    if (qa) { var c = getComputedStyle(qa), z = { qa: qa, at: c.transform, op: c.opacity }; qa.style.animation = qa.style.transition = 'none'; qa.style.transform = 'none'; z.box = qa.getBoundingClientRect(); return z; }
+    if (S.view !== 'quick') return null;
+    var sc = []; main.querySelectorAll('*').forEach(function (e) { if (e.scrollTop || e.scrollLeft) sc.push([e, e.scrollTop, e.scrollLeft]); });   // moving it forgets them
+    return { page: main, box: main.getBoundingClientRect(), mid: gz, sc: sc };
   }
-  function quickNew(k) { return k === 'calendar' ? A.editEvent() : k === 'notes' ? A.editNote() : k === 'modes' ? A.editMode() : A.newTask(); }
+  function qaAfter(z) {
+    var main = $app.querySelector('main.view'), qa = main && main.querySelector('.qa'), back = S.qaBack; S.qaBack = false; if (!z || !main) return;
+    if (qa) {
+      if (z.page) { qaGhost(z.page, z.box, 'page'); z.sc.forEach(function (x) { x[0].scrollTop = x[1]; x[0].scrollLeft = x[2]; }); if (z.mid) { qa.style.setProperty('--from', z.mid.at === 'none' ? 'scale(1)' : z.mid.at); qa.style.setProperty('--op', z.mid.op); } qa.classList.add('qa-zin'); }
+      else if (S.qaAway) { if (+z.op > 0) { qa.style.transition = 'none'; qa.style.transform = z.at; qa.style.opacity = z.op; qa.offsetWidth; qa.style.transition = qa.style.transform = qa.style.opacity = ''; } }   // redrawn while it zooms out: goes on
+      else if (back || +z.op < 1) { qa.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); qa.style.setProperty('--op', z.op); qa.classList.add('qa-zin'); }
+      return;
+    }
+    if (!z.qa || !+z.op) return;   // it was already away behind a window
+    z.qa.className = 'qa'; z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op);
+    main.classList.add('qa-next'); setTimeout(function () { main.classList.remove('qa-next'); }, 900);
+  }
+  function qaGhost(el, box, kind) {
+    var g = document.createElement('div'); g.className = 'qa-ghost ' + kind; g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
+    g.style.left = box.left + 'px'; g.style.top = box.top + 'px'; g.style.width = box.width + 'px'; g.style.height = box.height + 'px';
+    g.appendChild(el); document.body.appendChild(g);
+    var fin = function (e) { if (!e || e.target === g) g.remove(); };
+    g.addEventListener('animationend', fin); setTimeout(fin, 900);   // a slow phone starts it late; a hidden window never ends it
+    return g;
+  }
+  function quickNew(k) {
+    if (k === 'calendar') A.editEvent(); else if (k === 'notes') A.editNote(); else if (k === 'modes') A.editMode(); else A.newTask();
+    var q = $app.querySelector('main .qa'); if (!q || !S.modalOpen) return;
+    var c = getComputedStyle(q), t = c.transform, o = c.opacity; q.classList.remove('qa-zin'); q.style.transform = t; q.style.opacity = o; q.offsetWidth;   // still zooming in: goes on from there
+    S.qaAway = true; q.style.transform = q.style.opacity = ''; q.classList.add('away');
+  }
   function wireQuick() {
     var box = $app.querySelector('.qa-in'); if (!box) return;
     var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0, back = null;   // back: ends a slide back at once
