@@ -837,6 +837,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 /* Color grid (event editor and "Edit colors"): one box per color */
 .cg-g { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px;   /* 24 colors = 3 rows of 8 (user, 2026-12-22) */ margin-top: 6px; padding: 5px 6px 0 0; }
 .pop-colors .cg-g { grid-template-columns: repeat(6, minmax(0, 1fr)); padding: 6px 6px 2px 2px; margin-top: 0; }
+.pop-colors .cm-8 .cg-g { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }   /* notes: 2 rows of 8 */
 .cg-b { position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: 10px; background: var(--card); border: 2px solid transparent; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .cg-b[hidden] { display: none; }
 .cg-b i { width: 62%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); pointer-events: none; }
@@ -1073,7 +1074,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
   .ne { overflow: hidden; grid-template-columns: 44px minmax(0, 1fr) 316px; grid-template-rows: minmax(0, 1fr); gap: 16px; align-content: stretch; }
   .ne .rte-bar, .ne .pad, .note-ed.kb .ne .rte-bar, .note-ed.kb .ne .pad { height: auto; min-height: 0; }
   .ne-set { grid-column: auto; overflow-y: auto; padding: 2px 4px 0 10px; }
-  .ne-set .color-row { gap: 5px; } .ne-set .cp { width: 25px; height: 25px; min-width: 0; min-height: 0; }
+  .ne-set .cg-g { gap: 5px; }
   .ne-set .day-row { gap: 4px; } .ne-set .dp { width: 33px; height: 36px; }
 }
 @media (min-width: 860px) and (max-height: 640px) { .ne .rte-b { height: 36px; } }

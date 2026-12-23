@@ -5,7 +5,7 @@ const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8'), css =
 const from = app.indexOf('  function openNoteEditor(n) {'), src = app.slice(from, app.indexOf('\n  }\n', from));
 let n = 0; const ok = (x, why) => { n++; assert(x, why); };
 ['title', 'n', 'unit', 'from', 'to', 'hold', 'active'].forEach((f) => { ok(src.includes('name="' + f + '"'), 'the field ' + f); ok(src.includes("fd.get('" + f + "')"), 'saves ' + f); });
-['data-day', 'colorField(t)', 'rteBar()', 'contenteditable="true"', "'Delete this note?'", "'Write the note first'"].forEach((x) => ok(src.includes(x), x));
+['data-day', 'data-ncolor-grid', 'data-ncolor-more', 'data-ncolor-edit', 'rteBar()', 'contenteditable="true"', "'Delete this note?'", "'Write the note first'"].forEach((x) => ok(src.includes(x), x));
 ok(src.indexOf('rteBar()') < src.indexOf('class="pad"') && src.indexOf('class="pad"') < src.indexOf('class="ne-set"'), 'buttons, pad, settings');
 ['bold', 'italic', 'underline', 'strikeThrough', 'ul', 'ol', 'cl', 'h1'].forEach((k) => ok(new RegExp("\\['" + k + "'").test(app), 'the button ' + k));
 // The lines (--ink) against the paper, for the app's colors and very dark or light ones

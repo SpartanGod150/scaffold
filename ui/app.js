@@ -276,6 +276,7 @@
   function edSig(f) {
     return JSON.stringify([[].map.call(f.querySelectorAll('input, select, textarea'), function (i) { return /checkbox|radio/.test(i.type) ? i.checked : i.value; }),
       [].map.call(f.querySelectorAll('[contenteditable]'), function (x) { return x.innerHTML.replace(/<br>|<div><\/div>|<p><\/p>/g, ''); }),
+      [].map.call(f.querySelectorAll('.cg-b.on'), function (b) { return colorHex(b.getAttribute('data-k')); }),
       [].map.call(f.querySelectorAll('button.on:not([data-etab])'), function (b) { return b.getAttribute('data-id') || b.dataset.emoji || b.dataset.color || b.dataset.day || b.textContent; })]);
   }
   new MutationObserver(function () {
@@ -3262,7 +3263,7 @@
     $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', '<div class="ne">' + rteBar() +
       '<div class="pad" style="--c:' + esc(t.color || COLORS[6]) + '"><div class="pad-in"><input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" title="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">' +
       '<div class="rte md" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Note" data-ph="e.g. Reply to João about Saturday">' + (t.text ? mdHtml(t.text) : '<div data-t="p"><br></div>') + '</div></div></div>' +
-      '<div class="ne-set">' + colorField(t) +
+      '<div class="ne-set"><div class="field">Color<div data-ncolor-grid></div><div class="cg-foot"><button type="button" class="btn sm" data-ncolor-more>＋ New</button><button type="button" class="btn sm" data-ncolor-edit>Edit colors</button></div></div>' +
       '<div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
       '<div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
       '<div class="field">Only between<div class="pair"><input type="time" name="from" value="' + esc(t.from) + '"><span>and</span><input type="time" name="to" value="' + esc(t.to) + '"></div></div>' +
@@ -3271,7 +3272,11 @@
     var rte = wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar')), pad = $modal.querySelector('.pad');
     $modal.querySelector('.modal').classList.add('note-ed'); fitKeyboard($modal.querySelector('.modal-bg'));
     var tint = function () { var c = t.color || COLORS[6]; pad.style.setProperty('--c', c); pad.classList.toggle('dark', lum(c) < .12); };   // dark: lighter lines, or they vanish on the paper
-    tint(); new MutationObserver(tint).observe($modal.querySelector('[data-color-row]'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    startNoteColors();
+    var recolored = function (hex, to) { if (noteColor(t) === hex) t.color = to; };
+    var grid = colorGrid($modal.querySelector('[data-ncolor-grid]'), { pal: NOTE_PAL, cur: function () { return noteColor(t); }, recolored: recolored, pick: function (k) { t.color = k; }, drawn: tint });
+    $modal.querySelector('[data-ncolor-more]').addEventListener('click', function () { pickColor(noteColor(t), function (c) { t.color = c; saveColor(c, NOTE_PAL); grid.open(); }); });
+    $modal.querySelector('[data-ncolor-edit]').addEventListener('click', function () { colorManager({ pal: NOTE_PAL, recolored: recolored, changed: grid.draw }); });
     wire(t, function (fd) {
       var text = rte.value();
       if (!E.plainNote(text).trim()) return toast('Write the note first');
@@ -4813,17 +4818,22 @@
   }
   // What you changed in the color list is one synced record: list = your own colors, order = the order the event editor shows
   // (empty: the ones used most first), hide = colors you deleted from the list (Google's 11 or your own).
-  function colorCfg() { var c = (S.state.cfg || {}).colors; c = c && !c.del ? c : {}; return { list: (c.list || []).slice(), order: (c.order || []).slice(), hide: (c.hide || []).slice() }; }
-  function colorCfgPatch(c) { return E.opPut('cfg', { id: 'colors', list: c.list.slice(-200), order: c.order, hide: c.hide }, by(), now()); }
+  // Notes have their own record (noteColors), so the two lists never touch each other (user, 2026-12-23).
+  function colorCfg(p) { var c = (S.state.cfg || {})[(p || EV_PAL).id]; c = c && !c.del ? c : {}; return { list: (c.list || []).slice(), order: (c.order || []).slice(), hide: (c.hide || []).slice() }; }
+  function colorCfgPatch(c, p) { return E.opPut('cfg', { id: (p || EV_PAL).id, list: c.list.slice(-200), order: c.order, hide: c.hide }, by(), now()); }
   // One of Google's 11 colors can be written two ways (its number, or its code once Google made it a label): the same color.
   function colorHex(k) { k = String(k || '').toLowerCase(); return GCOLORS[k] || k; }
   function colorKeys(hex) { return [hex].concat(Object.keys(GCOLORS).filter(function (k) { return GCOLORS[k] === hex; })); }
   function notColor(hex) { return function (k) { return colorHex(k) !== hex; }; }
-  function saveColor(c) {
-    c = String(c).toLowerCase(); var cf = colorCfg(), hidden = cf.hide.filter(notColor(c)), known = cf.list.some(function (k) { return colorHex(k) === c; });
+  function saveColor(c, p) {
+    c = String(c).toLowerCase(); var cf = colorCfg(p), hidden = cf.hide.filter(notColor(c)), known = cf.list.some(function (k) { return colorHex(k) === c; });
     if (known && hidden.length === cf.hide.length) return;
     cf.hide = hidden; if (!known) cf.list.push(c);
-    apply(colorCfgPatch(cf));
+    apply(colorCfgPatch(cf, p));
+  }
+  function inOrder(hexes, order) {
+    var at = {}; order.forEach(function (k, i) { k = colorHex(k); if (at[k] == null) at[k] = i; });
+    return !order.length ? hexes : hexes.map(function (h, i) { return [at[h] == null ? 1e6 + i : at[h], h]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; });
   }
   // The event colors on the list, each color once, in your order; with no order set, the ones used most come first.
   function evColorList() {
@@ -4831,9 +4841,7 @@
     cf.hide.forEach(function (k) { hid[colorHex(k)] = 1; });
     Object.keys(all).forEach(function (id) { var c = all[id].color; if (!c) return; var h = colorHex(c); use[h] = (use[h] || 0) + 1; if (String(c).charAt(0) === '#') code[h] = 1; });
     var hexes = Object.keys(GCOLORS).map(colorHex).concat(cf.list.map(colorHex), Object.keys(use)).filter(function (h) { return !hid[h] && /^#[0-9a-f]{6}$/.test(h); });
-    hexes = byUse(hexes, use);
-    if (cf.order.length) { var at = {}; cf.order.forEach(function (k, i) { k = colorHex(k); if (at[k] == null) at[k] = i; }); hexes = hexes.map(function (h, i) { return [at[h] == null ? 1e6 + i : at[h], h]; }).sort(function (a, b) { return a[0] - b[0]; }).map(function (x) { return x[1]; }); }
-    return hexes.map(function (h) { var ks = colorKeys(h); return ks[1] && !code[h] ? ks[1] : h; });
+    return inOrder(byUse(hexes, use), cf.order).map(function (h) { var ks = colorKeys(h); return ks[1] && !code[h] ? ks[1] : h; });
   }
   // The events with this color that can be edited (read-only calendars can't).
   function eventsOfColor(hex) { var all = evAll(); return Object.keys(all).filter(function (id) { var e = all[id]; return e.color && !e.ro && colorHex(e.color) === hex; }); }
@@ -4858,45 +4866,69 @@
     });
     return { patch: patch, n: ids.length };
   }
-  // Changes (to = the new color) or deletes (to = '') a color of the list, on every event that has it. One step for Ctrl/⌘+Z.
+  // ---- the notes' colors: the app's 8, your own, and any a note has ----
+  function noteColor(n) { return String(n.color || COLORS[6]).toLowerCase(); }
+  // The first time, the list starts as the old row of circles (same colors, same order). Written with the oldest possible date,
+  // so a list already changed on another device always wins over it. Not an undo step.
+  function startNoteColors() {
+    if ((S.state.cfg || {})[NOTE_PAL.id]) return;
+    var n = usedCount('color'), row = byUse(COLORS.concat(savedColors().map(function (c) { return c.toLowerCase(); }), Object.keys(n)), n).filter(function (h) { return /^#[0-9a-f]{6}$/.test(h); }), was = S.undoing;
+    S.undoing = true; try { apply(E.opPut('cfg', { id: NOTE_PAL.id, list: row.filter(function (c) { return COLORS.indexOf(c) < 0; }), order: row, hide: [] }, by(), 1)); } finally { S.undoing = was; }
+  }
+  function noteColorList() {
+    var cf = colorCfg(NOTE_PAL), use = {}, hid = {};
+    cf.hide.forEach(function (k) { hid[k] = 1; });
+    live('notes').forEach(function (x) { var h = noteColor(x); use[h] = (use[h] || 0) + 1; });
+    return inOrder(byUse(COLORS.concat(cf.list, Object.keys(use)), use), cf.order).filter(function (h) { return !hid[h] && /^#[0-9a-f]{6}$/.test(h); });
+  }
+  function notesOfColor(hex) { return live('notes').filter(function (x) { return noteColor(x) === hex; }); }
+  function recolorNotes(hex, to) {
+    var patch = {}, L = notesOfColor(hex);
+    L.forEach(function (x) { mergePatch(patch, E.opPut('notes', Object.assign({}, x, { color: to, anchor: x.anchor || x.ts }), by(), now())); });   // anchor: the pop-up times stay the same
+    return { patch: patch, n: L.length };
+  }
+  // What the color grid works on. max = how many show before "Expand" (rows of 8).
+  var EV_PAL = { id: 'colors', max: 24, one: 'event', many: 'events', list: evColorList, uses: eventsOfColor, recolor: recolorPatch },
+    NOTE_PAL = { id: 'noteColors', max: 16, one: 'note', many: 'notes', list: noteColorList, uses: notesOfColor, recolor: recolorNotes };
+  // Changes (to = the new color) or deletes (to = '') a color of the list, on every event (or note) that has it. One step for Ctrl/⌘+Z.
   function changeColor(hex, to, o) {
-    var cf = colorCfg(), L = evColorList(), white = '#ffffff', seen = {}, r = to || hex !== white ? recolorPatch(hex, to || white, o.avoid) : { patch: {}, n: 0 };
+    var p = o.pal || EV_PAL, cf = colorCfg(p), L = p.list(), white = '#ffffff', seen = {}, r = to || hex !== white ? p.recolor(hex, to || white, o.avoid) : { patch: {}, n: 0 };
     cf.order = L.map(function (k) { return colorHex(k) === hex ? to : k; }).filter(function (k) { var h = colorHex(k); return h && !seen[h] && (seen[h] = 1); });
     cf.list = cf.list.filter(notColor(hex)); cf.hide = cf.hide.filter(notColor(hex)).concat(colorKeys(hex));
     if (to) { cf.hide = cf.hide.filter(notColor(to)); if (!cf.list.some(function (k) { return colorHex(k) === to; })) cf.list.push(to); }
-    apply(mergePatch(r.patch, colorCfgPatch(cf))); S.ev = null; S.evIx = null;
+    apply(mergePatch(r.patch, colorCfgPatch(cf, p))); S.ev = null; S.evIx = null;
     if (o.recolored) o.recolored(hex, to || white);
-    if (r.n) toast('🎨 ' + r.n + (r.n === 1 ? ' event' : ' events') + (to ? ' changed color' : ' turned white'));
+    if (r.n) toast('🎨 ' + r.n + ' ' + (r.n === 1 ? p.one : p.many) + (to ? ' changed color' : ' turned white'));
   }
-  // The color grid (event editor and "Edit colors"): drag a box to move it, ✕ deletes the color. Clicking picks it
-  // (o.pick) or changes it on every event (no o.pick). The first 24 show; "Expand" shows the rest.
-  var GRID_N = 24;
+  // The color grid (event and note editors, and "Edit colors"): drag a box to move it, ✕ deletes the color. Clicking picks it
+  // (o.pick) or changes it on every event or note (no o.pick). o.pal = whose colors. The first rows show; "Expand" shows the rest.
   function colorGrid(host, o) {
-    var open = false, d = null, dropped = 0;
+    var open = false, d = null, dropped = 0, P = o.pal || EV_PAL;
     host.classList.add('cg');
     function draw() {
-      var L = evColorList(), cur = o.cur ? colorHex(o.cur()) : '';
+      var L = P.list(), cur = o.cur ? colorHex(o.cur()) : '';
       if (cur && !L.some(function (k) { return colorHex(k) === cur; })) L.unshift(cur);
-      var more = L.length - GRID_N;
+      var more = L.length - P.max;
       host.innerHTML = '<div class="cg-g">' + L.map(function (k, i) {
         var h = colorHex(k);
-        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= GRID_N && !open ? ' hidden' : '') + ' title="' + esc(GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(h) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
+        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= P.max && !open ? ' hidden' : '') + ' title="' + esc(GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(h) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
       }).join('') + '</div>' + (more > 0 ? '<button type="button" class="cg-more">' + (open ? 'Collapse' : 'Expand · ' + more + ' more') + '</button>' : '') + (L.length ? '' : '<p class="muted">No colors on the list.</p>');
       if (o.drawn) o.drawn();
     }
     var changed = function () { draw(); if (o.changed) o.changed(); };
+    var recolor = function (h, to) { var clean = edBase && !edDirty(); changeColor(h, to, o); changed(); if (clean) edBase.sig = edSig(edBase.f); };   // saved already: nothing to discard in the editor behind
     var act = function (box) {
       var k = box.getAttribute('data-k'), h = colorHex(k);
       if (o.pick) { o.pick(k); return draw(); }
-      pickColor(h, function (c) { c = c.toLowerCase(); if (c !== h) { changeColor(h, c, o); changed(); } });
+      pickColor(h, function (c) { c = c.toLowerCase(); if (c !== h) recolor(h, c); });
     };
     host.addEventListener('click', function (e) {
       if (Date.now() - dropped < 350) return;
       if (e.target.closest('.cg-more')) { open = !open; return draw(); }
       var box = e.target.closest('.cg-b'); if (!box) return;
       if (!e.target.closest('.cg-x')) return act(box);
-      var h = colorHex(box.getAttribute('data-k')), n = h === '#ffffff' ? 0 : eventsOfColor(h).length, del = function () { changeColor(h, '', o); changed(); };
-      if (n) confirmBox('Delete this color?', (n === 1 ? '1 event has it and turns' : n + ' events have it and turn') + ' white.', 'Delete', del, true); else del();
+      var h = colorHex(box.getAttribute('data-k')), n = h === '#ffffff' ? 0 : P.uses(h).length, del = function () { recolor(h, ''); };
+      if (n) confirmBox('Delete this color?', (n === 1 ? '1 ' + P.one + ' has it and turns' : n + ' ' + P.many + ' have it and turn') + ' white.', 'Delete', del, true); else del();
     });
     host.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('cg-b')) { e.preventDefault(); act(e.target); } });
     // Dragging: a mouse moves the box right away, a finger holds it first (so the page still scrolls).
@@ -4920,7 +4952,7 @@
       document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', stop); document.removeEventListener('pointercancel', stop); document.removeEventListener('touchmove', hold);
       if (!was.on) return;
       was.ghost.remove(); dropped = Date.now();
-      if (e && e.type === 'pointerup') { var cf = colorCfg(); cf.order = [].map.call(host.querySelectorAll('.cg-b'), function (b) { return b.getAttribute('data-k'); }); apply(colorCfgPatch(cf)); }
+      if (e && e.type === 'pointerup') { var cf = colorCfg(P); cf.order = [].map.call(host.querySelectorAll('.cg-b'), function (b) { return b.getAttribute('data-k'); }); apply(colorCfgPatch(cf, P)); }
       changed();
     }
     host.addEventListener('pointerdown', function (e) {
@@ -4933,16 +4965,16 @@
     draw();
     return { draw: draw, open: function () { open = true; draw(); } };
   }
-  // "Edit colors" (event editor): the same grid; a click changes the color. Every change is saved at once.
+  // "Edit colors" (event and note editors): the same grid; a click changes the color. Every change is saved at once.
   function colorManager(o) {
-    var pop = popCard('pop-colors', '<h3>Colors</h3><p class="muted">Click a color to change it on all its events. Drag to reorder.</p><div class="cm-list"></div>' +
+    var P = o.pal || EV_PAL, pop = popCard('pop-colors', '<h3>Colors</h3><p class="muted">Click a color to change it on all its ' + P.many + '. Drag to reorder.</p><div class="cm-list' + (P.max === 16 ? ' cm-8' : '') + '"></div>' +
       '<div class="pop-act"><button type="button" class="btn ghost" data-cm="reset" title="Show every color again, the ones used most first">Reset</button><button type="button" class="btn" data-cm="new">＋ New</button><span class="sp"></span><button type="button" class="btn primary" data-cm="done">Done</button></div>');
     var grid = colorGrid(pop.box.querySelector('.cm-list'), o);
     pop.box.addEventListener('click', function (e) {
       var b = e.target.closest('[data-cm]'), w = b && b.getAttribute('data-cm'); if (!w) return;
       if (w === 'done') pop.close();
-      else if (w === 'reset') { var cf = colorCfg(); cf.hide = []; cf.order = []; apply(colorCfgPatch(cf)); grid.draw(); o.changed(); }
-      else if (w === 'new') pickColor('', function (c) { saveColor(c); grid.open(); o.changed(); });
+      else if (w === 'reset') { var cf = colorCfg(P); cf.hide = []; cf.order = []; apply(colorCfgPatch(cf, P)); grid.draw(); o.changed(); }
+      else if (w === 'new') pickColor('', function (c) { saveColor(c, P); grid.open(); o.changed(); });
     });
   }
 
