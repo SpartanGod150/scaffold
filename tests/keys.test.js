@@ -12,7 +12,7 @@ is('Escape', { view: 'quick' }, '', 'already on Quick Access');
 is('Escape', { menu: true, layer: true, editor: true }, 'menu', 'a menu first');
 is('Escape', { layer: true, editor: true, pv: true }, 'layer', 'then the pop-up on top');
 is('Escape', { editor: true, pv: true }, 'editor', 'then the editor');
-is('Escape', { editor: true, dirty: true }, '', 'unsaved changes stay');
+is('Escape', { editor: true, dirty: true }, 'discard', 'unsaved changes: ask first');
 is('Escape', { pv: true, sel: true }, 'pv', 'picking the time of an event');
 is('Escape', { tplEdit: true }, 'tplCancel', 'the template editor asks when something changed');
 is('Escape', { typing: true }, 'blur', 'leaves the text box first');
@@ -31,6 +31,11 @@ is('Enter', {}, '', 'a tab with nothing open');
 // Numbers
 is('1', {}, 'tab', 'first tab'); is('5', { view: 'quick' }, 'tab', 'from Quick Access'); is('6', {}, '', 'no sixth tab');
 ['menu', 'layer', 'editor', 'pv', 'drag', 'typing', 'tplEdit', 'blocked'].forEach((x) => is('3', { [x]: true }, '', x));
+// Arrows, S, H and ?
+is('ArrowLeft', { view: 'calendar' }, 'calPrev', 'calendar'); is('ArrowRight', { view: 'calendar', sel: true }, 'calNext', 'calendar with picked events');
+is('ArrowLeft', {}, '', 'another tab'); is('ArrowLeft', { view: 'calendar', tpl: true }, '', 'templates'); is('ArrowRight', { view: 'calendar', inField: true }, '', 'a slider or a choice uses them');
+is('s', {}, 'settings', 'settings'); is('h', {}, 'keys', 'the list'); is('?', { view: 'quick' }, 'keys', 'the list'); is('n', {}, '', 'not a shortcut');
+['s', 'h', '?', 'ArrowLeft'].forEach((k) => ['menu', 'layer', 'editor', 'pv', 'drag', 'typing', 'tplEdit', 'blocked'].forEach((x) => is(k, { view: 'calendar', [x]: true }, '', x)));
 // Lock, reminder, pop-up note: nothing gets past them
 ['Escape', 'Enter', '1', '3', '5'].forEach((k) => { is(k, { blocked: true }, '', 'blocked'); is(k, { blocked: true, pv: true, pick: true, sel: true }, '', 'blocked, whatever is behind'); });
 is('Enter', { blocked: true, layer: true, primary: true }, 'swallow', 'no confirming over a lock or reminder');

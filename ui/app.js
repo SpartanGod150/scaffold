@@ -237,12 +237,12 @@
     e.preventDefault();
     if (e.code === 'KeyZ' && !e.shiftKey) undoStep(); else redoStep();
   });
-  // ---------- keyboard: Esc, Enter and 1-5 (user, 2026-12-23) ----------
+  // ---------- keyboard: Esc, Enter, 1-5, arrows, S, H / ? (user, 2026-12-23) ----------
   // One place decides for the whole program. Esc closes the top thing only; with nothing open it goes to Quick Access. Enter goes
-  // on or confirms. 1-5 open the tabs in the order of the bar. Lock screens, reminders and pop-up notes ignore all of them.
+  // on or confirms. 1-5 open the tabs in the order of the bar, S Settings, H or ? the list (openKeys: keep it in step). Lock screens, reminders and pop-up notes ignore all of them.
   // keyAct only decides (tests/keys.test.js runs it alone); keyRun looks at the screen and does it. Drop-down lists and the
   // editors' Enter / Backspace steps (wireTabs) handle their keys first.
-  var ENTER_OK = /^(▶ Start|Turn on|Make it longer)$/;   // confirmations that delete, stop or undo something wait for a click
+  var ENTER_OK = /^(▶ Start|Turn on|Make it longer|Discard|Leave)$/;   // confirmations that delete, stop or undo something wait for a click
   /*keyAct*/
   function keyAct(k, c) {
     if (k === 'Escape') {
@@ -251,7 +251,7 @@
       if (c.drag) return '';
       if (c.layer) return 'layer';
       if (c.blocked) return '';
-      if (c.editor) return c.dirty ? '' : 'editor';   // unsaved changes: nothing yet, the user decides
+      if (c.editor) return c.dirty ? 'discard' : 'editor';   // unsaved changes: ask first
       if (c.pv) return 'pv';
       if (c.typing) return 'blur';
       if (c.tplEdit) return 'tplCancel';
@@ -262,8 +262,10 @@
       if (c.layer) return c.native ? '' : c.blocked || c.held || !c.primary ? 'swallow' : 'confirm';   // never the button underneath
       return !c.blocked && !c.menu && !c.drag && !c.editor && c.pv && c.pick && !c.typing && !c.onButton ? 'pvNext' : '';
     }
-    if (/^[1-9]$/.test(k)) return c.blocked || c.menu || c.drag || c.layer || c.editor || c.pv || c.tplEdit || c.typing || +k > c.tabs ? '' : 'tab';
-    return '';
+    if (c.blocked || c.menu || c.drag || c.layer || c.editor || c.pv || c.tplEdit || c.typing) return '';
+    if (/^[1-9]$/.test(k)) return +k > c.tabs ? '' : 'tab';
+    if (k === 'ArrowLeft' || k === 'ArrowRight') return c.view === 'calendar' && !c.tpl && !c.inField ? k === 'ArrowLeft' ? 'calPrev' : 'calNext' : '';
+    return k === 's' ? 'settings' : k === 'h' || k === '?' ? 'keys' : '';
   }
   /*/keyAct*/
   function typingIn(t) { return !!t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.nodeName) || (t.nodeName === 'INPUT' && !/^(checkbox|radio|button|submit|range)$/.test(t.type))); }
@@ -283,13 +285,15 @@
   }).observe($modal, { childList: true });
   function edDirty() { return !!edBase && !S.calSheet && (edBase.dirty || (edBase.sig != null && edBase.sig !== edSig(edBase.f))); }
   document.addEventListener('keydown', function (e) {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !/^(Escape|Enter|[1-9])$/.test(e.key)) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;   // caps lock
+    if (!/^(Escape|Enter|[1-9]|ArrowLeft|ArrowRight|s|h|\?)$/.test(k) || (e.shiftKey && k !== '?')) return;   // ? needs Shift on most keyboards
     var t = e.target, layer = topLayer(), tabs = $app.querySelectorAll('nav.tabs .tab'), typing = typingIn(t), onButton = !!(t && t.closest && t.closest('button, a, summary'));
     var primary = layer && layer.querySelector('[data-yes], [data-ok], [data-use], .modal-actions .btn.primary:not([data-keep])');
-    var act = keyAct(e.key, {
+    var act = keyAct(k, {
       menu: !!document.getElementById('cal-menu'), qaDrag: !!S.qaCancel, drag: !!S.dragging, layer: !!layer,
       blocked: !$app.querySelector('main.view'),   // lock, reminder, pop-up note, first-run setup
-      editor: !!$modal.querySelector('#editor'), dirty: e.key === 'Escape' && edDirty(), pv: !!S.pv, pick: !!(S.pv && S.pv.pick), tplEdit: !!(S.tpl && S.tpl.ed && S.view === 'calendar'),
+      editor: !!$modal.querySelector('#editor'), dirty: e.key === 'Escape' && edDirty(), pv: !!S.pv, pick: !!(S.pv && S.pv.pick), tplEdit: !!(S.tpl && S.tpl.ed && S.view === 'calendar'), tpl: !!S.tpl, inField: !!t && t.nodeName === 'INPUT',
       sel: S.view === 'calendar' && selCount() > 0, view: S.view, typing: typing, onButton: onButton, tabs: tabs.length,
       native: !!layer && layer.contains(t) && (onButton || t.nodeName === 'TEXTAREA' || t.isContentEditable || (t.nodeName === 'INPUT' && !!t.form)),
       primary: !!primary && !primary.disabled, held: !!primary && primary.hasAttribute('data-held')
@@ -300,6 +304,11 @@
     else if (act === 'qaDrag') S.qaCancel();
     else if (act === 'layer') { if (layer._close) return layer._close(); if (layer.id === 'steps-box') return closeSteps(); var no = layer.querySelector('[data-no]'); if (no) no.click(); }
     else if (act === 'editor') $modal.querySelector('[data-close]').click();
+    else if (act === 'discard') {
+      if (typing) t.blur();   // or typing would go on in the box behind the question
+      confirmBox('Discard changes?', 'What you changed here isn’t saved.', 'Discard', function () { var x = $modal.querySelector('[data-close]'); if (x) x.click(); }, true, true);
+      topLayer().addEventListener('click', function (ev) { if (typing && t.isConnected && !ev.target.closest('[data-yes]') && (ev.target === this || ev.target.closest('[data-no]'))) t.focus(); });
+    }
     else if (act === 'pv') pvClose();
     else if (act === 'blur') t.blur();
     else if (act === 'tplCancel') A.tplCancel();
@@ -307,8 +316,26 @@
     else if (act === 'quick') A.nav('quick');
     else if (act === 'confirm') primary.click();
     else if (act === 'pvNext') A.pvNext();
-    else if (act === 'tab') tabs[+e.key - 1].click();
+    else if (act === 'tab') tabs[+k - 1].click();
+    else if (act === 'calPrev' || act === 'calNext') A[act]();
+    else if (act === 'settings') A.nav('settings');
+    else if (act === 'keys') openKeys();
   });
+
+  // The list of shortcuts (H or ?). Only what exists: change it together with the keys.
+  function openKeys() {
+    var mac = /Mac|iP(hone|ad)/.test(navigator.platform), mod = mac ? '⌘ ' : 'Ctrl ', sh = mod + (mac ? '⇧ ' : 'Shift '), al = mod + (mac ? '⌥ ' : 'Alt '), desk = PLATFORM === 'desktop', n = $app.querySelectorAll('nav.tabs .tab').length;
+    var sec = function (t, L) { return '<h3>' + t + '</h3><dl class="keys">' + L.map(function (x) { return '<dt>' + x[0].split('|').map(function (k) { return '<kbd>' + k + '</kbd>'; }).join(' ') + '</dt><dd>' + x[1] + '</dd>'; }).join('') + '</dl>'; };
+    var el = document.createElement('div'); el.className = 'modal-bg top-layer';
+    el.innerHTML = '<div class="modal small"><h2>Shortcuts</h2>' +
+      sec('Anywhere', [['1|–|' + n, 'Open a tab'], ['Esc', 'Close or cancel. Nothing open: Quick Access'], ['Enter', 'Confirm or continue'], ['S', 'Settings'], ['H|?', 'This list'], [mod + 'Z', 'Undo'], [mod + 'Y', 'Redo']].concat(desk ? [[(mac ? '⌘ ⌥ ⇧ ' : 'Ctrl Alt Shift ') + 'K', 'Emergency stop']] : [])) +
+      sec('Calendar', [['←|→', 'Previous / next']].concat(desk ? [[mod + 'C', 'Copy the picked events'], [mod + 'V', 'Paste them'], ['Delete', 'Delete the picked events']] : [])) +
+      sec('Editors', [['Enter', 'Next step. On the last one: save'], ['Backspace', 'Back one step, when not typing'], ['Enter', 'In small tasks: new line']]) +
+      sec('In a text', [[mod + 'B', '<b>Bold</b>'], [mod + 'I', '<i>Italic</i>'], [mod + 'U', '<u>Underline</u>'], [sh + 'X', '<s>Strikethrough</s>'], [sh + '8', 'Bullet list'], [sh + '7', 'Numbered list'], [sh + '9', 'Checklist'], [al + '1|' + al + '2', 'Headings'], [al + '0', 'Normal text'], ['Tab|' + (mac ? '⇧ ' : 'Shift ') + 'Tab', 'Indent / outdent']]) +
+      '<div class="modal-actions"><span class="sp"></span><button class="btn primary" data-no>Close</button></div></div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', function (e) { if (e.target.closest('[data-no]') || e.target === el) el.remove(); });
+  }
 
   function item(id) { return S.r.items.filter(function (i) { return i.id === id; })[0]; }
   function taskColor(t) { return (t && t.color) || '#7c9cff'; }
@@ -510,7 +537,7 @@
     tplInfo: function () { tplInfoBox(S.tpl.ed, 'OK', function (t) { S.tpl.ed = t; S.tpl.dirty = true; render(); }); },
     tplCopy: function () { tplCopyDay(); },
     tplPage: function (n) { S.tpl.page = (S.tpl.page || 0) + (+n); render(); },
-    tplCancel: function () { var out = function () { S.tpl = S.tpl.back ? null : { ed: null }; render(); }; if (S.tpl.dirty) confirmBox('Leave without saving?', S.tpl.isNew ? 'This template isn’t saved yet.' : 'Your changes to this template will be lost.', 'Leave', out, true); else out(); },
+    tplCancel: function () { var out = function () { S.tpl = S.tpl.back ? null : { ed: null }; render(); }; if (S.tpl.dirty) confirmBox('Leave without saving?', S.tpl.isNew ? 'This template isn’t saved yet.' : 'Your changes to this template will be lost.', 'Leave', out, true, true); else out(); },
     tplSave: function () { tplSave(); },
     chainAdd: function () { tplItemEdit({ len: 60 }, true); },
     chainLen: function (i, by5) { var x = tplItem(i); x.len = Math.max(5, Math.min(1435, (by5 > 0 ? Math.floor(x.len / 5) : Math.ceil(x.len / 5)) * 5 + (+by5))); S.tpl.dirty = true; render(); },
@@ -2308,7 +2335,7 @@
     function next() {
       var t = tabs(), i = cur(); if (i >= t.length - 1) return false;
       show(t[i + 1].getAttribute('data-etab'));
-      if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] .dd'); if (el) el.focus(); }
+      if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] .dd'); if (el && el.classList.contains('dd')) { if (document.activeElement) document.activeElement.blur(); } else if (el) el.focus(); }   // on a list, Enter would open it instead of going on
       return true;
     }
     function prev() {
@@ -2329,7 +2356,9 @@
         if (!inForm && !idle) return;
         if (e.key === 'Enter') {
           if (inForm && (t.tagName !== 'INPUT' || t.type === 'submit' || t.type === 'button')) return;
-          if (next()) e.preventDefault(); return;
+          if (next()) e.preventDefault();
+          else if (save) { e.preventDefault(); if (!e.repeat) save.click(); }   // the last tab: the same as pressing Save
+          return;
         }
         if (inForm && (t.isContentEditable || t.tagName === 'SELECT' || (/^(INPUT|TEXTAREA)$/.test(t.tagName) && !/^(checkbox|radio|button|submit|range)$/.test(t.type) && t.value !== ''))) return;   // typing: Backspace edits the text
         if (prev()) e.preventDefault();
@@ -4391,10 +4420,10 @@
       tick(); timer = setInterval(tick, 1000);
     }, function (e) { body.innerHTML = '<p>⚠️ Couldn’t reach the sync server: ' + esc(e.message || 'no connection') + '</p><button class="btn" data-new>Try again</button>'; });
   }
-  function confirmBox(title, text, ok, fn, danger) {
+  function confirmBox(title, text, ok, fn, danger, enter) {   // enter: a red button that Enter may press anyway
     var el = document.createElement('div');
     el.className = 'modal-bg top-layer';
-    el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-yes' + (danger || !ENTER_OK.test(ok) ? ' data-held' : '') + '>' + esc(ok) + '</button></div></div>';
+    el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-yes' + ((danger && !enter) || !ENTER_OK.test(ok) ? ' data-held' : '') + '>' + esc(ok) + '</button></div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (e) {
       if (e.target.closest('[data-yes]')) { el.remove(); fn(); }

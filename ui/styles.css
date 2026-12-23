@@ -1030,3 +1030,6 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .ty-pick + .ty-q { margin-top: 18px; }
 .ty-mode { margin-top: 14px; }
 .cx-ed .cx-list { margin-top: 8px; font-weight: 400; }
+.keys { display: grid; grid-template-columns: 128px 1fr; gap: 8px 14px; margin: 6px 0 16px; align-items: center; }
+.keys dt { white-space: nowrap; } .keys dd { margin: 0; }
+.keys kbd { display: inline-block; min-width: 26px; padding: 3px 7px; text-align: center; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
