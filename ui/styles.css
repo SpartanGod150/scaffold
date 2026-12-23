@@ -1078,21 +1078,20 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 }
 @media (min-width: 860px) and (max-height: 640px) { .ne .rte-b { height: 36px; } }
 
-/* ---- calendar header on phones: two rows (.ch-a or .ch-b; t1-t3 = steps of fitHead) ---- */
-.ch-v, .ch-mode, .ch-s, .ch-t svg, .cal-cals-btn svg, .ch-tp svg { display: none; }
+/* ---- calendar header on phones: two rows (t1-t3 = steps of fitHead) ---- */
+.ch-mode, .ch-s, .cal-cals-btn svg, .ch-tp svg { display: none; }
 @media (max-width: 560px) {
-  .ch-a .cal-top, .ch-b .cal-top { gap: 6px; margin: 2px 0 6px; } .ch-a .cal-top h2, .ch-b .cal-top h2 { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
-  .ch-a .cal-top h2 > span:not(.day-tag), .ch-b .cal-top h2 > span:not(.day-tag) { flex: none; } .ch-a h2 .day-tag, .ch-b h2 .day-tag { flex: 0 1 auto; min-width: 28px; }
-  .ch-a .cal-top .row-btns, .ch-b .cal-top .row-btns { flex: none; gap: 4px; }
-  .ch-a .cal-top .btn, .ch-b .cal-top .btn, .ch-a .cal-bar .btn, .ch-b .cal-bar .btn { min-height: 44px; min-width: 44px; padding: 4px 10px; margin: 0; white-space: nowrap; }
-  .ch-a .cal-bar, .ch-b .cal-bar { flex-wrap: nowrap; gap: 5px; margin-bottom: 8px; } .ch-a .cal-acts, .ch-b .cal-acts { gap: 5px; flex: none; }
-  .ch-a .cal-bar > *, .ch-b .cal-bar > * { flex: none; }
+  .ch-a .cal-top { gap: 6px; margin: 2px 0 6px; } .ch-a .cal-top h2 { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+  .ch-a .cal-top h2 > span:not(.day-tag) { flex: none; } .ch-a h2 .day-tag { flex: 0 1 auto; min-width: 28px; }
+  .ch-a .cal-top .row-btns { flex: none; gap: 4px; }
+  .ch-a .cal-top .btn, .ch-a .cal-bar .btn { min-height: 44px; min-width: 44px; padding: 4px 10px; margin: 0; white-space: nowrap; }
+  .ch-a .cal-bar { flex-wrap: nowrap; gap: 5px; margin-bottom: 8px; } .ch-a .cal-bar > * { flex: none; } .ch-a .cal-acts { gap: 5px; }
   .ch-a .seg { padding: 0; } .ch-a .seg-b { min-height: 44px; min-width: 44px; padding: 4px 8px; }
-  .ch-a .ch-m, .ch-b .seg { display: none; } .ch-a .ch-mode, .ch-b .ch-mode, .ch-b .ch-v { display: inline-flex; }
-  .ch-mode svg, .ch-a .cal-cals-btn svg, .ch-a .ch-tp svg, .cal-top.t1 .ch-t svg { display: block; width: 21px; height: 21px; }
-  .ch-a .cal-cals-btn span, .ch-a .ch-tp span { display: none; } .ch-a .cal-cals-btn, .ch-a .ch-tp, .ch-mode { width: 44px; padding: 0 !important; }
+  .ch-a .ch-m { display: none; } .ch-a .ch-mode { display: inline-flex; }
+  .ch-mode svg, .ch-a .cal-cals-btn svg, .ch-a .ch-tp svg { display: block; width: 21px; height: 21px; }
+  .ch-a .cal-cals-btn span, .ch-a .ch-tp span { display: none; } .ch-a .cal-cals-btn, .ch-a .ch-tp, .ch-a .ch-mode { width: 44px; padding: 0; }
   .cal-top.t1 .ch-l, .cal-bar.t1 .ch-ev span { display: none; } .cal-top.t1 .ch-s { display: inline; }
-  .ch-b .cal-top.t2 .ch-t span { display: none; } .ch-b .cal-top.t1:not(.t2) .ch-t svg { display: none; } .ch-a .ch-t svg { display: none !important; }
-  .cal-top.t2 h2 { font-size: 16px; } .cal-top.t3 h2 { font-size: 13px; letter-spacing: -.02em; } .cal-top.t3 .btn { font-size: 12px; padding: 4px 6px !important; }
-  .cal-bar.t2, .cal-bar.t2 .cal-acts { gap: 4px; } .cal-bar.t2 .seg { gap: 0; } .cal-bar.t2 .btn, .cal-bar.t2 .seg-b { font-size: 12px; padding: 4px; } .cal-bar.t3 .btn, .cal-bar.t3 .seg-b { font-size: 10.5px; padding: 4px 2px; }
+  .cal-top.t2 h2 { font-size: 16px; } .cal-top.t3 h2 { font-size: 13px; letter-spacing: -.02em; } .ch-a .cal-top.t3 .btn { font-size: 12px; padding: 4px 6px; }
+  .cal-bar.t2, .cal-bar.t2 .cal-acts { gap: 4px; } .cal-bar.t2 .seg { gap: 0; } .ch-a .cal-bar.t2 .btn, .ch-a .cal-bar.t2 .seg-b { font-size: 12px; padding: 4px; }
+  .ch-a .cal-bar.t3 .btn, .ch-a .cal-bar.t3 .seg-b { font-size: 10.5px; padding: 4px 2px; }
 }
