@@ -15,6 +15,13 @@ const Updater = require('./updater.js');
 const KeepAlive = require('./keepalive.js');
 const UPDATE_CFG = (() => { try { return require('./ui/update.json'); } catch (e) { return {}; } })();
 
+// Nothing the user sees may say Electron (user, 2026-12-23): the plain Electron program refuses to run Scaffold. Tests use the
+// packaged "Scaffold Test" (npm start), which is always a dev copy with its own data and can load a test script.
+if (!app.isPackaged) { console.error('Run "npm start": it builds and opens Scaffold Test, never the plain Electron program.'); process.exit(1); }
+if (app.getName() === 'Scaffold Test') {
+  process.env.SCAFFOLD_DEV = '1';
+  if (process.env.SCAFFOLD_TEST_SCRIPT) { global.__scaffoldDir = __dirname; require(process.env.SCAFFOLD_TEST_SCRIPT); }
+}
 if (process.env.SCAFFOLD_DEV) app.setPath('userData', process.env.SCAFFOLD_DATA || (app.getPath('userData') + '-dev'));   // SCAFFOLD_DATA: run several test devices
 if (process.platform === 'win32') app.setAppUserModelId('Scaffold');   // Windows notifications and the taskbar group show this name, not "electron.app…"
 const GOT_LOCK = !!process.env.SCAFFOLD_DATA || app.requestSingleInstanceLock();
@@ -35,8 +42,11 @@ const STOP_F = path.join(DATA, 'STOP');           // creating this file triggers
 const KA = KeepAlive.flags(DATA);
 const KEEPALIVE_ON = !process.env.SCAFFOLD_DEV || !!process.env.SCAFFOLD_KEEPALIVE_TEST;
 const AUTO_START = process.argv.includes('--background') || (process.platform === 'darwin' && (() => { try { return app.getLoginItemSettings().wasOpenedAtLogin; } catch (e) { return false; } })());
+// Mac: opened by hand, the window opens. Quiet: after a login, an update or a restart by the keep-alive.
+let QUIET = true;
 if (GOT_LOCK) {
   if (fs.existsSync(KA.quit)) { if (AUTO_START) app.exit(0); else try { fs.unlinkSync(KA.quit); } catch (e) {} }
+  QUIET = AUTO_START || fs.existsSync(KA.updating) || require('os').uptime() < 180;
   try { fs.unlinkSync(KA.updating); } catch (e) {}
 }
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -238,8 +248,23 @@ app.on('browser-window-created', (e, w) => {
 function webPrefs() { return { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }; }
 function loadUI(win, mode, task) { win.loadFile(UI, { query: { mode: mode || 'main', task: task || '' } }); }
 
+// Mac: Scaffold is an app like any other (user, 2026-12-23): in the Dock whenever it runs, with its own menu at the top.
+// While a reminder, note or lock shows, macOS takes the icon away (that is what lets them appear over full-screen apps),
+// so it is put back when they close. Showing the icon never opens a window or takes the focus.
+let dockT = null;
+const aliveWin = (w) => !!w && !w.isDestroyed();
+function overWins() { return [popupWin, noteWin, lockWin, closeWin].filter(aliveWin); }
+function syncDock() {
+  if (process.platform !== 'darwin' || !app.dock || quitting) return;
+  const over = overWins();
+  if (over.length) { if (app.isHidden()) app.show(); }   // Hide must not put a reminder or a lock away
+  else if (!app.dock.isVisible()) app.dock.show();
+}
+function dockSoon() { clearTimeout(dockT); dockT = setTimeout(syncDock, 300); }   // after the windows settled
+app.on('browser-window-created', (e, w) => { dockSoon(); w.on('closed', dockSoon); });
+
 function showMain() {
-  if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); return; }
+  if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); return; }
   mainWin = new BrowserWindow({ width: 980, height: 760, minWidth: 380, minHeight: 520, backgroundColor: '#0f1117', title: 'Scaffold', autoHideMenuBar: true, webPreferences: webPrefs() });
   loadUI(mainWin, 'main');
   mainWin.once('ready-to-show', () => { mainWin.maximize(); mainWin.show(); mainWin.focus(); try { app.focus({ steal: true }); } catch (e) {} });
@@ -654,6 +679,48 @@ app.on('second-instance', (e, argv) => { if (!(argv || []).includes('--backgroun
 app.on('render-process-gone', (e, wc) => { if (quitting) return; setTimeout(() => { try { if (!quitting && !wc.isDestroyed()) wc.reload(); } catch (x) {} }, 1000); });   // a crashed window reloads itself
 process.on('uncaughtException', (e) => { console.error('uncaught', e); });   // never die on a stray error
 app.on('window-all-closed', (e) => { /* stay in the tray */ });
+// Mac: a click on the Dock icon (or opening Scaffold again) opens its window. Not while starting: that must stay quiet.
+let dockReady = false, sysOff = false;
+app.on('activate', () => { if (dockReady && !quitting && process.platform === 'darwin' && !(mainWin && !mainWin.isDestroyed() && mainWin.isVisible())) showMain(); });
+// The usual ways to quit (Cmd+Q, the app's menu, the Dock's menu) do what "Quit Scaffold on this computer" does, except while a
+// lock, a mode or a note is on: then they only close the window, so a quick Cmd+Q is no way around them.
+// Logging out or shutting down is not a quit.
+function holding() {
+  const now = Date.now(), full = Object.assign({}, state, { gev }), r = Engine.compute(full, now);
+  if (r.paused) return '';
+  return r.lock ? 'a lock is on' : Engine.activeMode(full, now) ? 'a mode is on' : r.notes.length ? 'a note is waiting' : overWins().length ? 'a reminder is open' : '';
+}
+function macQuit() {
+  let why = ''; try { why = holding(); } catch (e) {}
+  if (!why) { quitApp(); return; }
+  [mainWin, waWin].filter(aliveWin).forEach((w) => w.close());
+  notify('Scaffold is still running', 'It can\u2019t be quit this way while ' + why + '.');
+}
+const ownWin = () => { const w = BrowserWindow.getFocusedWindow(); return w && (w === mainWin || w === waWin) ? w : null; };   // reminders and locks have their own buttons
+function openSettings() {
+  const go = () => mainWin.webContents.executeJavaScript("(function(){var g=document.querySelector('.gear[data-id=settings]');if(!g)return;var r=g.getBoundingClientRect(),e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);if(e&&g.contains(e))g.click();})()").catch(() => {});   // not under an open pop-up
+  const fresh = !aliveWin(mainWin); showMain();
+  if (fresh) mainWin.webContents.once('did-finish-load', () => setTimeout(() => { if (aliveWin(mainWin)) go(); }, 300)); else go();
+}
+function macMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Scaffold', submenu: [
+      { role: 'about', label: 'About Scaffold' }, { type: 'separator' },
+      { label: 'Settings…', accelerator: 'Cmd+,', click: openSettings }, { type: 'separator' },
+      { label: 'Open Scaffold', click: showMain }, { label: 'Emergency stop', click: emergencyStop }, { type: 'separator' },
+      { label: 'Hide Scaffold', accelerator: 'Cmd+H', click: () => { if (!overWins().length) app.hide(); else if (aliveWin(mainWin)) mainWin.minimize(); } },
+      { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+      { label: 'Quit Scaffold', accelerator: 'Cmd+Q', click: macQuit }] },
+    { role: 'editMenu' },
+    { label: 'Window', role: 'window', submenu: [
+      { label: 'Minimize', accelerator: 'Cmd+M', click: () => { const w = ownWin(); if (w) w.minimize(); } },
+      { label: 'Zoom', click: () => { const w = ownWin(); if (w) { if (w.isMaximized()) w.unmaximize(); else w.maximize(); } } },
+      { label: 'Full Screen', accelerator: 'Ctrl+Cmd+F', click: () => { const w = ownWin(); if (w) w.setFullScreen(!w.isFullScreen()); } },
+      { label: 'Close', accelerator: 'Cmd+W', click: () => { const w = ownWin(); if (w) w.close(); } }, { type: 'separator' },
+      { role: 'front' }] }
+  ]);
+}
+app.on('before-quit', (e) => { if (process.platform === 'darwin' && !quitting && !sysOff && GOT_LOCK) { e.preventDefault(); macQuit(); } });
 app.on('before-quit', () => { app.allowQuit = true; hideLockWin(); guardUI.hideAsk(); if (guard) guard.release(); });
 
 app.whenReady().then(() => {
@@ -663,8 +730,9 @@ app.whenReady().then(() => {
   setTimeout(runUpdate, 60000);
   setInterval(runUpdate, 15 * 60000);
   setInterval(applyPendingUpdate, 60000);
-  safe('dock', () => { if (process.platform === 'darwin' && app.dock) app.dock.hide(); });
-  safe('menu', () => Menu.setApplicationMenu(Menu.buildFromTemplate([
+  safe('dock', () => { if (process.platform === 'darwin' && app.dock) { syncDock(); setInterval(syncDock, 2000); } });
+  setTimeout(() => { dockReady = true; }, 2000);
+  safe('menu', () => Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : Menu.buildFromTemplate([
     { label: 'Scaffold', submenu: [{ label: 'Open Scaffold', click: showMain }, { label: 'Emergency stop', click: emergencyStop }] },
     { role: 'editMenu' }
   ])));
@@ -672,12 +740,13 @@ app.whenReady().then(() => {
   safe('tray', () => { tray = new Tray(trayIcon()); tray.on('click', () => { if (process.platform !== 'darwin') showMain(); }); });
   safe('shortcut', () => globalShortcut.register('CommandOrControl+Alt+Shift+K', emergencyStop));
   safe('autostart', () => setAutostart(local.autostart));
+  powerMonitor.on('shutdown', () => { sysOff = true; setTimeout(() => { sysOff = false; }, 60000); });   // back to normal if the shutdown was cancelled
   if (KEEPALIVE_ON) {
     try { fs.unlinkSync(KA.guard); } catch (e) {}
     if (app.isPackaged) safe('keepalive-os', () => KeepAlive.removeOsJob());   // comes back only while a lock or mode runs (see keepAlive)
     powerMonitor.on('shutdown', () => { try { fs.writeFileSync(KA.updating, 'shutdown'); } catch (e) {} });   // logging out / shutting down: don't reopen
   }
-  safe('window', () => { if (local.firstRun) { local.firstRun = false; saveLocal(); showMain(); } else if (process.argv.includes('--show')) showMain(); });
+  safe('window', () => { if (local.firstRun) { local.firstRun = false; saveLocal(); showMain(); } else if (process.argv.includes('--show') || (process.platform === 'darwin' && !QUIET)) showMain(); });
   safe('sync', startSync);
   safe('modes', () => {
     guard = Modes.Guard({ Engine, getState: () => Object.assign({}, state, { gev }), local, saveLocal, get deviceId() { return local.deviceId; }, ui: guardUI });

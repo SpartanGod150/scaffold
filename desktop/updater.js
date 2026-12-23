@@ -144,7 +144,7 @@ function install(file) {
       `rm -rf ${q(bundle + '.old')}; mv ${q(bundle)} ${q(bundle + '.old')} && mv ${q(tmp + '/Scaffold.app')} ${q(bundle)} || mv ${q(bundle + '.old')} ${q(bundle)}`,
       `xattr -dr com.apple.quarantine ${q(bundle)} 2>/dev/null`,
       `rm -rf ${q(bundle + '.old')} ${q(tmp)} ${q(file)}`,
-      `open ${q(bundle)}`
+      `open -g ${q(bundle)}`   // quietly, behind what the user is doing
     ].join('\n'), { mode: 0o755 });
     spawn('/bin/sh', [sh], { detached: true, stdio: 'ignore' }).unref();
   }

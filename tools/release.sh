@@ -45,13 +45,14 @@ REL=release; rm -rf "$REL" desktop/dist; mkdir -p "$REL"
 ditto -c -k --keepParent desktop/dist/mac-arm64/Scaffold.app "$REL/Scaffold-mac-arm64.zip"
 ditto -c -k --keepParent desktop/dist/mac/Scaffold.app "$REL/Scaffold-mac-x64.zip"   # Intel Macs
 cp "desktop/dist/Scaffold-$NEW-win.zip" "$REL/Scaffold-win-x64.zip"
+node tools/brand-check.js desktop/dist/mac-arm64/Scaffold.app desktop/dist/mac/Scaffold.app desktop/dist/win-unpacked/Scaffold.exe   # stops the release if Electron's name or icon shows anywhere
 android/build.sh >/dev/null
 cp android/build/Scaffold.apk "$REL/Scaffold.apk"
 (cd "$REL" && shasum -a 256 Scaffold-mac-arm64.zip Scaffold-mac-x64.zip Scaffold-win-x64.zip Scaffold.apk > SHA256SUMS.txt)
 rm -rf desktop/dist/win-unpacked desktop/dist/mac   # disk is tight on this Mac
 
 echo "== publish"
-git add -A && git commit -qm "Release $NEW: $NOTES" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git tag "v$NEW" && git push -q origin HEAD --tags
+git add -A && git commit -qm "Release $NEW: $NOTES" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" && git tag "v$NEW" && git push -q origin HEAD --tags
 gh release create "v$NEW" --repo "$REPO" --draft --title "Scaffold $NEW" --notes "$NOTES" "$REL/Scaffold.apk" "$REL/SHA256SUMS.txt"   # hidden until every file is up
 RID=$(gh release view "v$NEW" --repo "$REPO" --json databaseId -q .databaseId); TOKEN=$(gh auth token)
 for f in Scaffold-mac-arm64.zip Scaffold-mac-x64.zip Scaffold-win-x64.zip; do   # big files: gh upload times out (HTTP 408), curl with a long timeout works

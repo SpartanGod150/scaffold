@@ -8,10 +8,11 @@
   "license": "UNLICENSED",
   "scripts": {
     "prepare-ui": "rm -rf ui && cp -R ../ui ui && cp ../shared/engine.js ../shared/gbridge.js ../shared/calsync.js ui/ && cp ../shared/update.json ui/update.json && (cp ../.secrets/google-oauth.json ui/google-client.json 2>/dev/null || true)",
-    "start": "npm run prepare-ui && SCAFFOLD_DEV=1 electron . --show",
+    "start": "npm run -s build-test && node test/run.js",
     "dist:mac": "npm run prepare-ui && electron-builder --mac dir --arm64",
     "dist:mac-x64": "npm run prepare-ui && electron-builder --mac dir --x64",
-    "dist:win": "npm run prepare-ui && electron-builder --win zip --x64"
+    "dist:win": "npm run prepare-ui && electron-builder --win zip --x64",
+    "build-test": "npm run -s prepare-ui && node test/build.js"
   },
   "build": {
     "appId": "com.scaffold.desktop",
@@ -45,7 +46,8 @@
     "win": {
       "icon": "assets/icon.png",
       "signExecutable": false
-    }
+    },
+    "afterPack": "./afterpack.js"
   },
   "devDependencies": {
     "electron": "^45.2.3",

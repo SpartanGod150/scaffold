@@ -16,7 +16,7 @@ ntfy.sh topic `scf_` + sha256("scaffold-topic:" + code)[0:24]. Messages: base64(
 ## Build and test (Mac)
 ```bash
 node tests/engine.test.js && node tests/sync.live.js
-cd desktop && npm start                    # dev app, separate data dir (Scaffold-dev)
+cd desktop && npm start                    # builds and opens "Scaffold Test" (own name, icon, id and data). NEVER run `electron .`: nothing on the user's computers may show Electron's name or icon
 node tools/inject.js lock|remind|done <id>|undo <id>|stop|resume   # feed the dev app
 cd desktop && npm run dist:mac && npm run dist:win
 android/build.sh                           # needs openjdk@17 + Android SDK 34 (Homebrew)
