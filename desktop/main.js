@@ -84,10 +84,10 @@ function loadAll() {
 // ---------- state changes ----------
 function applyPatch(patch, publish) {
   const tests = Object.keys(patch.log || {}).filter((k) => patch.log[k].type === 'test-remind' && !(state.log || {})[k] && patch.log[k].ts > Date.now() - 120000);
+  const rel = Object.keys(patch.log || {}).some((k) => patch.log[k].type === 'release' && !(state.log || {})[k] && patch.log[k].ts > Date.now() - 3600e3 && Updater.newer(patch.log[k].v || '0', app.getVersion()));   // asked before the merge: after it the release is already in the state
   const changed = Engine.merge(state, patch);
   if (changed) Engine.dropPulledCopies(state, Date.now());   // old Google copies from devices on older versions
   if (tests.length) { testRemind(); pushWeb('🧪 Test reminder', 'Notifications work on this device.', 'test:' + tests[0]); }
-  const rel = Object.keys(patch.log || {}).some((k) => patch.log[k].type === 'release' && !(state.log || {})[k] && patch.log[k].ts > Date.now() - 3600e3 && Updater.newer(patch.log[k].v || '0', app.getVersion()));
   if (rel) setTimeout(runUpdate, 5000 + Math.random() * 20000);   // a new version was just released
   if (changed) saveState();
   if (publish && sync) sync.publish(Engine.chunks(patch), false);
