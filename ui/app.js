@@ -856,7 +856,7 @@
   function quickView() {
     return '<section class="qa"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
       '<button type="button" class="qa-today" data-a="nav" data-id="today" data-tip="Today" aria-label="Today">' + QI.sun + '</button>' +
-      QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" data-tip="' + b[4] + ' (drag outwards: open ' + b[5] + ')" aria-label="' + b[4] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
+      QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" data-tip="' + b[4] + '" aria-label="' + b[4] + '" aria-description="Drag outwards to open ' + b[5] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
   }
   function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   // Leaving Quick Access: a copy of it zooms out and fades over the new page, which works right away (styles.css, .qa-out).

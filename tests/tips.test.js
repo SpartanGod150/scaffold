@@ -23,6 +23,7 @@ const tipPlace = new Function(app.slice(app.indexOf('  function tipPlace('), app
 const keys = (mac) => new Function('IS_MAC', app.slice(app.indexOf("  var K_MOD ="), app.indexOf('  function rteBar()')) + '\nreturn RTE_TOOLS;')(mac).filter((t) => t[0] !== '|');
 [true, false].forEach((mac) => keys(mac).forEach((t) => { ok(t[2] && !/[()⌘]|Ctrl/.test(t[2]), 'a plain name'); ok(t[3].split('|').every((k) => k && !/\+/.test(k)), 'one cap per key'); }));
 ok(keys(false)[0][3] === 'Ctrl|B' && keys(true)[0][3] === '⌘|B', 'Bold');
+ok(/class="qa-b"[^\n]*data-tip="' \+ b\[4\] \+ '" /.test(app), 'Quick Access hints: only what the button does');
 const src = app.slice(app.indexOf('  // ---------- hover hints'), app.indexOf('  // What an editor holds'));
 ok(!/preventDefault|stopPropagation|stopImmediate/.test(src), 'closing a hint never uses up a key or a click'); ok(!/innerHTML/.test(src), 'names are never read as HTML');
 console.log(n + ' hover hint checks passed');
