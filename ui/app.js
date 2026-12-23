@@ -237,6 +237,79 @@
     e.preventDefault();
     if (e.code === 'KeyZ' && !e.shiftKey) undoStep(); else redoStep();
   });
+  // ---------- keyboard: Esc, Enter and 1-5 (user, 2026-12-23) ----------
+  // One place decides for the whole program. Esc closes the top thing only; with nothing open it goes to Quick Access. Enter goes
+  // on or confirms. 1-5 open the tabs in the order of the bar. Lock screens, reminders and pop-up notes ignore all of them.
+  // keyAct only decides (tests/keys.test.js runs it alone); keyRun looks at the screen and does it. Drop-down lists and the
+  // editors' Enter / Backspace steps (wireTabs) handle their keys first.
+  var ENTER_OK = /^(▶ Start|Turn on|Make it longer)$/;   // confirmations that delete, stop or undo something wait for a click
+  /*keyAct*/
+  function keyAct(k, c) {
+    if (k === 'Escape') {
+      if (c.menu) return 'menu';
+      if (c.qaDrag) return 'qaDrag';
+      if (c.drag) return '';
+      if (c.layer) return 'layer';
+      if (c.blocked) return '';
+      if (c.editor) return c.dirty ? '' : 'editor';   // unsaved changes: nothing yet, the user decides
+      if (c.pv) return 'pv';
+      if (c.typing) return 'blur';
+      if (c.tplEdit) return 'tplCancel';
+      if (c.sel) return 'sel';
+      return c.view === 'quick' ? '' : 'quick';
+    }
+    if (k === 'Enter') {
+      if (c.layer) return c.native ? '' : c.blocked || c.held || !c.primary ? 'swallow' : 'confirm';   // never the button underneath
+      return !c.blocked && !c.menu && !c.drag && !c.editor && c.pv && c.pick && !c.typing && !c.onButton ? 'pvNext' : '';
+    }
+    if (/^[1-9]$/.test(k)) return c.blocked || c.menu || c.drag || c.layer || c.editor || c.pv || c.tplEdit || c.typing || +k > c.tabs ? '' : 'tab';
+    return '';
+  }
+  /*/keyAct*/
+  function typingIn(t) { return !!t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.nodeName) || (t.nodeName === 'INPUT' && !/^(checkbox|radio|button|submit|range)$/.test(t.type))); }
+  function topLayer() { var l = document.querySelectorAll('.top-layer'); return l[l.length - 1] || null; }
+  // What an editor holds, to know if something was changed. Taken when it opens; changing the type rebuilds the editor, which counts as a change.
+  var edBase = null;
+  function edSig(f) {
+    return JSON.stringify([[].map.call(f.querySelectorAll('input, select, textarea'), function (i) { return /checkbox|radio/.test(i.type) ? i.checked : i.value; }),
+      [].map.call(f.querySelectorAll('[contenteditable]'), function (x) { return x.innerHTML.replace(/<br>|<div><\/div>|<p><\/p>/g, ''); }),
+      [].map.call(f.querySelectorAll('button.on:not([data-etab])'), function (b) { return b.getAttribute('data-id') || b.dataset.emoji || b.dataset.color || b.dataset.day || b.textContent; })]);
+  }
+  new MutationObserver(function () {
+    var f = document.getElementById('editor'); if (!f) { edBase = null; return; }
+    if (edBase && edBase.f === f) return;
+    var b = edBase = { f: f, sig: null, dirty: !!edBase };
+    setTimeout(function () { if (f.isConnected) b.sig = edSig(f); }, 0);
+  }).observe($modal, { childList: true });
+  function edDirty() { return !!edBase && !S.calSheet && (edBase.dirty || (edBase.sig != null && edBase.sig !== edSig(edBase.f))); }
+  document.addEventListener('keydown', function (e) {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !/^(Escape|Enter|[1-9])$/.test(e.key)) return;
+    var t = e.target, layer = topLayer(), tabs = $app.querySelectorAll('nav.tabs .tab'), typing = typingIn(t), onButton = !!(t && t.closest && t.closest('button, a, summary'));
+    var primary = layer && layer.querySelector('[data-yes], [data-ok], [data-use], .modal-actions .btn.primary:not([data-keep])');
+    var act = keyAct(e.key, {
+      menu: !!document.getElementById('cal-menu'), qaDrag: !!S.qaCancel, drag: !!S.dragging, layer: !!layer,
+      blocked: !$app.querySelector('main.view'),   // lock, reminder, pop-up note, first-run setup
+      editor: !!$modal.querySelector('#editor'), dirty: e.key === 'Escape' && edDirty(), pv: !!S.pv, pick: !!(S.pv && S.pv.pick), tplEdit: !!(S.tpl && S.tpl.ed && S.view === 'calendar'),
+      sel: S.view === 'calendar' && selCount() > 0, view: S.view, typing: typing, onButton: onButton, tabs: tabs.length,
+      native: !!layer && layer.contains(t) && (onButton || t.nodeName === 'TEXTAREA' || t.isContentEditable || (t.nodeName === 'INPUT' && !!t.form)),
+      primary: !!primary && !primary.disabled, held: !!primary && primary.hasAttribute('data-held')
+    });
+    if (!act) return;
+    e.preventDefault(); if (e.repeat) return;   // a key held down acts once
+    if (act === 'menu') closeCalMenu();
+    else if (act === 'qaDrag') S.qaCancel();
+    else if (act === 'layer') { if (layer._close) return layer._close(); if (layer.id === 'steps-box') return closeSteps(); var no = layer.querySelector('[data-no]'); if (no) no.click(); }
+    else if (act === 'editor') $modal.querySelector('[data-close]').click();
+    else if (act === 'pv') pvClose();
+    else if (act === 'blur') t.blur();
+    else if (act === 'tplCancel') A.tplCancel();
+    else if (act === 'sel') { S.calSel = {}; render(); }
+    else if (act === 'quick') A.nav('quick');
+    else if (act === 'confirm') primary.click();
+    else if (act === 'pvNext') A.pvNext();
+    else if (act === 'tab') tabs[+e.key - 1].click();
+  });
+
   function item(id) { return S.r.items.filter(function (i) { return i.id === id; })[0]; }
   function taskColor(t) { return (t && t.color) || '#7c9cff'; }
   function live(map) { var m = S.state[map] || {}; return Object.keys(m).map(function (k) { return m[k]; }).filter(function (x) { return !x.del; }); }
@@ -704,7 +777,7 @@
         b.style.setProperty('--dx', dx + 'px'); b.style.setProperty('--dy', dy + 'px'); eye.classList.toggle('hit', d.hit);
       }
       function show() {
-        if (!d || d.on) return; if (back) back(); d.on = true; S.dragging = true;
+        if (!d || d.on) return; if (back) back(); d.on = true; S.dragging = true; S.qaCancel = function () { end(false); };
         var R = box.getBoundingClientRect(), r = b.getBoundingClientRect(), cx = r.left + r.width / 2, w = b.offsetWidth;
         d.bx = cx - R.left; d.by = r.top - R.top + r.height / 2;
         var far = Math.max(w, Math.min(w * 1.82, (q[1] < 0 ? cx : window.innerWidth - cx) - 22));   // the eye stays on screen
@@ -714,7 +787,7 @@
       }
       function end(go) {
         if (!d) return; var was = d; d = null; clearTimeout(was.timer); if (!was.on) return;
-        skip = Date.now(); var open = go && was.hit, from = was.p, t0 = performance.now(), guard;
+        S.qaCancel = null; skip = Date.now(); var open = go && was.hit, from = was.p, t0 = performance.now(), guard;
         var fin = function () {
           if (back !== fin) return; back = null; clearTimeout(guard); S.dragging = false; was.p = 0; draw(was); b.classList.remove('held');
           render();   // what arrived meanwhile
@@ -1574,7 +1647,6 @@
     if (PLATFORM !== 'desktop' || S.view !== 'calendar' || S.pv || S.tpl || S.modalOpen || document.querySelector('.top-layer')) return;
     var t = e.target; if (t && (/INPUT|TEXTAREA|SELECT/.test(t.nodeName) || t.isContentEditable)) return;
     var mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
-    if (e.key === 'Escape' && selCount()) { S.calSel = {}; render(); return; }
     if ((e.key === 'Backspace' || e.key === 'Delete') && selCount() && !mod) { e.preventDefault(); delSel(); return; }   // the same as "Delete all events" in the right-click menu
     if (mod && e.code === 'KeyC' && selCount()) { var ws = window.getSelection(); if (ws && String(ws).trim()) return; e.preventDefault(); copySel(); return; }
     if (mod && e.code === 'KeyV' && S.calClip && S.calClip.length) { e.preventDefault(); pasteClip(); }
@@ -3145,7 +3217,7 @@
     el.className = 'modal-bg top-layer';
     el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2><div class="scope-list">' + opts.map(function (o, i) {
       return '<label class="check"><input type="radio" name="scope" value="' + o[0] + '"' + (i === 0 ? ' checked' : '') + '> ' + o[1] + '</label>'; }).join('') + '</div>' +
-      '<div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ' + (del ? 'danger' : 'primary') + '" data-yes>' + (del ? 'Delete' : 'OK') + '</button></div></div>';
+      '<div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ' + (del ? 'danger' : 'primary') + '" data-yes' + (del ? ' data-held' : '') + '>' + (del ? 'Delete' : 'OK') + '</button></div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (e) {
       if (e.target.closest('[data-yes]')) { var v = el.querySelector('input[name=scope]:checked').value; el.remove(); fn(v); }
@@ -3383,7 +3455,6 @@
       if (col && !e.target.closest('.evp-new')) place(col, e.clientY);
     });
   }
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.pv && !S.modalOpen && !document.querySelector('.top-layer')) { e.preventDefault(); pvClose(); } });
 
   // ---------- Templates (0.8) ----------
   // The rules (which template day lands where, what is replaced, what an edit changes) are in engine.js. Here: the screens.
@@ -4323,7 +4394,7 @@
   function confirmBox(title, text, ok, fn, danger) {
     var el = document.createElement('div');
     el.className = 'modal-bg top-layer';
-    el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-yes>' + esc(ok) + '</button></div></div>';
+    el.innerHTML = '<div class="modal small"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="modal-actions"><span class="sp"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ' + (danger ? 'danger' : 'primary') + '" data-yes' + (danger || !ENTER_OK.test(ok) ? ' data-held' : '') + '>' + esc(ok) + '</button></div></div>';
     document.body.appendChild(el);
     el.addEventListener('click', function (e) {
       if (e.target.closest('[data-yes]')) { el.remove(); fn(); }
@@ -4441,9 +4512,8 @@
     var el = document.createElement('div'); el.className = 'modal-bg top-layer pop-bg';
     el.innerHTML = '<div class="modal small pop ' + cls + '">' + html + '</div>';
     document.body.appendChild(el);
-    var close = function () { el.remove(); document.removeEventListener('keydown', key, true); };
-    var key = function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
-    document.addEventListener('keydown', key, true);
+    var close = function () { el.remove(); };
+    el._close = close;   // Esc (keyRun)
     el.addEventListener('mousedown', function (e) { if (e.target === el) close(); });
     return { el: el, box: el.firstChild, close: close };
   }
