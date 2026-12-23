@@ -11,6 +11,7 @@ const Calendar = require('./calendar.js');
 const Gauth = require('./gauth.js');
 const WebPush = require('./webpush.js');
 let GBridge; try { GBridge = require('../shared/gbridge.js'); } catch (e) { GBridge = require('./ui/gbridge.js'); }   // packaged app: copied into ui/
+const Toast = require('./toast.js');
 const Updater = require('./updater.js');
 const KeepAlive = require('./keepalive.js');
 const UPDATE_CFG = (() => { try { return require('./ui/update.json'); } catch (e) { return {}; } })();
@@ -111,7 +112,7 @@ function applyPatch(patch, publish) {
   }
 }
 function notifyUI() {
-  BrowserWindow.getAllWindows().forEach((w) => { if (!w.isDestroyed() && w !== waWin) w.webContents.send('native'); });
+  BrowserWindow.getAllWindows().forEach((w) => { if (!w.isDestroyed() && w !== waWin && !w.isToast) w.webContents.send('native'); });
   updateTray();
 }
 
@@ -232,6 +233,7 @@ function hm(t) { const d = new Date(t); return Engine.pad(d.getHours()) + ':' + 
 // For Quick Access (ui/app.js, AWAY): when Scaffold started, when the screen went off and came back, and a click on a notification.
 const bootAt = Date.now(); let offAt = 0, onAt = 0, notifAt = 0;
 function notify(title, body) {
+  if (process.platform === 'darwin') { Toast.toast(title, body); return; }   // macOS shows the system's only for signed apps
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body, silent: false });
   n.on('click', () => { notifAt = Date.now(); showMain(); });
@@ -263,6 +265,7 @@ function syncDock() {
 function dockSoon() { clearTimeout(dockT); dockT = setTimeout(syncDock, 300); }   // after the windows settled
 app.on('browser-window-created', (e, w) => { dockSoon(); w.on('closed', dockSoon); });
 
+Toast.onOpen(() => { notifAt = Date.now(); showMain(); });
 function showMain() {
   if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); return; }
   mainWin = new BrowserWindow({ width: 980, height: 760, minWidth: 380, minHeight: 520, backgroundColor: '#0f1117', title: 'Scaffold', autoHideMenuBar: true, webPreferences: webPrefs() });
@@ -764,7 +767,7 @@ app.whenReady().then(() => {
   setTimeout(runCal, 8000);
   setInterval(runCal, 3 * 60000);
   setInterval(() => { if (watching() && Date.now() - lastRound > 25000) runCal(); }, 30000);
-  ['lock-screen', 'suspend'].forEach((n) => powerMonitor.on(n, () => { if (offAt <= onAt) offAt = Date.now(); }));
-  ['unlock-screen', 'resume'].forEach((n) => powerMonitor.on(n, () => { if (offAt > onAt) onAt = Date.now(); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('native'); }));
+  ['lock-screen', 'suspend'].forEach((n) => powerMonitor.on(n, () => { if (offAt <= onAt) offAt = Date.now(); Toast.hold(true); }));
+  ['unlock-screen', 'resume'].forEach((n) => powerMonitor.on(n, () => { if (offAt > onAt) onAt = Date.now(); Toast.hold(false); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('native'); }));
   powerMonitor.on('resume', () => { safe('evaluate', evaluate); if (sync) { sync.stop(); safe('sync', startSync); } });
 });

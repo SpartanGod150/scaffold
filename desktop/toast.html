@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Scaffold notifications</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; overflow: hidden; font: 14px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; color: #eef0f7; -webkit-user-select: none; cursor: default; }
+  #list { padding: 10px 14px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .t { position: relative; display: flex; gap: 12px; width: 100%; padding: 13px 38px 13px 14px; background: #1c2030; border: 1px solid #3a4060; border-radius: 16px; box-shadow: 0 6px 16px rgba(0,0,0,.45); animation: in .22s ease-out; cursor: pointer; }
+  .t:hover { background: #232840; }
+  .t.out { opacity: 0; transform: translateX(24px); transition: opacity .18s ease-in, transform .18s ease-in; }
+  .t img { flex: none; width: 34px; height: 34px; border-radius: 9px; }
+  .x { flex: 1; min-width: 0; }
+  .x b, .x span { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .x b { font-size: 15px; -webkit-line-clamp: 2; } .x span { color: #9aa1b8; white-space: pre-line; -webkit-line-clamp: 4; }
+  .x span:empty { display: none; }
+  button { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: #9aa1b8; font: inherit; font-size: 13px; }
+  button:hover { background: #3a4060; color: #eef0f7; }
+  @keyframes in { from { opacity: 0; transform: translateX(24px); } }
+  @media (prefers-reduced-motion: reduce) { .t, .t.out { animation: none; transition: none; } }
+</style></head><body><div id="list" role="log" aria-live="polite" aria-label="Scaffold notifications"></div><script src="toast-page.js"></script></body></html>

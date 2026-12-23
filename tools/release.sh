@@ -33,6 +33,7 @@ node tests/keys.test.js >/dev/null
 node tests/notepad.test.js >/dev/null
 node tests/notecolors.test.js >/dev/null
 node tests/tips.test.js >/dev/null
+node tests/toast.test.js >/dev/null
 node tests/sync.stress.test.js >/dev/null
 node tests/relay.mock.test.js >/dev/null
 node tests/modes.guard.test.js >/dev/null
