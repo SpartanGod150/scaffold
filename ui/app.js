@@ -2451,7 +2451,7 @@
   // opts.next (event editor): a "Next ›" button, and Enter moves to the next tab instead of saving, until the last tab.
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
-    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track])')); }, nb = null;   // Tracking isn't a step of editing
+    var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track]):not([hidden])')); }, nb = null;   // Tracking isn't a step of editing
     var cur = function () { var t = tabs(), i = 0; t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
     function sync() { if (nb) nb.style.display = cur() >= tabs().length - 1 ? 'none' : ''; }
     function show(id) {
@@ -4231,6 +4231,130 @@
     if (x.b === x.a) { f.querySelector('[data-etab="when"]').click(); toast('The start and the end are the same'); return null; }
     return x;
   }
+  // ---------- The event page's preview: the day around the event (0.9.13) ----------
+  // From one hour before the event to one hour after it, always scaled to fit the box. It reads the form, so everything typed or
+  // picked shows at once; dragging the block (or its ends) writes the times back to When. All day / 24 h and longer: a list, no hours.
+  /*evdDrag*/
+  // Where a drag leaves the event: mode 'move' keeps the length, 'a' / 'b' pull the start / the end. Steps of 15 minutes, never shorter than that.
+  function evdDrag(mode, s, e, dt, day0) {
+    var q = 900000, near = function (x) { return day0 + Math.round((x - day0) / q) * q; };
+    if (mode === 'a') return { s: Math.min(e - q, near(s + dt)), e: e };
+    if (mode === 'b') return { s: s, e: Math.max(s + q, near(e + dt)) };
+    var m = Math.round(dt / q) * q; return { s: s + m, e: e + m };
+  }
+  // The visible hours while dragging: they follow when the event leaves them (15 minutes of room), and keep their scale.
+  function evdView(v, s, e) {
+    var q = 900000, len = v.to - v.from, from = v.from;
+    if (e + q > from + len) from = e + q - len;
+    if (s - q < from) from = s - q;
+    return { from: from, to: from + len };
+  }
+  /*/evdDrag*/
+  function wireEvDay(f, o) {
+    var side = f.querySelector('.ev-side'), box = side.querySelector('.ev-day'), remTo = side.querySelector('.ev-rem'), rem = f.querySelector('[data-etab-pane="remind"]'), remTab = f.querySelector('[data-etab="remind"]');
+    var wide = matchMedia('(min-width: 860px)'), H1 = 3600000, d = null, cur = null, scale = 1;
+    f.classList.add('ev-ed', 'tabbed'); if (o.ro) f.classList.add('ev-ro');
+    box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Preview of the day');
+    box.innerHTML = '<div class="evd-t"></div><div class="evd-b"></div>';
+    var head = box.firstChild, body = box.lastChild;
+    // Computers: Reminders live under the preview. Phones and narrow windows: they are a tab.
+    function place() {
+      if (!rem) return;
+      var inSide = !!remTo.firstChild; if (inSide === wide.matches) return;
+      var clean = edBase && edBase.f === f && edBase.sig != null && !edDirty(), from = wide.matches ? rem : remTo, to = wide.matches ? remTo : rem;
+      if (wide.matches && remTab.classList.contains('on')) f.querySelector('[data-etab="basics"]').click();
+      while (from.firstChild) to.appendChild(from.firstChild);
+      remTab.hidden = wide.matches; if (clean) edBase.sig = edSig(f);
+      var on = f.querySelector('[data-etab].on'); if (on) on.click();   // Next / Save follow the tabs that are left
+    }
+    function read() {
+      var dk = f.sdate.value, all = f.allDay.checked, st = f.start.value, ed = f.edate.value || dk, x = { all: all };
+      if (!dk || (!all && !st)) return { none: 'Pick the day and the time' };
+      x.s = E.at(E.fromKey(dk), all ? '00:00' : st);
+      x.e = all ? E.at(E.addDays(E.fromKey(ed), 1), '00:00') : f.end.value ? E.at(E.fromKey(ed), f.end.value) : x.s + H1;
+      return x.e <= x.s ? { none: 'The end is before the start' } : x;
+    }
+    function look() {
+      var v = f.link ? f.link.value : '', i = v.indexOf(':'), lr = i > 0 ? linkRec({ k: v.slice(0, i), id: v.slice(i + 1) }) : null;
+      return { name: (lr && lr.emoji ? lr.emoji + ' ' : '') + (f.title.value.trim() || 'New event'), c: evColor({ color: o.color(), cal: f.cal ? f.cal.value : o.cal }) };
+    }
+    // The calendar's own events between two moments, without this one.
+    function others(from, to) {
+      var seen = {}, out = [];
+      for (var t = E.fromKey(E.dateKey(from)), n = 0; n < 32 && E.at(t, '00:00') < to; t = E.addDays(t, 1), n++) shownAgenda(t).forEach(function (a) {
+        var r = a.rec, e = r.end || r.start + 30 * E.MIN; if (a.kind !== 'event' || a.id === o.id || seen[a.id] || r.start >= to || e <= from) return;
+        seen[a.id] = 1; out.push({ r: r, s: r.start, e: Math.max(e, r.start + 15 * E.MIN) });
+      });
+      return out;
+    }
+    function name(r) { return (evDone(r) ? '✓ ' : '') + r.title; }
+    function style(c) { return '--c:' + c + ';--ink:' + inkOn(c); }
+    function draw() {
+      if (!f.isConnected) return;
+      var x = d && d.on ? cur : cur = read(), me = look(), day = function (t) { return DAYNAMES[new Date(t).getDay()] + ', ' + shortDay(E.dateKey(t)); };
+      box.classList.toggle('list', !!(x.none || x.all || x.e - x.s >= E.DAY));
+      if (x.none) { head.textContent = ''; body.innerHTML = '<p class="muted">' + x.none + '</p>'; return; }
+      var last = x.all ? E.addDays(x.e, -1) : x.e - 1, many = E.dateKey(x.s) !== E.dateKey(last);
+      head.textContent = day(x.s) + (many ? ' – ' + day(last) : '');
+      if (box.classList.contains('list')) {
+        body.innerHTML = '<div class="evd-row me" style="' + style(me.c) + '"><b>' + esc(me.name) + '</b><small>' + (x.all ? 'All day' : hm(x.s) + '–' + hm(x.e)) + '</small></div>' +
+          others(x.s, x.e).sort(function (a, b) { return (multiDay(b.r) - multiDay(a.r)) || a.s - b.s; }).slice(0, 40).map(function (it) {
+            return '<div class="evd-row" style="' + style(evColor(it.r)) + '"><b>' + esc(name(it.r)) + '</b><small>' + (it.r.allDay ? 'All day' : (many ? DAYNAMES[new Date(it.s).getDay()] + ' ' : '') + hm(it.s) + '–' + hm(it.r.end || it.e)) + '</small></div>';
+          }).join('');
+        return;
+      }
+      var v = d && d.on ? d.view : { from: x.s - H1, to: x.e + H1 }, h = body.clientHeight || 200, px = scale = h / (v.to - v.from), hours = '';
+      var step = [1, 2, 3, 4, 6, 12].filter(function (n) { return n * H1 * px >= 17; })[0] || 24, d0 = E.at(v.from, '00:00');
+      for (var i = 0; i < 72; i++) {
+        var t = E.at(E.addDays(d0, i / 24 | 0), p2(i % 24) + ':00'), y = (t - v.from) * px; if (y > h) break;
+        if (y < 0 || i % 24 % step) continue;
+        hours += '<i class="evd-l" style="top:' + y + 'px"></i>' + (y < 7 || y > h - 7 ? '' : '<i class="evd-h" style="top:' + y + 'px">' + p2(i % 24) + ':00</i>');
+      }
+      var items = others(v.from, v.to).filter(function (it) { return !multiDay(it.r); }); items.push({ me: 1, s: x.s, e: x.e });
+      body.innerHTML = hours + '<div class="evd-c">' + layoutDay(items).map(function (it) {
+        if (it.me && it.right < 1) it.right = Math.max(it.left + 1 / it.cols, it.right - 0.7 / it.cols);   // the title of the event beside it stays readable
+        var a = Math.max(0, (it.s - v.from) * px), hh = Math.max(5, Math.min(h, (it.e - v.from) * px) - a - 2), sm = hh < 46 ? ' short' : '', fs = hh < 19 ? ';font-size:' + Math.max(6, Math.floor(hh - 3)) + 'px' : '';
+        var pos = 'top:' + a + 'px;height:' + hh + 'px;left:' + it.left * 100 + '%;width:calc(' + (it.right - it.left) * 100 + '% - 2px);z-index:' + (it.me ? 40 : 2 + it.col) + ';';
+        return '<div class="evd-e' + (it.me ? ' me' : '') + sm + (hh < 19 ? ' tiny' : '') + '" style="' + pos + style(it.me ? me.c : evColor(it.r)) + fs + '"><b>' + esc(it.me ? me.name : name(it.r)) + '</b><small>' + hm(it.s) + '–' + hm(it.me ? it.e : it.r.end || it.e) + '</small>' +
+          (it.me && !o.ro ? '<i class="evd-g t" data-h="a"></i><i class="evd-g b" data-h="b"></i>' : '') + '</div>';
+      }).join('') + '</div>';
+    }
+    // Dragging. A mouse starts at once, a finger holds first (as in the rest of the app).
+    function begin() { d.on = true; d.view = { from: cur.s - H1, to: cur.e + H1 }; S.dragging = true; box.classList.add('drag'); d.tm = setInterval(edge, 200); }
+    function move() {
+      var n = evdDrag(d.mode, d.s, d.e, (d.cy - d.y) / d.px + d.roll, E.at(d.s, '00:00'));
+      cur = { s: n.s, e: n.e }; d.view = d.mode === 'move' ? evdView(d.view, n.s, n.e) : evdView(d.view, d.mode === 'a' ? n.s : n.e, d.mode === 'a' ? n.s : n.e);
+      o.set(n.s, n.e); draw();
+    }
+    function edge() {   // held above or below the box: it keeps going
+      var r = body.getBoundingClientRect(), n = d.cy < r.top - 6 ? -1 : d.cy > r.bottom + 6 ? 1 : 0; if (n && d.moved) { d.roll += n * 15 * E.MIN; move(); }
+    }
+    body.addEventListener('pointerdown', function (e) {
+      var me = e.target.closest('.evd-e.me'), g = e.target.closest('.evd-g'); if (!me || o.ro || d || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      d = { mode: g ? g.dataset.h : 'move', pid: e.pointerId, x: e.clientX, y: e.clientY, cy: e.clientY, s: cur.s, e: cur.e, px: scale, roll: 0, touch: e.pointerType !== 'mouse' };
+      try { body.setPointerCapture(e.pointerId); } catch (x) {}
+      if (d.touch) d.hold = setTimeout(function () { if (d && !d.on) { begin(); try { navigator.vibrate && navigator.vibrate(15); } catch (z) {} } }, 380);
+      else e.preventDefault();
+    });
+    body.addEventListener('pointermove', function (e) {
+      if (!d || e.pointerId !== d.pid) return; d.cy = e.clientY;
+      if (!d.on) { var far = Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y); if (far < (d.touch ? 10 : 4)) return; if (d.touch) return stop(); begin(); }
+      d.moved = true; move();
+    });
+    function stop() {
+      if (!d) return; var was = d; d = null; clearTimeout(was.hold); clearInterval(was.tm); box.classList.remove('drag');
+      if (!was.on) return; S.dragging = false;
+      if (was.moved) f.sdate.dispatchEvent(new Event('change', { bubbles: true })); draw();
+    }
+    ['pointerup', 'pointercancel'].forEach(function (n) { body.addEventListener(n, function (e) { if (d && e.pointerId === d.pid) stop(); }); });
+    body.addEventListener('contextmenu', function (e) { if (e.target.closest('.me')) e.preventDefault(); });
+    f.addEventListener('input', function () { draw(); }); f.addEventListener('change', function () { draw(); });
+    var fit = function () { if (!f.isConnected) return window.removeEventListener('resize', fit); place(); draw(); };
+    window.addEventListener('resize', fit); fitKeyboard(f.parentNode); place(); draw();
+    if (window.ResizeObserver) new ResizeObserver(function () { if (!d) draw(); }).observe(body);
+    return function () { draw(); };
+  }
+
   // tp: the event belongs to a template (see tplItemEdit): no date, no repeat; a day + times, or a length in a chain.
   function openEventEditor(ev, tp) {
     var isNew = !ev || !ev.id, day = S.calDay || E.dateKey(now());
@@ -4290,15 +4414,17 @@
       evSub = ro ? '' : '<label class="check"><input type="checkbox" name="sub"> Substitutable by template <small class="muted">(applying a template can replace it)</small></label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
     if (tp) { evRepeat = evMonthly = evSub = evSync = ''; if (tp.tpl.kind === 'chain') evAllDay = ''; evTimes = tplWhen(tp); }
-    // Tabs (0.7.22, the user's pick; When first since 0.8.7): When · Basics · Links · Reminders · Focus (only when presence is on). A read-only event has no tabs.
+    // Tabs (0.7.22, the user's pick; When first since 0.8.7): When · Basics · Links · Reminders · Environment (called Focus until 0.9.13; only when presence is on). A read-only event has no tabs.
     var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' + evTitle + evAllDay + evTimes + evDesc + evMonthly
-      : sessBox + etabs([['when', 'When'], ['basics', 'Basics'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['focus', 'Focus']] : [])) +
+      : sessBox + etabs([['when', 'When'], ['basics', 'Basics'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['env', 'Environment']] : [])) +
         epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
-        epane('links', linkSel()) + epane('remind', evRem) + epane('focus', evMode);
+        epane('links', linkSel()) + epane('remind', evRem) + epane('env', evMode);
+    // The event page (user, 2026-12-23): a preview of the day, with Reminders under it, on the left; the tabs on the right. Not for a template's event: it has no date.
+    if (!tp) evBody = (ro ? '<div class="etab">' + evBody + '</div>' : evBody) + '<div class="ev-side"><div class="ev-day"></div><div class="ev-rem"></div></div>';
     $modal.innerHTML = modalShell(tp ? tp.item ? 'Edit template event' : 'New template event' : isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, tp ? !!tp.item : !isNew && !ro);
     // When comes before Basics (user, 2026-12-22), but it opens on Basics unless the time is still to be set (the pencil).
     if (!ro) wireTabs(document.getElementById('editor'), null, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics', stay: isNew && !(tp && tp.item) });
-    var f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
+    var evd = null, setWhen = null, f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     var rdMine = false; if (!tp) whenRules(); else if (f.start) { var len0 = minOf(f.end.value) - minOf(f.start.value); f.start.addEventListener('change', function () { f.end.value = clockOf(minOf(f.start.value) + len0); }); f.end.addEventListener('change', function () { len0 = minOf(f.end.value) - minOf(f.start.value); }); }
     function whenRules() {
     // Like Google: moving the start moves the end with it (same length); the end can be on a later day.
@@ -4321,6 +4447,8 @@
     f.sdate.addEventListener('change', function () { if (rdMine || !f.sdate.value) return; rd = [new Date(E.fromKey(f.sdate.value)).getDay()]; f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); });
     f.sdate.addEventListener('change', keepLen); f.start.addEventListener('change', keepLen);
     f.allDay.addEventListener('change', function () { s0 = whenOf(f.sdate.value, f.start.value); });
+    // From the preview: all four at once, so the end isn't moved a second time.
+    setWhen = function (s, e) { f.sdate.value = E.dateKey(s); f.start.value = hm(s); f.edate.value = E.dateKey(e); f.end.value = hm(e); s0 = whenOf(f.sdate.value, f.start.value); };
     }
     // "Substitutable by template" follows its default (repeats and isn't in monthly) until it is clicked.
     var mark0 = isNew ? null : markRec(t), subSet = !!(mark0 && mark0.sub != null), subPick = false;
@@ -4365,7 +4493,7 @@
       if (!isNew && colorHex(t.color) === hex) { t.color = to; var o = JSON.parse(orig); o[5] = to; orig = JSON.stringify(o); }
     };
     var gridBox = f.querySelector('[data-ecolor-grid]'), calBtn = f.querySelector('[data-ecolor-cal]');
-    var grid = gridBox && colorGrid(gridBox, { avoid: t.id, cur: function () { return color; }, recolored: recolored, pick: function (k) { color = k; }, drawn: function () { calBtn.classList.toggle('on', !color); } });
+    var grid = gridBox && colorGrid(gridBox, { avoid: t.id, cur: function () { return color; }, recolored: recolored, pick: function (k) { color = k; }, drawn: function () { calBtn.classList.toggle('on', !color); if (evd) evd(); } });
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-ecolor-cal')) { color = ''; grid.draw(); }
@@ -4375,6 +4503,7 @@
       }
       if (b.hasAttribute('data-rday')) { rdMine = true; var d = +b.getAttribute('data-rday'), i = rd.indexOf(d); if (i >= 0) { if (rd.length > 1) rd.splice(i, 1); } else rd.push(d); f.querySelectorAll('.rdp').forEach(function (x) { x.classList.toggle('on', rd.indexOf(+x.getAttribute('data-rday')) >= 0); }); }
     });
+    if (!tp) evd = wireEvDay(f, { ro: ro, id: t.id, cal: myCal, color: function () { return color; }, set: setWhen });
     wire(t, function (fd) {
       if (tp) {
         var x = tplRead(tp, f, fd); if (!x) return;
