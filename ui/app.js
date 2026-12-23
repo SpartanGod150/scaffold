@@ -490,6 +490,7 @@
     },
     tickNote: function (id, line) { var n = S.state.notes[id]; if (!n) return; var c = JSON.parse(JSON.stringify(n)); c.anchor = c.anchor || c.ts; c.text = noteTick(c.text, +line); apply(E.opPut('notes', c, by(), now())); },
     dismissNote: function (id) { apply(E.opAck(id, by(), now())); delete S.noteSeen[id]; if (S.mode === 'note' && !E.pendingNotes(S.state, now()).filter(function (n) { return n.id !== id; }).length) B.closeWindow(); },
+    calViews: function () { var b = $app.querySelector('.ch-v'); if (b) viewMenu(b); },
     calPrev: function () { calMove(-1); },
     calNext: function () { calMove(1); },
     calToday: function () { S.calDay = null; S.calScroll = null; if (calView() === 'range') { S.calRange = { from: E.dateKey(now()), n: calRange().n }; saveRange(); } render(); },
@@ -734,7 +735,7 @@
     var qa = $app.querySelector('main .qa'), qaBox = qa && qa.getBoundingClientRect(); if (qa) qa.remove();
     $app.innerHTML = html; if (qa) quickLeave(qa, qaBox);
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitMonth(); wirePv(); wireTpl(); wireQuick();
+    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
@@ -1273,6 +1274,7 @@
       var rk = rangeKeys(calRange()), a2 = new Date(E.fromKey(rk[0])), b2 = new Date(E.fromKey(rk[rk.length - 1]));
       title = shortDay(rk[0]) + ' – ' + (a2.getMonth() !== b2.getMonth() ? shortDay(rk[rk.length - 1]) : b2.getDate());
     } else title = cap(niceDay(key)) + (/^(today|tomorrow|yesterday)$/.test(niceDay(key)) ? ' · ' + DAYNAMES[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) : '');
+    var short = v === 'day' && /^(today|tomorrow|yesterday)$/.test(niceDay(key)) ? cap(niceDay(key)) + ' · ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) : v === 'month' ? MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear() : '';
     var seg = function (items, act, cur) { return '<div class="seg">' + items.map(function (x) { return '<button class="seg-b' + (x[0] === cur ? ' on' : '') + '" data-a="' + act + '" data-id="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; };
     var body;
     if (v === 'month') body = monthGrid(key);
@@ -1281,13 +1283,43 @@
     else body = calList() && !S.pv ? dayList(key) : calTimeline([key]);
     var cal = S.local.cal || {};
     var pv = S.pv;
-    return '<div class="cal-layout' + (pv && pv.out ? ' noside' : '') + '">' + (pv && pv.out ? '' : calSide(v, key)) + '<div class="cal-main' + (pv ? ' pv' : '') + '">' +
-      '<div class="sec-head cal-top"><h2>' + esc(title) + (v === 'day' ? dayTag(key) : '') + '</h2><div class="row-btns"><button class="btn ghost sm" data-a="calPrev">‹</button><button class="btn ghost sm" data-a="calToday">Today</button><button class="btn ghost sm" data-a="calNext">›</button></div></div>' +
+    return '<div class="cal-layout' + (pv && pv.out ? ' noside' : '') + '">' + (pv && pv.out ? '' : calSide(v, key)) + '<div class="cal-main' + (pv ? ' pv' : ' ch-' + (window.CAL_HEAD || CAL_HEAD)) + '">' +
+      '<div class="sec-head cal-top"><h2>' + (short ? '<span class="ch-l">' + esc(title) + '</span><span class="ch-s">' + esc(short) + '</span>' : '<span>' + esc(title) + '</span>') + (v === 'day' ? dayTag(key) : '') + '</h2>' +
+      (pv ? '' : '<button class="btn ghost sm ch-v" data-a="calViews" aria-haspopup="menu">' + (v === 'range' ? calRange().n + ' days' : cap(v)) + ' ▾</button>') +
+      '<div class="row-btns"><button class="btn ghost sm" data-a="calPrev" aria-label="Previous">‹</button><button class="btn ghost sm ch-t" data-a="calToday" aria-label="Today"><span>Today</span>' + CH_IC.today + '</button><button class="btn ghost sm" data-a="calNext" aria-label="Next">›</button></div></div>' +
       '<div class="cal-bar">' + seg([['month', 'Month'], ['week', 'Week'], ['day', 'Day']].concat(calRange() ? [['range', calRange().n + ' days']] : []), 'calView', v) +
-      (v === 'day' && !pv ? seg([['cv', 'Timeline'], ['list', 'List']], 'calMode', calList() ? 'list' : 'cv') : '') +
-      (gcals().length ? '<button class="btn ghost sm cal-cals-btn" data-a="calCals">Calendars</button>' : '') +
-      '<span class="cal-acts">' + (pv ? pvButtons() : '<button class="btn ghost sm" data-a="templates">Templates</button><button class="btn primary sm" data-a="editEvent">＋ Event</button>') + '</span></div>' + hiBar() + body +
+      (v === 'day' && !pv ? seg([['cv', 'Timeline'], ['list', 'List']], 'calMode', calList() ? 'list' : 'cv').replace('class="seg"', 'class="seg ch-m"') +
+        '<button class="btn ghost sm ch-mode" data-a="calMode" data-id="' + (calList() ? 'cv' : 'list') + '" aria-label="' + (calList() ? 'Show as a timeline' : 'Show as a list') + '">' + (calList() ? CH_IC.line : CH_IC.list) + '</button>' : '') +
+      (gcals().length ? '<button class="btn ghost sm cal-cals-btn" data-a="calCals" aria-label="Calendars" title="Calendars">' + CH_IC.cals + '<span>Calendars</span></button>' : '') +
+      '<span class="cal-acts">' + (pv ? pvButtons() : '<button class="btn ghost sm ch-tp" data-a="templates" aria-label="Templates" title="Templates">' + CH_IC.tpl + '<span>Templates</span></button><button class="btn primary sm ch-ev" data-a="editEvent" aria-label="New event">＋<span> Event</span></button>') + '</span></div>' + hiBar() + body +
       '<div class="legend cal-legend">' + (pv ? '<span class="lg-note pv-hint">' + pvHint(v) + '</span>' : cal.status ? '<span class="lg-note">Google: ' + esc(cal.status) + '</span>' : '<span class="lg-note">Google Calendar: not connected (Settings)</span>') + '</div></div></div>';
+  }
+
+  // The calendar's header on phones takes two rows (user, 2026-12-23). 'a': Month | Week | Day stays and Calendars / Templates are icons;
+  // 'b': the view is a drop-down and the words stay. Computers keep the old header (CSS, 560 px).
+  var CAL_HEAD = 'a', CH_IC = {
+    today: qi('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.8" fill="currentColor"/>'),
+    list: qi('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
+    line: qi('<path d="M4 4v16"/><rect x="8" y="5" width="12" height="5" rx="1.5"/><rect x="8" y="14" width="9" height="5" rx="1.5"/>'),
+    cals: qi('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8.5 15l2.3 2.3 4.7-4.6"/>'),
+    tpl: qi('<rect x="8" y="8" width="12.5" height="12.5" rx="2.5"/><path d="M16 8V6a2.5 2.5 0 0 0-2.5-2.5H6A2.5 2.5 0 0 0 3.5 6v7.5A2.5 2.5 0 0 0 6 16h2M11.5 12.5H17M11.5 16H15"/>')
+  };
+  // Both rows shrink in steps until they fit (narrow phone, large system text, a long date).
+  function fitHead() {
+    var m = $app.querySelector('.cal-main.ch-a, .cal-main.ch-b'); if (!m) return;
+    var top = m.querySelector('.cal-top'), bar = m.querySelector('.cal-bar'), h = top.querySelector('h2'), phone = matchMedia('(max-width: 560px)').matches;
+    var over = function (x) { return x.scrollWidth > x.clientWidth + 1; };
+    top.classList.remove('t1', 't2', 't3'); bar.classList.remove('t1', 't2', 't3'); if (!phone) return;
+    ['t1', 't2', 't3'].forEach(function (t) { if (over(h) || over(top)) top.classList.add(t); if (over(bar)) bar.classList.add(t); });
+  }
+  function viewMenu(anchor) {
+    closeCalMenu();
+    var m = document.createElement('div'), cur = calView(); m.className = 'cal-menu'; m.id = 'cal-menu';
+    m.innerHTML = [['month', 'Month'], ['week', 'Week'], ['day', 'Day']].concat(calRange() ? [['range', calRange().n + ' days']] : []).map(function (x) { return '<button type="button" data-v="' + x[0] + '">' + (x[0] === cur ? '✓ ' : '') + x[1] + '</button>'; }).join('');
+    document.body.appendChild(m); var r = anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, r.left)) + 'px'; m.style.top = r.bottom + 4 + 'px';
+    m.addEventListener('click', function (e) { e.stopPropagation(); var b = e.target.closest('[data-v]'); if (!b) return; closeCalMenu(); A.calView(b.getAttribute('data-v')); });
+    setTimeout(function () { document.addEventListener('click', outsideCalMenu, true); }, 0);
   }
 
   // Wide screens: mini month (today filled, the shown day / week marked; tap = jump there, same view) + calendar checkboxes.
@@ -1517,7 +1549,7 @@
       more.textContent = '+' + (all.length - keep) + ' more'; more.style.display = '';
     });
   }
-  window.addEventListener('resize', function () { fitTimeline(); fitMonth(); });
+  window.addEventListener('resize', function () { fitHead(); fitTimeline(); fitMonth(); fitHead(); });
   // ---- Several events at once (computers): Shift+click picks them; dragging one moves them all; Ctrl/⌘+C, Ctrl/⌘+V copies them.
   function selCount() { return S.calSel ? Object.keys(S.calSel).length : 0; }
   function toggleSel(id) {
