@@ -40,4 +40,8 @@ is('s', {}, 'settings', 'settings'); is('h', {}, 'keys', 'the list'); is('?', { 
 ['Escape', 'Enter', '1', '3', '5'].forEach((k) => { is(k, { blocked: true }, '', 'blocked'); is(k, { blocked: true, pv: true, pick: true, sel: true }, '', 'blocked, whatever is behind'); });
 is('Enter', { blocked: true, layer: true, primary: true }, 'swallow', 'no confirming over a lock or reminder');
 is('Escape', { blocked: true, layer: true }, 'layer', 'only closes the box on top of it');
+// The line in Settings opens the same list as H and ?, and only where there is a keyboard
+const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8'), row = app.split('\n').find((l) => l.includes("title: 'Shortcuts'"));
+n++; assert(row && row.includes("act: 'openKeys'") && row.includes("PLATFORM === 'desktop'") && !row.includes('android'), 'Shortcuts in Settings');
+n++; assert(app.includes('openKeys: function () { openKeys(); }') && app.includes("else if (act === 'keys') openKeys();"), 'the same list');
 console.log(n + ' keyboard checks passed');

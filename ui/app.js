@@ -441,6 +441,7 @@
       if (S.mode === 'evremind' && S.modeTask) apply(E.opAck('evpop:' + S.modeTask, by(), now()));
       B.closeWindow();
     },
+    openKeys: function () { openKeys(); },
     setSec: function (id) { S.setSec = id || ''; render(); window.scrollTo(0, 0); },
     nav: function (v) { if (S.pv) pvEnd(); if (S.tpl && !S.tpl.ed && v === 'calendar') S.tpl = null; if (v === 'settings') S.setSec = ''; if (v !== 'calendar') { S.calSel = {}; S.selSig = ''; } S.view = v; S.project = ''; try { if (v !== 'quick') localStorage.setItem('scaffold-view', v); } catch (e) {} render(); window.scrollTo(0, 0); },
     editHabit: function (id) { openHabitEditor(id && S.state.tasks[id] ? JSON.parse(JSON.stringify(S.state.tasks[id])) : null); },   // no id: the Habits list's ＋
@@ -2177,6 +2178,8 @@
     if (PLATFORM === 'web') dev += webNotifPanel(L);
     if (PLATFORM === 'android') dev += '<section class="panel"><h3>📳 Vibration</h3><label class="check"><input type="checkbox" data-change="celebrate"' + (L.celebrate !== false ? ' checked' : '') + '> Vibrate when I mark something done</label></section>';
     setGroup('device', PLATFORM === 'desktop' ? '💻' : '📱', 'This device', PLATFORM === 'desktop' ? (L.autostart ? 'Starts with the computer' : 'Permissions and startup') : PLATFORM === 'web' ? 'Notifications' : 'Permissions', dev);
+    // ---- Shortcuts: opens the same list as H or ? (user, 2026-12-23). Not on phones and tablets
+    if (PLATFORM === 'desktop' || (PLATFORM === 'web' && !matchMedia('(pointer: coarse)').matches)) secs.push({ id: 'keys', act: 'openKeys', icon: '⌨️', title: 'Shortcuts', sum: 'Press H or ? anywhere' });
     // ---- Updates: the update button + what the latest main version brought
     var U = L.update || {};
     var up = '<section class="panel"><h3>⬆️ Updates</h3><p>Version <b>' + esc(L.version || '?') + '</b>. ' + (PLATFORM === 'web' ? 'The web version is always the newest one each time you open it.' : PLATFORM === 'android' ? 'New versions download by themselves; Android may ask you to tap Install.' : 'New versions install by themselves, never during a lock.') + '</p>' +
@@ -2216,7 +2219,7 @@
     }
     var open = secs.filter(function (x) { return x.id === S.setSec; })[0];
     if (open) h = '<div class="sec-head"><button class="btn ghost sm" data-a="setSec" data-id="">‹ Settings</button><h2>' + open.icon + ' ' + open.title + '</h2></div><div class="panels">' + open.body + '</div>';
-    else h = '<div class="sec-head"><h2>Settings</h2></div><div class="set-list">' + secs.map(function (x) { return '<button type="button" class="set-row" data-a="setSec" data-id="' + x.id + '"><span class="set-ic">' + x.icon + '</span><span class="set-tx"><b>' + x.title + '</b><small>' + esc(x.sum || '') + '</small></span><span class="set-go">›</span></button>'; }).join('') + '</div>';
+    else h = '<div class="sec-head"><h2>Settings</h2></div><div class="set-list">' + secs.map(function (x) { return '<button type="button" class="set-row" data-a="' + (x.act || 'setSec') + '" data-id="' + x.id + '"><span class="set-ic">' + x.icon + '</span><span class="set-tx"><b>' + x.title + '</b><small>' + esc(x.sum || '') + '</small></span><span class="set-go">›</span></button>'; }).join('') + '</div>';
     h += '<p class="muted center">Scaffold ' + esc(L.version || '') + ' · ' + esc(PLATFORM) + ' · ' + esc(L.deviceId) + '</p>';
     return h;
   }
