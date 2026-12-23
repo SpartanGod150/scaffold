@@ -271,6 +271,80 @@
   /*/keyAct*/
   function typingIn(t) { return !!t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.nodeName) || (t.nodeName === 'INPUT' && !/^(checkbox|radio|button|submit|range)$/.test(t.type))); }
   function topLayer() { var l = document.querySelectorAll('.top-layer'); return l[l.length - 1] || null; }
+  // ---------- hover hints (user, 2026-12-23) ----------
+  // data-tip="text" (and data-keys="Ctrl|B") on anything shows Scaffold's own hint. Never the title attribute: the system's box would show.
+  // Mouse: after a moment, right away when the last one just closed. Keyboard: on reaching the button with Tab or arrows. Never on touch.
+  // Where a hint goes: above, else below; beside a button in a vertical bar. Always inside the window (W x H).
+  function tipPlace(b, w, h, W, H, side) {
+    var g = 8, m = 6, cl = function (v, max) { return Math.max(m, Math.min(v, max - m)); };
+    if (side) {
+      var y = cl(b.top + b.height / 2 - h / 2, H - h);
+      if (b.left - g - w >= m) return { x: b.left - g - w, y: y };
+      if (b.right + g + w <= W - m) return { x: b.right + g, y: y };
+    }
+    return { x: cl(b.left + b.width / 2 - w / 2, W - w), y: b.top - g - h >= m ? b.top - g - h : b.bottom + g + h <= H - m ? b.bottom + g : cl(b.top - g - h, H - h) };
+  }
+  (function () {
+    var box = null, el = null, mute = '', timer = 0, shut = 0, watch = 0, mx = 0, my = 0, qx = 0, qy = 0, keyed = 0, ax = 0, ay = 0;
+    var sig = function (x) { return x ? x.getAttribute('data-tip') + '|' + (x.getAttribute('data-id') || '') + (x.getAttribute('data-k') || '') : ''; };
+    var under = function () { var x = document.elementFromPoint(mx, my); return x && x.closest('[data-tip]'); };
+    function hide() {
+      clearTimeout(timer); clearInterval(watch); timer = watch = 0; el = null;
+      if (box && box.classList.contains('on')) { box.classList.remove('on'); shut = Date.now(); }
+    }
+    function place() {
+      var bar = el.closest('.rte-bar'), p = tipPlace(el.getBoundingClientRect(), box.offsetWidth, box.offsetHeight, window.innerWidth, window.innerHeight, !!bar && bar.offsetHeight > bar.offsetWidth);
+      box.style.left = Math.round(p.x) + 'px'; box.style.top = Math.round(p.y) + 'px';
+    }
+    function show() {
+      timer = 0; if (!el || !el.isConnected) return hide();
+      if (!box) { box = document.createElement('div'); box.className = 'tip'; box.setAttribute('aria-hidden', 'true'); }   // screen readers get the text from the button (below)
+      if (box.parentNode !== document.body || box.nextSibling) document.body.appendChild(box);
+      box.textContent = ''; var t = document.createElement('span'); t.textContent = el.getAttribute('data-tip'); box.appendChild(t);   // textContent: names you typed are never read as HTML
+      var ks = el.getAttribute('data-keys');
+      if (ks) { var k = document.createElement('span'); k.className = 'tip-k'; ks.split('|').forEach(function (x) { var b = document.createElement('kbd'); b.textContent = x; k.appendChild(b); }); box.appendChild(k); }
+      box.style.left = box.style.top = '0px'; place(); box.classList.add('on');
+      clearInterval(watch); watch = setInterval(function () {   // the page was drawn again: follow the new button, or close
+        if (el && el.isConnected && el.getClientRects().length) { if (moved()) stop(); return; }
+        var was = sig(el), n = under(); if (n && sig(n) === was) { el = n; spot(); place(); } else hide();
+      }, 120);
+    }
+    function spot() { var b = el.getBoundingClientRect(); ax = b.left; ay = b.top; }
+    function moved() { if (!el || !el.isConnected) return false; var b = el.getBoundingClientRect(); return Math.abs(b.left - ax) + Math.abs(b.top - ay) > 2; }
+    function aim(x, now_) { hide(); el = x; spot(); if (now_ || Date.now() - shut < 250) show(); else timer = setTimeout(show, 450); }
+    document.addEventListener('pointerover', function (e) {
+      if (e.pointerType === 'touch') return hide();
+      mx = e.clientX; my = e.clientY; if (e.buttons) return;
+      var x = e.target.closest && e.target.closest('[data-tip]');
+      if (mute && Math.abs(mx - qx) + Math.abs(my - qy) < 4) return hide();   // just clicked, and the page was drawn again under a still mouse
+      if (!x) { mute = ''; return hide(); }
+      if (sig(x) === mute) return;   // stays closed until the mouse leaves the button
+      mute = ''; if (el && (x === el || (!el.isConnected && sig(x) === sig(el)))) { if (x !== el) { el = x; spot(); if (!timer) place(); } return; }
+      if (!x.getAttribute('data-tip')) return hide(); aim(x);
+    }, true);
+    document.addEventListener('pointermove', function (e) { mx = e.clientX; my = e.clientY; }, { capture: true, passive: true });
+    document.documentElement.addEventListener('pointerleave', function () { mute = ''; hide(); });
+    var stop = function () { mute = sig(el || under()) || '-'; qx = mx; qy = my; hide(); };
+    document.addEventListener('pointerdown', function (e) { mx = e.clientX; my = e.clientY; stop(); }, true);
+    ['scroll', 'wheel'].forEach(function (t) { document.addEventListener(t, function () {   // only when the button itself moved: the calendar scrolls its own hours
+      if (moved()) stop();
+    }, { capture: true, passive: true }); });
+    window.addEventListener('blur', hide); window.addEventListener('resize', hide);
+    // Only closes: the key still does what it does (Esc closes the editor at once).
+    document.addEventListener('keydown', function (e) { if (el) stop(); keyed = /^(Tab|Arrow)/.test(e.key) ? Date.now() : 0; }, true);
+    document.addEventListener('focusin', function (e) {
+      var x = e.target; if (Date.now() - keyed > 200 || !x.matches || !x.matches('[data-tip]') || typingIn(x)) return;
+      aim(x, true);
+    });
+    document.addEventListener('focusout', function (e) { if (e.target === el) hide(); });
+    // Screen readers: the hint names a button that only has an icon, and describes one that has words.
+    new MutationObserver(function () {
+      document.querySelectorAll('button[data-tip]:not([aria-label]):not([aria-description]), [role=button][data-tip]:not([aria-label])').forEach(function (b) {
+        b.setAttribute(/\p{L}{2}/u.test(b.textContent) ? 'aria-description' : 'aria-label', b.getAttribute('data-tip'));
+      });
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  })();
+
   // What an editor holds, to know if something was changed. Taken when it opens; changing the type rebuilds the editor, which counts as a change.
   var edBase = null;
   function edSig(f) {
@@ -746,8 +820,8 @@
     return '<header class="top">' +
       '<div class="brand"><span class="logo"></span> Scaffold</div><div class="top-r">' +
       modeChip() + (S.r.paused ? '<button class="pill go" data-a="resume">▶ Resume</button>' : '<button class="pill stop" data-a="stopAll">⛔ Stop all</button>') +
-      (S.view === 'quick' ? '' : '<button class="gear qa-ic" data-a="nav" data-id="quick" title="Quick Access" aria-label="Quick Access">' + QI.quick + '</button>') +
-      '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" title="Settings">⚙️</button></div>' +
+      (S.view === 'quick' ? '' : '<button class="gear qa-ic" data-a="nav" data-id="quick" data-tip="Quick Access" aria-label="Quick Access">' + QI.quick + '</button>') +
+      '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" data-tip="Settings">⚙️</button></div>' +
       '</header>' +
       (S.r.lock && !S.r.paused ? '<div class="banner lockb">🔒 <b>' + esc(S.r.lock.task.title) + '</b> is overdue: ' + 'every device is in ' + esc(lockModeName(S.r.lock.task)) + ' Mode' + ' until it is done.</div>' : '') +
       (S.r.notes.length && PLATFORM !== 'android' && PLATFORM !== 'web' ? '<div class="banner noteb">📌 ' + S.r.notes.length + ' note' + (S.r.notes.length > 1 ? 's' : '') + ' waiting: ' + esc(E.noteTitle(S.r.notes[0].note).slice(0, 60)) + '</div>' : '') +
@@ -781,8 +855,8 @@
   var QB = [['modes', -1, -1, '#ffb86b', 'New restriction mode', 'Modes'], ['calendar', 1, -1, '#7c9cff', 'New event', 'Calendar'], ['notes', -1, 1, '#c58cff', 'New note', 'Notes'], ['tasks', 1, 1, '#5ed3a8', 'New task', 'Tasks']];
   function quickView() {
     return '<section class="qa"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
-      '<button type="button" class="qa-today" data-a="nav" data-id="today" title="Today" aria-label="Today">' + QI.sun + '</button>' +
-      QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" title="' + b[4] + ' (drag outwards: open ' + b[5] + ')" aria-label="' + b[4] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
+      '<button type="button" class="qa-today" data-a="nav" data-id="today" data-tip="Today" aria-label="Today">' + QI.sun + '</button>' +
+      QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" data-tip="' + b[4] + ' (drag outwards: open ' + b[5] + ')" aria-label="' + b[4] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
   }
   function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   // Leaving Quick Access: a copy of it zooms out and fades over the new page, which works right away (styles.css, .qa-out).
@@ -925,11 +999,11 @@
   // The square next to a task or habit: dotted and empty when it has no time blocks, else its next session.
   function periodSquare(k, id, t) {
     var bl = myBlocks(k, id).filter(function (b) { return b.end > now() && !b.done; }), nx = bl[0], kid = k + ':' + id;
-    if (!nx) return '<button class="psq" data-a="period" data-id="' + esc(kid) + '" title="Designate a time period"></button>';
+    if (!nx) return '<button class="psq" data-a="period" data-id="' + esc(kid) + '" data-tip="Designate a time period"></button>';
     var d = new Date(nx.start), diff = Math.round((E.fromKey(E.dateKey(nx.start)) - E.fromKey(E.dateKey(now()))) / E.DAY);
     var day = nx.start <= now() ? 'Now' : diff === 0 ? 'Today' : diff < 7 ? DAYNAMES[d.getDay()] : d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
     var rep = !!(nx.e.rrule || nx.e.series || nx.e.virt);
-    return '<button class="psq on" data-a="period" data-id="' + esc(kid) + '" style="--c:' + taskColor(t) + ';--ink:' + inkOn(taskColor(t)) + '" title="' + bl.length + ' time block' + (bl.length > 1 ? 's' : '') + '"><b>' + day + '</b><small>' + (nx.start <= now() ? 'until ' + hm(nx.end) : hm(nx.start)) + '</small>' + (rep ? '<i>↻</i>' : '') + '</button>';
+    return '<button class="psq on" data-a="period" data-id="' + esc(kid) + '" style="--c:' + taskColor(t) + ';--ink:' + inkOn(taskColor(t)) + '" data-tip="' + bl.length + ' time block' + (bl.length > 1 ? 's' : '') + '"><b>' + day + '</b><small>' + (nx.start <= now() ? 'until ' + hm(nx.end) : hm(nx.start)) + '</small>' + (rep ? '<i>↻</i>' : '') + '</button>';
   }
   // Session buttons, on the Today card while the block runs and in the event's pop-up.
   function sessionControls(b) {
@@ -937,13 +1011,13 @@
     // A session is one day (key = first block id @ day): "Done for the Day" counts for that day, also when marked later.
     var dayT = sessDayT(b.key);
     var done = function (id) { var td = (S.state.todos || {})[id]; return E.isPast(td, L.k === 'todo' ? L.o : b.key) || E.doneAt(S.state, id, dayT); };
-    var end = b.done ? '<button type="button" class="chip done undoable" data-a="sessReopen" data-id="' + key + '" title="Tap to undo">✓ Session ended</button>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
+    var end = b.done ? '<button type="button" class="chip done undoable" data-a="sessReopen" data-id="' + key + '" data-tip="Tap to undo">✓ Session ended</button>' : '<button type="button" class="btn ghost sm" data-a="sessEnd" data-id="' + key + '">⏹ End Session</button>';
     if (L.k === 'todo') return '<div class="sess-acts">' + end + (done(L.id) ? '<span class="chip done">✓ Task concluded</span>' : '<button type="button" class="btn primary sm" data-a="sessConclude" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Task Concluded</button>') + '</div>';
-    if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<button type="button" class="chip done undoable" data-a="sessHabitUndo" data-id="' + key + '" data-k="' + esc(L.id) + '" title="Tap to undo">✓ Done for the Day</button>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for the Day</button>') + '</div>';
+    if (L.k === 'habit') return '<div class="sess-acts">' + end + (done(L.id) ? '<button type="button" class="chip done undoable" data-a="sessHabitUndo" data-id="' + key + '" data-k="' + esc(L.id) + '" data-tip="Tap to undo">✓ Done for the Day</button>' : '<button type="button" class="btn primary sm" data-a="sessHabit" data-id="' + key + '" data-k="' + esc(L.id) + '">✓ Done for the Day</button>') + '</div>';
     var ts = (b.tasks || []).filter(function (id) { var t = rec(id); return t && !t.del; }), all = ts.every(done);
     return '<div class="sess-tasks">' + (ts.length ? ts.map(function (id) {
         var t = rec(id), h = !(S.state.todos || {})[id];
-        return done(id) && h ? '<button type="button" class="st dn" data-a="sessHabitTick" data-id="' + key + '" data-k="' + esc(id) + '" title="Tap to undo">☑ 🔁 ' + esc(t.title) + '</button>' : h ? '<button type="button" class="st" data-a="sessHabitTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ 🔁 ' + esc(t.title) + '</button>' : done(id) ? '<span class="st dn">☑ ' + esc(t.title) + '</span>' : '<button type="button" class="st" data-a="sessTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ ' + esc(t.title) + '</button>';
+        return done(id) && h ? '<button type="button" class="st dn" data-a="sessHabitTick" data-id="' + key + '" data-k="' + esc(id) + '" data-tip="Tap to undo">☑ 🔁 ' + esc(t.title) + '</button>' : h ? '<button type="button" class="st" data-a="sessHabitTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ 🔁 ' + esc(t.title) + '</button>' : done(id) ? '<span class="st dn">☑ ' + esc(t.title) + '</span>' : '<button type="button" class="st" data-a="sessTick" data-id="' + key + '" data-k="' + esc(id) + '">☐ ' + esc(t.title) + '</button>';
       }).join('') : '<span class="muted">No tasks picked for this session.</span>') + '</div>' +
       '<div class="sess-acts">' + end + (all ? '<button type="button" class="btn sm" data-a="sessAdd" data-id="' + key + '" data-k="' + esc(L.id) + '">＋ Add tasks</button>' : '') + '</div>';
   }
@@ -1289,8 +1363,8 @@
       '<div class="cal-bar">' + seg([['month', 'Month'], ['week', 'Week'], ['day', 'Day']].concat(calRange() ? [['range', calRange().n + ' days']] : []), 'calView', v) +
       (v === 'day' && !pv ? seg([['cv', 'Timeline'], ['list', 'List']], 'calMode', calList() ? 'list' : 'cv').replace('class="seg"', 'class="seg ch-m"') +
         '<button class="btn ghost sm ch-mode" data-a="calMode" data-id="' + (calList() ? 'cv' : 'list') + '" aria-label="' + (calList() ? 'Show as a timeline' : 'Show as a list') + '">' + (calList() ? CH_IC.line : CH_IC.list) + '</button>' : '') +
-      (gcals().length ? '<button class="btn ghost sm cal-cals-btn" data-a="calCals" aria-label="Calendars" title="Calendars">' + CH_IC.cals + '<span>Calendars</span></button>' : '') +
-      '<span class="cal-acts">' + (pv ? pvButtons() : '<button class="btn ghost sm ch-tp" data-a="templates" aria-label="Templates" title="Templates">' + CH_IC.tpl + '<span>Templates</span></button><button class="btn primary sm ch-ev" data-a="editEvent" aria-label="New event">＋<span> Event</span></button>') + '</span></div>' + hiBar() + body +
+      (gcals().length ? '<button class="btn ghost sm cal-cals-btn" data-a="calCals" aria-label="Calendars">' + CH_IC.cals + '<span>Calendars</span></button>' : '') +
+      '<span class="cal-acts">' + (pv ? pvButtons() : '<button class="btn ghost sm ch-tp" data-a="templates" aria-label="Templates">' + CH_IC.tpl + '<span>Templates</span></button><button class="btn primary sm ch-ev" data-a="editEvent" aria-label="New event">＋<span> Event</span></button>') + '</span></div>' + hiBar() + body +
       '<div class="legend cal-legend">' + (pv ? '<span class="lg-note pv-hint">' + pvHint(v) + '</span>' : cal.status ? '<span class="lg-note">Google: ' + esc(cal.status) + '</span>' : '<span class="lg-note">Google Calendar: not connected (Settings)</span>') + '</div></div></div>';
   }
 
@@ -1334,9 +1408,9 @@
   function calGroups(list, inModal) {
     var row = function (c) {
       return '<div class="cs-c' + (c.pending ? ' pend' : '') + '"><label><input type="checkbox" data-change="calShow" data-id="' + esc(c.id) + '"' + (calHidden(c.id) ? '' : ' checked') + (c.pending ? ' disabled' : '') + ' style="--c:' + esc(calColor(c)) + '"><span>' + esc(c.name) + '</span></label>' +
-        (c.pending ? '<small class="muted">…</small>' : '<button type="button" class="cs-more" data-a="calMenu" data-id="' + esc(c.id) + '" title="Options">⋮</button>') + '</div>';
+        (c.pending ? '<small class="muted">…</small>' : '<button type="button" class="cs-more" data-a="calMenu" data-id="' + esc(c.id) + '" data-tip="Options">⋮</button>') + '</div>';
     };
-    var head = function (title, add, tip) { return '<h4 class="cs-h">' + title + '<button type="button" class="cs-add" data-a="' + add + '" title="' + tip + '">＋</button></h4>'; };
+    var head = function (title, add, tip) { return '<h4 class="cs-h">' + title + '<button type="button" class="cs-add" data-a="' + add + '" data-tip="' + tip + '">＋</button></h4>'; };
     return head('My calendars', 'calNew', 'Create a new calendar') + list.filter(calOwned).map(row).join('') +
       head('Other calendars', 'calSub', 'Subscribe to a calendar') + list.filter(function (c) { return !calOwned(c); }).map(row).join('') +
       (calOpErr() ? '<p class="muted cs-warn">⚠️ Calendar changes need the updated Google script: Settings → Google Calendar.</p>' : '');
@@ -1881,15 +1955,15 @@
   }
   function tickBox(id, done) {
     var hb = (S.state.tasks || {})[id];
-    if (hb && !E.habitPeriod(hb, now(), S.state)) return '<span class="tickbox off" title="Nothing due today"></span>';   // a habit's off day (or paused): nothing to tick
+    if (hb && !E.habitPeriod(hb, now(), S.state)) return '<span class="tickbox off" data-tip="Nothing due today"></span>';   // a habit's off day (or paused): nothing to tick
     if (done == null) done = E.doneAt(S.state, id, now());
-    return '<button class="tickbox' + (done ? ' on' : '') + '" data-a="tickDone" data-id="' + esc(id) + '" title="' + (done ? 'Completed: tap to undo' : 'Task Completed') + '" aria-label="Task Completed">' + (done ? '✓' : '') + '</button>';
+    return '<button class="tickbox' + (done ? ' on' : '') + '" data-a="tickDone" data-id="' + esc(id) + '" data-tip="' + (done ? 'Completed: tap to undo' : 'Task Completed') + '" aria-label="Task Completed">' + (done ? '✓' : '') + '</button>';
   }
   function stepNote(t) { return E.stepsOf(t) ? ' · ☑ ' + stepCount(t.id) : ''; }
   function todoRow(t) {
     var proj = projectOf(t), c = (S.state.comps || {})[E.itemKey(S.state, t.id, now())], done = c && !c.undone;
     var late = !done && (t.repeat || 'none') === 'none' && t.date && t.date < E.dateKey(now());
-    var star = (t.repeat || 'none') !== 'none' ? '' : '<button class="fav-b' + (t.fav ? ' on' : '') + '" data-a="favTodo" data-id="' + t.id + '" title="' + (t.fav ? 'Remove from Favorites' : 'Save as Favorite') + '" aria-label="Favorite">' + (t.fav ? '★' : '☆') + '</button>';
+    var star = (t.repeat || 'none') !== 'none' ? '' : '<button class="fav-b' + (t.fav ? ' on' : '') + '" data-a="favTodo" data-id="' + t.id + '" data-tip="' + (t.fav ? 'Remove from Favorites' : 'Save as Favorite') + '" aria-label="Favorite">' + (t.fav ? '★' : '☆') + '</button>';
     return '<div class="row-wrap">' + (star ? '<div class="fav-card">' : '') + '<button class="row' + (done ? ' dn' : '') + '" data-a="editTodo" data-id="' + t.id + '" style="--c:' + taskColor(t) + '">' +
       '<span class="emoji sm">' + esc(t.emoji || '✅') + '</span><span class="row-main"><b>' + (done ? '✓ ' : '') + esc(t.title) + '</b><small' + (late ? ' class="late-t"' : '') + '>' + esc(todoWhen(t)) + stepNote(t) + (proj ? ' · ' + esc(proj.name) : '') + '</small></span>' +
       '<span class="row-lvl">' + pushIcons(t, 'todo') + '</span></button>' + star + (star ? '</div>' : '') + (done ? (t.fav ? '<button class="btn sm" data-a="again" data-id="' + t.id + '">↻ Do it again</button>' : '') : periodSquare('todo', t.id, t)) + tickBox(t.id, done) + '</div>';
@@ -1945,11 +2019,11 @@
       var p = x && x.week != null ? Math.round(x.week * 100) + '%' : '–';
       // Title on its own line across the card; below it: % over streak, the time block, and the check button over the active switch.
       return '<div class="stat-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(t) + '"><div class="stat-in">' +
-        '<button class="habit-open" ' + (t.id === lockedId ? 'disabled title="Locked habits cannot be edited"' : 'data-a="editHabit" data-id="' + t.id + '"') + '><span class="emoji sm">' + esc(t.emoji) + '</span><span class="row-main"><b>' + esc(t.title) + '</b><small>' + esc(habitWhen(t)) + stepNote(t) + (proj ? ' · ' + esc(proj.name) : '') + ' · ' + pushIcons(t, 'habit') + '</small></span></button>' +
+        '<button class="habit-open" ' + (t.id === lockedId ? 'disabled data-tip="Locked habits cannot be edited"' : 'data-a="editHabit" data-id="' + t.id + '"') + '><span class="emoji sm">' + esc(t.emoji) + '</span><span class="row-main"><b>' + esc(t.title) + '</b><small>' + esc(habitWhen(t)) + stepNote(t) + (proj ? ' · ' + esc(proj.name) : '') + ' · ' + pushIcons(t, 'habit') + '</small></span></button>' +
         '<div class="stat-head"><div class="stat-nums"><span class="stat-num">' + p + '</span>' + (x && x.streak ? '<span class="streak">🔥 ' + x.streak + '</span>' : '') + '</div>' +
         periodSquare('habit', t.id, t) +
-        '<div class="stat-act">' + tickBox(t.id) + '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleHabit" data-id="' + t.id + '" title="' + (on ? 'Active' : 'Paused') + '"><i></i></button></div></div>' +
-        (x ? '<div class="heat">' + x.cells.map(function (c) { return '<i class="h-' + c.s + '" title="' + c.day + '"></i>'; }).join('') + '</div>' : '') + '</div></div>';
+        '<div class="stat-act">' + tickBox(t.id) + '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleHabit" data-id="' + t.id + '" data-tip="' + (on ? 'Active' : 'Paused') + '"><i></i></button></div></div>' +
+        (x ? '<div class="heat">' + x.cells.map(function (c) { return '<i class="h-' + c.s + '" data-tip="' + c.day + '"></i>'; }).join('') + '</div>' : '') + '</div></div>';
     }).join('');
   }
 
@@ -1982,7 +2056,7 @@
   var DEV_ICON = { android: '📱', mac: '💻', win: '🖥️', web: '🌐' };
   // A device that hasn't checked in for 3 days (uninstalled, or off) shows as inactive. Each running Scaffold checks in every 6 h.
   var DEV_IDLE = 3 * 864e5;
-  function devTag(d) { return d.inactive ? ' <small class="dev-off" title="Not seen since ' + esc(niceDay(E.dateKey(d.seen))) + '. It comes back by itself if Scaffold runs there again.">· inactive</small>' : ''; }
+  function devTag(d) { return d.inactive ? ' <small class="dev-off" data-tip="Not seen since ' + esc(niceDay(E.dateKey(d.seen))) + '. It comes back by itself if Scaffold runs there again.">· inactive</small>' : ''; }
   // After a reinstall: this device is already listed under its old id (same hardware key) → take that id back, drop the new one.
   function adoptDevice() {
     if (S.adopted || !S.local.hw || !S.local.syncCode || !myDev()) return;
@@ -2008,7 +2082,7 @@
   }
   function modeChip() {
     var a = S.act; if (!a) return '';
-    return '<button class="pill mode-chip" data-a="modeChip" style="--c:' + esc(a.mode.color || '#7c9cff') + '" title="' + esc(a.src === 'event' ? 'From the event “' + a.title + '”' : a.src === 'lock' ? 'Deadline lock' : a.src === 'task' ? 'On until “' + a.title + '” is done' : 'Turned on by hand') + '">' + esc(a.mode.emoji || '🛡️') + ' ' + esc(a.mode.name) + (a.until ? '<small> · until ' + hm(a.until) + '</small>' : '') + '</button>';
+    return '<button class="pill mode-chip" data-a="modeChip" style="--c:' + esc(a.mode.color || '#7c9cff') + '" data-tip="' + esc(a.src === 'event' ? 'From the event “' + a.title + '”' : a.src === 'lock' ? 'Deadline lock' : a.src === 'task' ? 'On until “' + a.title + '” is done' : 'Turned on by hand') + '">' + esc(a.mode.emoji || '🛡️') + ' ' + esc(a.mode.name) + (a.until ? '<small> · until ' + hm(a.until) + '</small>' : '') + '</button>';
   }
   function modeSummary(m) {
     var ds = devices().map(function (d) { var l = E.modeList(m, d.id); return (DEV_ICON[d.platform] || '•') + ' ' + l.apps.length + (d.platform !== 'android' ? ' + ' + l.sites.length + ' sites' : ''); }).join(' · ');
@@ -2024,7 +2098,7 @@
     var rows = allModes().map(function (m) {
       var on = a && a.mode.id === m.id;
       return '<div class="row-wrap"><button class="row' + (on ? ' on' : '') + '" ' + (m.builtin ? '' : 'data-a="editMode" data-id="' + esc(m.id) + '"') + ' style="--c:' + esc(m.color || '#7c9cff') + '"><span class="emoji sm">' + esc(m.emoji || '🛡️') + '</span><span class="row-main"><b>' + esc(m.name) + (on ? ' · on' : '') + '</b><small>' + esc(modeSummary(m)) + '</small></span></button>' +
-        (on || !strict() ? '' : '<button class="btn sm" data-a="modeOn" data-id="' + esc(m.id) + '"' + (eventOn ? ' disabled title="A mode from an event, a started task or a deadline lock is on"' : '') + '>Turn on</button>') + '</div>';
+        (on || !strict() ? '' : '<button class="btn sm" data-a="modeOn" data-id="' + esc(m.id) + '"' + (eventOn ? ' disabled data-tip="A mode from an event, a started task or a deadline lock is on"' : '') + '>Turn on</button>') + '</div>';
     }).join('');
     var ub = devices().map(function (d) {
       var u = E.unblockOf(S.state, d.id), set = u || presetFor(d), names = {}; (d.apps || []).forEach(function (x) { names[x.id] = x.label; });
@@ -2532,8 +2606,8 @@
   function wireCx(f, t, drte) {
     var list = (E.stepsOf(t) || []).map(function (x) { return { i: x.i, t: E.stepText(x) }; }), box = f.querySelector('.cx-list'), rte = f.querySelector('.f-desc .rte'), was = null;
     function row(x) {
-      return '<div class="cx-row" data-i="' + esc(x.i) + '"><span class="cx-grip" title="Drag to move">⠿</span><div class="cx-in"><input type="text" maxlength="120" value="' + esc(x.t) + '" placeholder="e.g. Brush teeth" aria-label="Small task"></div>' +
-        '<button type="button" class="cx-b" data-cx-x title="Remove">✕</button></div>';
+      return '<div class="cx-row" data-i="' + esc(x.i) + '"><span class="cx-grip" data-tip="Drag to move">⠿</span><div class="cx-in"><input type="text" maxlength="120" value="' + esc(x.t) + '" placeholder="e.g. Brush teeth" aria-label="Small task"></div>' +
+        '<button type="button" class="cx-b" data-cx-x data-tip="Remove">✕</button></div>';
     }
     function paint() { box.innerHTML = list.map(row).join(''); }
     function pull() {
@@ -2669,8 +2743,8 @@
       for (var i = 0; i < m.getDay(); i++) cells += '<i></i>';
       for (var d = 1; d <= daysIn; d++) {
         var k = E.dateKey(new Date(m.getFullYear(), m.getMonth(), d, 12).getTime()), x = byDay[k], td = k === today ? ' today' : '';
-        if (x) cells += '<button type="button" class="hx hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" title="' + esc((long ? 'Period ' + x.first + ' → ' + x.deadline : k) + ': ' + names[x.s] + (x.s === 'off' ? ' (hold to turn it on)' : ' (tap to change, hold to turn it off)')) + '">' + d + '</button>';
-        else cells += '<i class="hx hx-' + (k > today ? 'future' : k < from ? 'before' : 'off') + td + '"' + (k < from ? '' : ' data-id="' + esc(id) + '" data-hold="' + k + '" title="Hold to turn this day on"') + '>' + d + '</i>';
+        if (x) cells += '<button type="button" class="hx hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" data-tip="' + esc((long ? 'Period ' + x.first + ' → ' + x.deadline : k) + ': ' + names[x.s] + (x.s === 'off' ? ' (hold to turn it on)' : ' (tap to change, hold to turn it off)')) + '">' + d + '</button>';
+        else cells += '<i class="hx hx-' + (k > today ? 'future' : k < from ? 'before' : 'off') + td + '"' + (k < from ? '' : ' data-id="' + esc(id) + '" data-hold="' + k + '" data-tip="Hold to turn this day on"') + '>' + d + '</i>';
       }
       out += '<div class="hx-month"><b>' + MONTHS[m.getMonth()] + ' ' + m.getFullYear() + '</b><div class="hx-grid">' + DAYNAMES.map(function (w) { return '<i class="hx-h">' + w[0] + '</i>'; }).join('') + cells + '</div></div>';
       m = new Date(m.getFullYear(), m.getMonth() - 1, 1, 12);
@@ -2695,7 +2769,7 @@
         var a = new Date(E.fromKey(x.first)), end = x.deadline, b = new Date(E.fromKey(end));
         var label = monthly ? MONTHS[b.getMonth()].slice(0, 3) : a.getDate() + '–' + b.getDate();
         var td = x.first <= today && today <= end ? ' today' : '';
-        return '<button type="button" class="hx hx-r hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" title="' + esc(short(x.first) + ' → ' + short(end) + ': ' + names[x.s] + ' (tap to change)') + '">' + label + '</button>';
+        return '<button type="button" class="hx hx-r hx-' + x.s + td + '" data-a="histToggle" data-id="' + esc(id) + '" data-k="' + esc(x.key) + '" data-hold="' + esc(x.key) + '" data-tip="' + esc(short(x.first) + ' → ' + short(end) + ': ' + names[x.s] + ' (tap to change)') + '">' + label + '</button>';
       }).join('');
       return '<div class="hx-month"><b>' + (g.length === 4 ? g : MONTHS[d.getMonth()] + ' ' + d.getFullYear()) + '</b><div class="hx-grid">' + cells + '</div></div>';
     }).join('');
@@ -2972,9 +3046,11 @@
   }
 
   var IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
-  var RTE_TOOLS = [['bold', '<b>B</b>', 'Bold (' + (IS_MAC ? '⌘' : 'Ctrl+') + 'B)'], ['italic', '<i>I</i>', 'Italic (' + (IS_MAC ? '⌘' : 'Ctrl+') + 'I)'], ['underline', '<u>U</u>', 'Underline (' + (IS_MAC ? '⌘' : 'Ctrl+') + 'U)'], ['strikeThrough', '<s>S</s>', 'Strikethrough (' + (IS_MAC ? '⌘⇧X' : 'Alt+Shift+5') + ')'],
-    ['|'], ['ul', '•', 'Bullets (' + (IS_MAC ? '⌘⇧8' : 'Ctrl+Shift+8') + ')'], ['ol', '1.', 'Numbered (' + (IS_MAC ? '⌘⇧7' : 'Ctrl+Shift+7') + ')'], ['cl', '☑', 'Checklist (' + (IS_MAC ? '⌘⇧9' : 'Ctrl+Shift+9') + ')'], ['h1', 'H', 'Heading (' + (IS_MAC ? '⌘⌥1' : 'Ctrl+Alt+1') + ')'], ['|'], ['outdent', '⇤', 'Move left (Shift+Tab)'], ['indent', '⇥', 'Move right (Tab)']];
-  function rteBar() { return '<div class="rte-bar">' + RTE_TOOLS.map(function (t) { return t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" title="' + esc(t[2]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
+  // [what it does, icon, name, its keys]
+  var K_MOD = IS_MAC ? '⌘' : 'Ctrl', K_SH = IS_MAC ? '⇧' : 'Shift';
+  var RTE_TOOLS = [['bold', '<b>B</b>', 'Bold', K_MOD + '|B'], ['italic', '<i>I</i>', 'Italic', K_MOD + '|I'], ['underline', '<u>U</u>', 'Underline', K_MOD + '|U'], ['strikeThrough', '<s>S</s>', 'Strikethrough', IS_MAC ? '⌘|⇧|X' : 'Alt|Shift|5'],
+    ['|'], ['ul', '•', 'Bullets', K_MOD + '|' + K_SH + '|8'], ['ol', '1.', 'Numbered', K_MOD + '|' + K_SH + '|7'], ['cl', '☑', 'Checklist', K_MOD + '|' + K_SH + '|9'], ['h1', 'H', 'Heading', IS_MAC ? '⌘|⌥|1' : 'Ctrl|Alt|1'], ['|'], ['outdent', '⇤', 'Move left', 'Shift|Tab'], ['indent', '⇥', 'Move right', 'Tab']];
+  function rteBar() { return '<div class="rte-bar">' + RTE_TOOLS.map(function (t) { return t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" data-tip="' + esc(t[2]) + '" data-keys="' + esc(t[3]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
   function rteField(text, label, ph) {
     return '<div class="field">' + (label || 'Note') + rteBar() +
       '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="' + esc(ph || 'e.g. Reply to João about Saturday') + '">' + (text ? mdHtml(text) : '<div data-t="p"><br></div>') + '</div></div>';
@@ -3261,7 +3337,7 @@
     var unit = t.every % 1440 === 0 ? 1440 : t.every % 60 === 0 ? 60 : 1;
     // The notepad (user, 2026-12-23): formatting | pad | settings. Phones and narrow windows: the settings go below.
     $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', '<div class="ne">' + rteBar() +
-      '<div class="pad" style="--c:' + esc(t.color || COLORS[6]) + '"><div class="pad-in"><input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" title="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">' +
+      '<div class="pad" style="--c:' + esc(t.color || COLORS[6]) + '"><div class="pad-in"><input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" data-tip="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">' +
       '<div class="rte md" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Note" data-ph="e.g. Reply to João about Saturday">' + (t.text ? mdHtml(t.text) : '<div data-t="p"><br></div>') + '</div></div></div>' +
       '<div class="ne-set"><div class="field">Color<div data-ncolor-grid></div><div class="cg-foot"><button type="button" class="btn sm" data-ncolor-more>＋ New</button><button type="button" class="btn sm" data-ncolor-edit>Edit colors</button></div></div>' +
       '<div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
@@ -3416,7 +3492,7 @@
       '<span class="erem-c"' + (custom ? '' : ' style="display:none"') + '>' + unitPick('', '', custom ? m : 10) + '<span>before</span></span>' +
       (adv ? '<select class="erem-a"><option value=""' + (r.at !== 'start' ? ' selected' : '') + '>the deadline</option><option value="start"' + (r.at === 'start' ? ' selected' : '') + '>the event’s start</option></select>' : '') +
       '<select class="erem-p"><option value="nudge"' + (r.push !== 'nag' ? ' selected' : '') + '>🔔 Nudge</option><option value="nag"' + (r.push === 'nag' ? ' selected' : '') + '>📣 Nag</option></select>' +
-      '<span class="erem-b"><button type="button" class="x erem-dup" title="Duplicate" aria-label="Duplicate reminder">' + DUP + '</button><button type="button" class="x erem-x" title="Remove" aria-label="Remove reminder">✕</button></span></div>';
+      '<span class="erem-b"><button type="button" class="x erem-dup" data-tip="Duplicate" aria-label="Duplicate reminder">' + DUP + '</button><button type="button" class="x erem-x" data-tip="Remove" aria-label="Remove reminder">✕</button></span></div>';
   }
   // The reminder rows of an editor: add, remove, "Custom…". Read them with readRem(f).
   function wireRem(f, adv) {
@@ -3476,7 +3552,7 @@
   }
   // The buttons that stand where "＋ Event" was.
   function pvButtons() {
-    return '<button type="button" class="btn ghost sm pv-ic" data-a="pvPen" title="Type the date and time" aria-label="Type the date and time">' + PENCIL + '</button>' +
+    return '<button type="button" class="btn ghost sm pv-ic" data-a="pvPen" data-tip="Type the date and time" aria-label="Type the date and time">' + PENCIL + '</button>' +
       '<button type="button" class="btn ghost sm" data-a="pvClose">Cancel</button><button type="button" class="btn primary sm" data-a="pvNext"' + (S.pv.pick ? '' : ' disabled') + '>Continue ›</button>';
   }
   function pvPaint() {   // after the pick changed: the block, the line below and the Continue button
@@ -3581,7 +3657,7 @@
     var t = S.tpl.ed, pages = tplPages(t), tot = E.tplDays(t), at = S.tpl.page = Math.max(0, Math.min(S.tpl.page || 0, pages.length - 1)), ds = pages[at], heads = '', cols = '', alls = '', any = false;
     ds.forEach(function (d, i) {
       var nm = tplDayName(t, d).split(' · '), items = [];
-      heads += '<div class="cv-dh tm-dh" data-tday="' + d + '" title="Add an all-day event"><small>' + (nm[1] ? esc(nm[0]) : '&nbsp;') + '</small><b>' + esc(nm[1] || nm[0]) + '</b></div>';
+      heads += '<div class="cv-dh tm-dh" data-tday="' + d + '" data-tip="Add an all-day event"><small>' + (nm[1] ? esc(nm[0]) : '&nbsp;') + '</small><b>' + esc(nm[1] || nm[0]) + '</b></div>';
       var al = (t.items || []).filter(function (x) { return x.allDay && (x.d || 0) === d; }); any = any || al.length;
       alls += '<div class="tm-all">' + al.map(function (x) { var c = evColor(x); return '<button class="chip ev" data-titem="' + esc(x.i) + '" style="background:' + c + ';color:' + inkOn(c) + '">' + esc(x.title) + '</button>'; }).join('') + '</div>';
       (t.items || []).forEach(function (x) {
@@ -3609,7 +3685,7 @@
     var has = {}; (S.tpl.ed.items || []).forEach(function (x) { if (x.link && x.link.k) has[x.link.k + ':' + x.link.id] = 1; });
     var row = function (k, r) {
       var id = k + ':' + r.id, off = k === 'habit' && r.active === false;
-      return '<button type="button" class="tm-src' + (off ? ' off' : '') + '" data-src="' + esc(id) + '" style="--c:' + esc(taskColor(r)) + '" title="Drag it into the template' + (off ? ' (paused habit)' : '') + '"><span>' + esc((r.emoji ? r.emoji + ' ' : '') + r.title) + '</span>' + (has[id] ? '<i>✓</i>' : '') + '</button>';
+      return '<button type="button" class="tm-src' + (off ? ' off' : '') + '" data-src="' + esc(id) + '" style="--c:' + esc(taskColor(r)) + '" data-tip="Drag it into the template' + (off ? ' (paused habit)' : '') + '"><span>' + esc((r.emoji ? r.emoji + ' ' : '') + r.title) + '</span>' + (has[id] ? '<i>✓</i>' : '') + '</button>';
     };
     var habits = live('tasks').filter(function (x) { return !x.test; }).sort(function (a, b) { return ((a.active === false) - (b.active === false)) || (a.due || '').localeCompare(b.due || ''); });
     var todos = live('todos').filter(function (x) { var c = (S.state.comps || {})[E.itemKey(S.state, x.id, now())]; return !x.test && ((x.repeat && x.repeat !== 'none') || !(c && !c.undone)); }).sort(function (a, b) { return (a.date || '9999').localeCompare(b.date || '9999'); });
@@ -3678,7 +3754,7 @@
     return '<div class="cal-layout noside"><div class="tm-main tm-ed' + (side ? ' has-src' : '') + '">' + tplHead(t, tplName(t)) + side +
       '<div class="tm-chain">' + (t.items || []).map(function (x) {
         var from = off; off += Math.max(1, +x.len || 1);
-        return '<div class="tm-row" data-crow="' + esc(x.i) + '" style="--c:' + esc(evColor(x)) + '"><span class="tm-grip" title="Drag to reorder"><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="tm-t" data-titem="' + esc(x.i) + '"><b>' + esc(x.title) + '</b><small>' + (from ? 'after ' + mins(from) : 'at the start') + '</small></button>' +
+        return '<div class="tm-row" data-crow="' + esc(x.i) + '" style="--c:' + esc(evColor(x)) + '"><span class="tm-grip" data-tip="Drag to reorder"><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="tm-t" data-titem="' + esc(x.i) + '"><b>' + esc(x.title) + '</b><small>' + (from ? 'after ' + mins(from) : 'at the start') + '</small></button>' +
           '<span class="tm-len"><button class="tm-st" data-a="chainLen" data-id="' + esc(x.i) + '" data-k="-5" aria-label="5 minutes less">−</button><b>' + mins(x.len) + '</b><button class="tm-st" data-a="chainLen" data-id="' + esc(x.i) + '" data-k="5" aria-label="5 minutes more">＋</button></span></div>';
       }).join('') + '<button class="btn tm-add" data-a="chainAdd">＋ Event</button></div>' +
       (off ? '<div class="legend cal-legend"><span class="lg-note pv-hint">' + t.items.length + ' event' + (t.items.length > 1 ? 's' : '') + ' · ' + mins(off) + ' in all</span></div>' : '<p class="empty">Events happen one after another.<br>You pick the starting time when you apply it.</p>') + '</div></div>';
@@ -3802,7 +3878,7 @@
   // Name, emoji (optional, before the name), color, and how long a Full Day template is.
   function tplInfoBox(t, ok, done) {
     var c = { emoji: t.emoji || '', color: tplColor(t), name: t.name || '', n: t.n || 1, unit: t.unit || 'days', lock: t.lock !== false }, day = t.kind !== 'chain';
-    var pop = popCard('pop-tpl', '<h3>' + (day ? 'Full Day' : 'Event Chain') + ' template</h3><div class="field">Name<div class="tm-name"><button type="button" class="tm-em" data-em title="Emoji (optional)"></button><input name="nm" maxlength="60" autocomplete="off" placeholder="' + (day ? 'Work Day' : 'After the gym') + '"></div></div>' +
+    var pop = popCard('pop-tpl', '<h3>' + (day ? 'Full Day' : 'Event Chain') + ' template</h3><div class="field">Name<div class="tm-name"><button type="button" class="tm-em" data-em data-tip="Emoji (optional)"></button><input name="nm" maxlength="60" autocomplete="off" placeholder="' + (day ? 'Work Day' : 'After the gym') + '"></div></div>' +
       '<div class="field">Color<div class="color-row" data-cols></div></div>' +
       (day ? '<div class="field">How long<div class="pair"><input type="number" class="tm-n" min="1" max="12"><select class="tm-u"><option value="days">days</option><option value="weeks">weeks</option><option value="months">months (31 days)</option></select></div></div>' +
         '<label class="check tm-lock"><input type="checkbox" class="tm-lk"> Locked to weekdays <small class="muted">(Tuesday’s events only land on Tuesdays)</small></label>' : '') +
@@ -4058,7 +4134,7 @@
   function dayTpl(k) { var c = S.state.cfg || {}, run = c['tday:' + k], t = run && !run.del && c[run.tpl]; return t && !t.del ? { t: t, run: run } : null; }
   function dayTag(k) {
     var x = dayTpl(k); if (!x) return ''; var c = tplColor(x.t);
-    return '<span class="day-tag" data-a="dayTag" data-id="' + k + '" title="Template: ' + esc(tplName(x.t)) + '" style="--c:' + esc(c) + ';--ink:' + inkOn(c) + '">' + (x.t.emoji ? '<i>' + esc(x.t.emoji) + '</i>' : '') + '<em>' + esc(x.t.name || '') + '</em></span>';
+    return '<span class="day-tag" data-a="dayTag" data-id="' + k + '" data-tip="Template: ' + esc(tplName(x.t)) + '" style="--c:' + esc(c) + ';--ink:' + inkOn(c) + '">' + (x.t.emoji ? '<i>' + esc(x.t.emoji) + '</i>' : '') + '<em>' + esc(x.t.name || '') + '</em></span>';
   }
   // o.kind: only the templates of that type. On a day that has a template already, picking the same one puts the day back as it was.
   function tplPick(o) {   // from the calendar's right-click: which template
@@ -4604,7 +4680,7 @@
   }
   function pickDate(cur, req, done) {
     var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(cur || ''), td = new Date(now()), y = m ? +m[1] : td.getFullYear(), mo = m ? +m[2] - 1 : td.getMonth();
-    var tk = E.dateKey(now()), pop = popCard('pop-date', '<div class="dp-head"><button type="button" class="dp-n" data-n="-12" title="Previous year">«</button><button type="button" class="dp-n" data-n="-1">‹</button><b class="dp-t"></b><button type="button" class="dp-n" data-n="1">›</button><button type="button" class="dp-n" data-n="12" title="Next year">»</button></div>' +
+    var tk = E.dateKey(now()), pop = popCard('pop-date', '<div class="dp-head"><button type="button" class="dp-n" data-n="-12" data-tip="Previous year">«</button><button type="button" class="dp-n" data-n="-1">‹</button><b class="dp-t"></b><button type="button" class="dp-n" data-n="1">›</button><button type="button" class="dp-n" data-n="12" data-tip="Next year">»</button></div>' +
       '<div class="dp-wd">' + DAYNAMES.map(function (d) { return '<i>' + d.slice(0, 2) + '</i>'; }).join('') + '</div><div class="dp-grid"></div>' +
       '<div class="pop-act">' + (req ? '' : '<button type="button" class="btn ghost" data-clear>Clear</button>') + '<button type="button" class="btn" data-today>Today</button><span class="sp"></span><button type="button" class="btn ghost" data-no>Cancel</button></div>');
     function paint() {
@@ -4757,7 +4833,7 @@
   function emojiButtons(t) {
     var n = usedCount('emoji'), all = byUse(Object.keys(n).concat(EMOJIS), n).slice(0, 23);
     if (t.emoji && all.indexOf(t.emoji) < 0) all.unshift(t.emoji);
-    return all.map(function (e) { return '<button type="button" class="ep' + (e === t.emoji ? ' on' : '') + '" data-emoji="' + e + '">' + e + '</button>'; }).join('') + '<button type="button" class="ep ep-more" data-emoji-more title="More emojis">＋</button>';
+    return all.map(function (e) { return '<button type="button" class="ep' + (e === t.emoji ? ' on' : '') + '" data-emoji="' + e + '">' + e + '</button>'; }).join('') + '<button type="button" class="ep ep-more" data-emoji-more data-tip="More emojis">＋</button>';
   }
   function pickEmoji(cur, done) {
     var cats = EMOJI_CATS.map(function (c) { return c[1].split(' '); }), at = 0;
@@ -4782,7 +4858,7 @@
   function colorButtons(t) {
     var n = usedCount('color'), all = byUse(COLORS.concat(savedColors().map(function (c) { return c.toLowerCase(); })).concat(Object.keys(n)), n);
     if (t.color && all.indexOf(String(t.color).toLowerCase()) < 0) all.unshift(t.color);
-    return all.map(function (c) { return '<button type="button" class="cp' + (String(c).toLowerCase() === String(t.color || '').toLowerCase() ? ' on' : '') + '" data-color="' + c + '" style="background:' + c + '"></button>'; }).join('') + '<button type="button" class="cp cp-more" data-color-more title="Your own color">＋</button>';
+    return all.map(function (c) { return '<button type="button" class="cp' + (String(c).toLowerCase() === String(t.color || '').toLowerCase() ? ' on' : '') + '" data-color="' + c + '" style="background:' + c + '"></button>'; }).join('') + '<button type="button" class="cp cp-more" data-color-more data-tip="Your own color">＋</button>';
   }
   function hex2hsv(hex) {
     var m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return [220, .5, .9];
@@ -4911,7 +4987,7 @@
       var more = L.length - P.max;
       host.innerHTML = '<div class="cg-g">' + L.map(function (k, i) {
         var h = colorHex(k);
-        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= P.max && !open ? ' hidden' : '') + ' title="' + esc(GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(h) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
+        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= P.max && !open ? ' hidden' : '') + ' data-tip="' + esc(GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(h) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
       }).join('') + '</div>' + (more > 0 ? '<button type="button" class="cg-more">' + (open ? 'Collapse' : 'Expand · ' + more + ' more') + '</button>' : '') + (L.length ? '' : '<p class="muted">No colors on the list.</p>');
       if (o.drawn) o.drawn();
     }
@@ -4968,7 +5044,7 @@
   // "Edit colors" (event and note editors): the same grid; a click changes the color. Every change is saved at once.
   function colorManager(o) {
     var P = o.pal || EV_PAL, pop = popCard('pop-colors', '<h3>Colors</h3><p class="muted">Click a color to change it on all its ' + P.many + '. Drag to reorder.</p><div class="cm-list' + (P.max === 16 ? ' cm-8' : '') + '"></div>' +
-      '<div class="pop-act"><button type="button" class="btn ghost" data-cm="reset" title="Show every color again, the ones used most first">Reset</button><button type="button" class="btn" data-cm="new">＋ New</button><span class="sp"></span><button type="button" class="btn primary" data-cm="done">Done</button></div>');
+      '<div class="pop-act"><button type="button" class="btn ghost" data-cm="reset" data-tip="Show every color again, the ones used most first">Reset</button><button type="button" class="btn" data-cm="new">＋ New</button><span class="sp"></span><button type="button" class="btn primary" data-cm="done">Done</button></div>');
     var grid = colorGrid(pop.box.querySelector('.cm-list'), o);
     pop.box.addEventListener('click', function (e) {
       var b = e.target.closest('[data-cm]'), w = b && b.getAttribute('data-cm'); if (!w) return;
