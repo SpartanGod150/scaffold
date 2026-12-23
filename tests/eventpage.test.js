@@ -13,6 +13,7 @@ for (let dt = -30 * H; dt <= 30 * H; dt += 7 * M) for (const [a, b] of [[14, 15]
 }
 ok(evdView({ from: at(13), to: at(16) }, at(14.25), at(15.25)).from === at(13), 'a small move leaves the hours where they are');
 ok(/\[\['when', 'When'\], \['basics', 'Basics'\], \['links', 'Links'\], \['remind', 'Reminders'\]\]\.concat\(strict\(\) \? \[\['env', 'Environment'\]\] : \[\]\)/.test(src), 'the tabs');
+ok(/if \(!ro && !tp\) \$modal\.querySelector\('\[data-etab="when"\]'\)\.hidden = true;/.test(src) && /box\.addEventListener\('click', function \(\) \{ if \(Date\.now\(\) - dropped > 400\) openWhen\(\)/.test(src), 'When opens from the preview, not after a drag; a template keeps its tab');
 ok(/epane\('env', evMode\)/.test(src) && !/\['focus', 'Focus'\]/.test(src), 'Environment holds the restriction mode');
 ok(/data-etab\]:not\(\[data-etab=track\]\):not\(\[hidden\]\)/.test(src), 'Next and Enter skip a hidden tab');
 const page = src.slice(src.indexOf('  function wireEvDay('), src.indexOf('  // tp: the event belongs to a template (see tplItemEdit)'));

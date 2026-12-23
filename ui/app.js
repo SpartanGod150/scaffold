@@ -2451,7 +2451,8 @@
   function wireTabs(f, onTab, opts) {
     f.classList.add('tabbed');   // every tab keeps the same modal size (CSS)
     var tabs = function () { return [].slice.call(f.querySelectorAll('[data-etab]:not([data-etab=track]):not([hidden])')); }, nb = null;   // Tracking isn't a step of editing
-    var cur = function () { var t = tabs(), i = 0; t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
+    var cur = function () { var t = tabs(), h = f.querySelector('[data-etab].on'), i = h && h.hidden ? -1 : 0;   // -1: a page without a tab (an event's When); the first tab comes next
+      t.forEach(function (b, k) { if (b.classList.contains('on')) i = k; }); return i; };
     function sync() { if (nb) nb.style.display = cur() >= tabs().length - 1 ? 'none' : ''; }
     function show(id) {
       f.querySelectorAll('[data-etab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-etab') === id); });
@@ -2462,7 +2463,7 @@
     function next() {
       var t = tabs(), i = cur(); if (i >= t.length - 1) return false;
       show(t[i + 1].getAttribute('data-etab'));
-      if (PLATFORM !== 'android') { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] .dd'); if (el && el.classList.contains('dd')) { if (document.activeElement) document.activeElement.blur(); } else if (el) el.focus(); }   // on a list, Enter would open it instead of going on
+      if (PLATFORM !== 'android' && !matchMedia('(pointer: coarse)').matches) { var el = f.querySelector('[data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] input:not([type=hidden]), [data-etab-pane="' + t[i + 1].getAttribute('data-etab') + '"] .dd'); if (el && el.classList.contains('dd')) { if (document.activeElement) document.activeElement.blur(); } else if (el) el.focus(); }   // on a list, Enter would open it instead of going on
       return true;
     }
     function prev() {
@@ -2575,9 +2576,9 @@
     return '<div class="ev-side"><div class="row tk-card"><button type="button" class="emoji sm tk-ic" data-tk-icon></button>' +
       '<input name="title" class="tk-title" required maxlength="' + (kind === 'habit' ? 60 : 80) + '" value="' + esc(t.title) + '" placeholder="Title" aria-label="Title" autocomplete="off">' +
       (star ? '<button type="button" class="fav-b tk-star' + (t.fav ? ' on' : '') + '" data-fav data-tip="Favorite" aria-label="Favorite" aria-pressed="' + !!t.fav + '">' + (t.fav ? '★' : '☆') + '</button>' : '') + '</div>' +
-      '<div class="tk-type ty-pick">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
+      '<div class="tk-type ty-pick" role="group" aria-label="Type of task">' + [['todo', '✅', 'Single', 'One-time task'], ['habit', '🔁', 'Habit', 'Recurrent task']].map(function (x) {
         return '<label class="lvl' + (x[0] === kind ? ' on' : '') + '"><input type="radio" name="ttype" value="' + x[0] + '"' + (x[0] === kind ? ' checked' : '') + '><span class="lvl-ic">' + x[1] + '</span><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span></label>';
-      }).join('') + '<label class="lvl tk-cx' + (cx ? ' on' : '') + '"><input type="checkbox" name="cx"' + (cx ? ' checked' : '') + '><span class="lvl-ic">☑️</span><span><b>Complex</b><small>A list of small tasks</small></span></label></div>' +
+      }).join('') + '<label class="lvl tk-cx' + (cx ? ' on' : '') + '"><input type="checkbox" role="switch" name="cx"' + (cx ? ' checked' : '') + '><span class="lvl-ic">☑️</span><span><b>Complex</b><small>A list of small tasks</small></span><i class="tk-sw"></i></label></div>' +
       '<div class="tk-text">' + notePad(taskColor(t), '', t.desc || '', 'Description', 'Description (shows in its notifications, pop-up and lock screen)', '<div class="cx-ed"><div class="cx-list"></div><button type="button" class="btn sm" data-cx-add>＋ Small task</button></div>') + '</div></div>';
   }
   function envPane(t) {
@@ -2612,7 +2613,7 @@
       var clean = edBase && edBase.f === f && edBase.sig != null && !edDirty();
       if (kids !== to) { while (kids.firstChild) to.appendChild(kids.firstChild); kids = to; }
       tab.hidden = w; if (clean) edBase.sig = edSig(f);
-      var on = f.querySelector('[data-etab].on'); if (on) (on.hidden ? f.querySelector('[data-etab="basics"]') : on).click();   // Next / Save follow the tabs that are left
+      var on = f.querySelector('[data-etab].on'); if (on) (on === tab && w ? f.querySelector('[data-etab="basics"]') : on).click();   // Next / Save follow the tabs that are left
     };
   }
   function projField(t) {
@@ -2643,7 +2644,9 @@
         var orig = o.was || (t.id && !isNew ? { kind: kind, id: t.id } : null), b = o.back, n = asType(t, to, b && b.kind === to ? b.t : null, isNew);
         if (orig && orig.kind === to) n.id = orig.id; else delete n.id;
         var tab = f.querySelector('[data-etab].on'), no = { start: tab && tab.getAttribute('data-etab') !== 'track' ? tab.getAttribute('data-etab') : '', was: orig && orig.kind !== to ? orig : null, back: { kind: kind, t: clone(t) } };
-        if (to === 'habit') openHabitEditor(n, no); else openTodoEditor(n, no);
+        var had = (document.activeElement || {}).name === 'ttype', cx = f.cx.checked; if (to === 'habit') openHabitEditor(n, no); else openTodoEditor(n, no);
+        var nx = document.getElementById('editor').cx; if (cx && !nx.checked) nx.click();   // Complex stays on, also with no small task written yet
+        if (had) document.querySelector('#editor [name=ttype]:checked').focus({ preventScroll: true });   // the arrow keys go on working
       };
       if (kind === 'habit' && t.id && !isNew && hasHistory(t.id)) {
         f.querySelectorAll('[name=ttype]').forEach(function (x) { x.checked = x.value === kind; x.closest('.lvl').classList.toggle('on', x.checked); });
@@ -2678,15 +2681,16 @@
       list = [].map.call(box.children, function (el) { return { i: el.getAttribute('data-i'), t: el.querySelector('input').value.trim() }; });
       return list;
     }
-    function add(after) {
+    function add(after, quiet) {   // quiet: no cursor in it, or a phone's keyboard opens
       var d = document.createElement('div'); d.innerHTML = row({ i: E.uid(), t: '' }); d = d.firstChild;
-      box.insertBefore(d, after ? after.nextSibling : null); d.querySelector('input').focus(); return d;
+      box.insertBefore(d, after ? after.nextSibling : null); if (!quiet) d.querySelector('input').focus(); return d;
     }
     function vis() { var on = f.cx.checked; pad.classList.toggle('cx', on); f.cx.closest('.lvl').classList.toggle('on', on); }   // the pad holds one or the other (CSS)
     f.cx.addEventListener('change', function () {
       // Turned on and off again with nothing changed in between: exactly what was there comes back (formatting, descriptions).
       var same = function (l) { return JSON.stringify(l.map(function (x) { return x.t; })); }, d;
-      if (f.cx.checked) { d = drte.value(); list = was && was.d === d ? was.l : descToSteps(d); was = { d: d, l: list, html: rte.innerHTML }; paint(); vis(); if (!list.length) add(); }
+      if (f.cx.checked) { d = drte.value(); list = was && was.d === d ? was.l : descToSteps(d); was = { d: d, l: list, html: rte.innerHTML }; paint(); vis(); if (!list.length) add(null, true); }   // only shows the list: nobody is thrown into typing (user, 2026-12-23)
+     
       else {
         pull(); var l = list.filter(function (x) { return x.t; });
         if (was && was.html && same(was.l) === same(l)) rte.innerHTML = was.html;
@@ -4285,16 +4289,25 @@
   /*/evdDrag*/
   function wireEvDay(f, o) {
     var side = f.querySelector('.ev-side'), box = side.querySelector('.ev-day'), remTo = side.querySelector('.ev-rem');
-    var H1 = 3600000, d = null, cur = null, scale = 1;
+    var H1 = 3600000, d = null, cur = null, scale = 1, dropped = 0;
     f.classList.add('ev-ed', 'tabbed'); if (o.ro) f.classList.add('ev-ro');
-    box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Preview of the day');
+    var openWhen = function () {   // a second click goes back to the tab that was open
+      var b = f.querySelector('[data-etab="' + (box.getAttribute('data-back') || 'basics') + '"]');
+      f.querySelector(box.classList.contains('sel') && !(cur && cur.none) && b && !b.hidden ? '[data-etab="' + b.getAttribute('data-etab') + '"]' : '[data-etab="when"]').click();
+    };
+    if (o.ro) { box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Preview of the day'); }
+    else {
+      box.setAttribute('role', 'button'); box.tabIndex = 0; box.setAttribute('data-tip', 'Change the time'); box.setAttribute('aria-label', 'Change the time');
+      box.addEventListener('click', function () { if (Date.now() - dropped > 400) openWhen(); });   // not the click that ends a drag
+      box.addEventListener('keydown', function (e) { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); openWhen(); });
+    }
     box.innerHTML = '<div class="evd-t"></div><div class="evd-b"></div>';
     var head = box.firstChild, body = box.lastChild;
     // Computers: Reminders live under the preview. Phones and narrow windows: they are a tab.
     var place = o.ro ? function () {} : sideTab(f, 'remind', remTo);
     function read() {
       var dk = f.sdate.value, all = f.allDay.checked, st = f.start.value, ed = f.edate.value || dk, x = { all: all };
-      if (!dk || (!all && !st)) return { none: 'Pick the day and the time' };
+      if (!dk || (!all && !st)) return { none: 'Set a time' };
       x.s = E.at(E.fromKey(dk), all ? '00:00' : st);
       x.e = all ? E.at(E.addDays(E.fromKey(ed), 1), '00:00') : f.end.value ? E.at(E.fromKey(ed), f.end.value) : x.s + H1;
       return x.e <= x.s ? { none: 'The end is before the start' } : x;
@@ -4318,11 +4331,11 @@
       if (!f.isConnected) return;
       var x = d && d.on ? cur : cur = read(), me = look(), day = function (t) { return DAYNAMES[new Date(t).getDay()] + ', ' + shortDay(E.dateKey(t)); };
       box.classList.toggle('list', !!(x.none || x.all || x.e - x.s >= E.DAY));
-      if (x.none) { head.textContent = ''; body.innerHTML = '<p class="muted">' + x.none + '</p>'; return; }
+      if (x.none) { head.textContent = ''; body.innerHTML = '<div class="evd-set">' + x.none + '</div>'; return; }
       var last = x.all ? E.addDays(x.e, -1) : x.e - 1, many = E.dateKey(x.s) !== E.dateKey(last);
       head.textContent = day(x.s) + (many ? ' – ' + day(last) : '');
       if (box.classList.contains('list')) {
-        body.innerHTML = '<div class="evd-row me" style="' + style(me.c) + '"><b>' + esc(me.name) + '</b><small>' + (x.all ? 'All day' : hm(x.s) + '–' + hm(x.e)) + '</small></div>' +
+        body.innerHTML = '<div class="evd-row me" style="' + style(me.c) + '"><b>' + esc(me.name) + '</b><small>' + (x.all ? 'All day' : hm(x.s) + '–' + hm(x.e)) + (o.ro ? '' : PENCIL) + '</small></div>' +
           others(x.s, x.e).sort(function (a, b) { return (multiDay(b.r) - multiDay(a.r)) || a.s - b.s; }).slice(0, 40).map(function (it) {
             return '<div class="evd-row" style="' + style(evColor(it.r)) + '"><b>' + esc(name(it.r)) + '</b><small>' + (it.r.allDay ? 'All day' : (many ? DAYNAMES[new Date(it.s).getDay()] + ' ' : '') + hm(it.s) + '–' + hm(it.r.end || it.e)) + '</small></div>';
           }).join('');
@@ -4340,7 +4353,7 @@
         if (it.me && it.right < 1) it.right = Math.max(it.left + 1 / it.cols, it.right - 0.7 / it.cols);   // the title of the event beside it stays readable
         var a = Math.max(0, (it.s - v.from) * px), hh = Math.max(5, Math.min(h, (it.e - v.from) * px) - a - 2), sm = hh < 46 ? ' short' : '', fs = hh < 19 ? ';font-size:' + Math.max(6, Math.floor(hh - 3)) + 'px' : '';
         var pos = 'top:' + a + 'px;height:' + hh + 'px;left:' + it.left * 100 + '%;width:calc(' + (it.right - it.left) * 100 + '% - 2px);z-index:' + (it.me ? 40 : 2 + it.col) + ';';
-        return '<div class="evd-e' + (it.me ? ' me' : '') + sm + (hh < 19 ? ' tiny' : '') + '" style="' + pos + style(it.me ? me.c : evColor(it.r)) + fs + '"><b>' + esc(it.me ? me.name : name(it.r)) + '</b><small>' + hm(it.s) + '–' + hm(it.me ? it.e : it.r.end || it.e) + '</small>' +
+        return '<div class="evd-e' + (it.me ? ' me' : '') + sm + (hh < 19 ? ' tiny' : '') + '" style="' + pos + style(it.me ? me.c : evColor(it.r)) + fs + '"><b>' + esc(it.me ? me.name : name(it.r)) + '</b><small>' + hm(it.s) + '–' + hm(it.me ? it.e : it.r.end || it.e) + (it.me && !o.ro ? PENCIL : '') + '</small>' +
           (it.me && !o.ro ? '<i class="evd-g t" data-h="a"></i><i class="evd-g b" data-h="b"></i>' : '') + '</div>';
       }).join('') + '</div>';
     }
@@ -4363,12 +4376,12 @@
     });
     body.addEventListener('pointermove', function (e) {
       if (!d || e.pointerId !== d.pid) return; d.cy = e.clientY;
-      if (!d.on) { var far = Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y); if (far < (d.touch ? 10 : 4)) return; if (d.touch) return stop(); begin(); }
+      if (!d.on) { var far = Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y); if (far < (d.touch ? 10 : 6)) return; if (d.touch) return stop(); begin(); }
       d.moved = true; move();
     });
     function stop() {
       if (!d) return; var was = d; d = null; clearTimeout(was.hold); clearInterval(was.tm); box.classList.remove('drag');
-      if (!was.on) return; S.dragging = false;
+      if (!was.on) return; S.dragging = false; dropped = Date.now();
       if (was.moved) f.sdate.dispatchEvent(new Event('change', { bubbles: true })); draw();
     }
     ['pointerup', 'pointercancel'].forEach(function (n) { body.addEventListener(n, function (e) { if (d && e.pointerId === d.pid) stop(); }); });
@@ -4447,8 +4460,10 @@
     // The event page (user, 2026-12-23): a preview of the day, with Reminders under it, on the left; the tabs on the right. Not for a template's event: it has no date.
     if (!tp) evBody = (ro ? '<div class="etab">' + evBody + '</div>' : evBody) + '<div class="ev-side"><div class="ev-day"></div><div class="ev-rem"></div></div>';
     $modal.innerHTML = modalShell(tp ? tp.item ? 'Edit template event' : 'New template event' : isNew ? 'New event' : ro ? 'Event (read-only calendar)' : 'Edit event', evBody, tp ? !!tp.item : !isNew && !ro);
-    // When comes before Basics (user, 2026-12-22), but it opens on Basics unless the time is still to be set (Skip).
-    if (!ro) wireTabs(document.getElementById('editor'), null, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics', stay: isNew && !(tp && tp.item) });
+    // When has no tab (user, 2026-12-23): a click on the preview opens it. A template's event has no preview, so there it stays a tab.
+    // It opens on Basics unless the time is still to be set (Skip).
+    if (!ro && !tp) $modal.querySelector('[data-etab="when"]').hidden = true;
+    if (!ro) wireTabs(document.getElementById('editor'), function (id) { var b = $modal.querySelector('.ev-day'); if (!b) return; b.classList.toggle('sel', id === 'when'); if (id !== 'when') b.setAttribute('data-back', id); }, { next: true, start: blank || (tp && tp.askWhen) ? 'when' : 'basics', stay: isNew && !(tp && tp.item) });
     var evd = null, setWhen = null, f = document.getElementById('editor'), color = t.color || '', rd = rdays.slice(), stasks0 = (ss0 && ss0.tasks) || [];
     var rdMine = false; if (!tp) whenRules(); else if (f.start) { var len0 = minOf(f.end.value) - minOf(f.start.value); f.start.addEventListener('change', function () { f.end.value = clockOf(minOf(f.start.value) + len0); }); f.end.addEventListener('change', function () { len0 = minOf(f.end.value) - minOf(f.start.value); }); }
     function whenRules() {
@@ -4546,7 +4561,7 @@
         c.title = fd.get('title').trim(); c.allDay = !!fd.get('allDay');
         if (c.allDay) { c.start = E.at(d, '00:00'); c.end = E.at(E.addDays(d2, 1), '00:00'); }
         else { c.start = E.at(d, fd.get('start')); c.end = fd.get('end') ? E.at(d2, fd.get('end')) : c.start + 3600000; }
-        if (c.end <= c.start) return toast('The end is before the start');
+        if (c.end <= c.start) { f.querySelector('[data-etab="when"]').click(); return toast('The end is before the start'); }
         if (v2) { var nc = fd.get('cal') || myCal; if (nc !== myCal) c.oldCal = myCal; c.cal = nc; }
         c.color = color;
         if (/^#/.test(t.color || '') && !/^#/.test(color)) c.clr = 1; else delete c.clr;   // a custom color switched to a standard one: the label comes off on Google

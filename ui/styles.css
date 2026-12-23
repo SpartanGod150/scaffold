@@ -1115,6 +1115,9 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .modal.ev-ed.kb { height: var(--vh, 100vh); max-height: var(--vh, 100vh); }
 .ev-ed > .sec-head { order: -2; } .ev-ed > .ev-side { order: -1; flex: none; margin-bottom: 12px; }
 .ev-day { display: flex; flex-direction: column; height: 156px; padding: 6px 8px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); overflow: hidden; user-select: none; -webkit-user-select: none; }
+.ev-day[role=button] { cursor: pointer; } .ev-day[role=button]:hover { border-color: #56608a; } .ev-day.sel .me { outline: 2px solid var(--txt); outline-offset: -2px; }
+.me small svg { width: 11px; height: 11px; margin-left: 5px; vertical-align: -1px; } .ev-day[role=button] .me small { text-decoration: underline dotted; text-underline-offset: 3px; } .evd-e.tiny small svg { display: none; }
+.evd-set { height: 100%; display: grid; place-items: center; border: 2px dashed var(--pri); border-radius: 9px; color: var(--pri); font-weight: 600; }
 .evd-t { flex: none; min-height: 18px; margin-bottom: 4px; font-size: 12px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .evd-b { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .ev-day.list .evd-b { overflow-y: auto; }
@@ -1159,7 +1162,13 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .tk-star { flex: none; width: 44px; height: 44px; font-size: 27px; }
 .tk-type { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tk-type .lvl { min-width: 0; gap: 8px; padding: 9px 10px; } .tk-type .lvl > span:last-child { min-width: 0; } .tk-type .lvl b { display: block; } .tk-type .lvl-ic { font-size: 19px; } .tk-type .lvl small { font-size: 11.5px; line-height: 1.25; }
-.tk-cx:not(.on) { filter: grayscale(1); opacity: .5; } .tk-cx.on { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--card)); }
+.tk-type .lvl { position: relative; transition: border-color .15s, background .15s; } .tk-type .lvl:not(.on):hover { border-color: #56608a; } .tk-type .lvl:active { transform: scale(.98); }
+.tk-type .lvl input { display: block; position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; } .tk-type .lvl:focus-within:has(:focus-visible) { outline: 2px solid var(--pri); outline-offset: 2px; }
+/* Complex is on or off by itself, next to a pair where one is always picked: a small switch tells them apart. Off is off, never greyed out (user, 2026-12-23). */
+.tk-cx.on { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--card)); }
+.tk-sw { flex: none; margin-left: auto; width: 28px; height: 16px; border-radius: 9px; border: 1.5px solid var(--mute); position: relative; transition: background .15s, border-color .15s; }
+.tk-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--mute); transition: transform .15s, background .15s; }
+.tk-cx.on .tk-sw { background: var(--ok); border-color: var(--ok); } .tk-cx.on .tk-sw::after { transform: translateX(12px); background: #0f1117; }
 .ne.bare { grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-content: stretch; overflow: hidden; gap: 12px; }
 .ne.bare .rte-bar, .ne.bare .pad { height: auto; min-height: 0; }
 .bare .pad-in::before { display: none; } .bare .pad-in::after { top: 12px; }
@@ -1172,7 +1181,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .tk-ed > [data-etab-pane="desc"] { display: flex; overflow: hidden; }
 @media (max-width: 859px) {
   .tk-ed > .ev-side { display: flex; flex-direction: column; gap: 8px; } .tk-text { display: none; }
-  .tk-type { gap: 6px; } .tk-type .lvl { padding: 8px; gap: 6px; } .tk-type .lvl small { display: none; } .tk-type .lvl b { font-size: 14px; }
+  .tk-type { gap: 6px; } .tk-type .lvl { padding: 8px; gap: 6px; } .tk-type .lvl small { display: none; } .tk-type .lvl b { font-size: 14px; } .tk-cx .lvl-ic { display: none; }
   .tk-ed .etabs { overflow-x: auto; scrollbar-width: none; } .tk-ed .etabs::-webkit-scrollbar { display: none; } .tk-ed .etabs .seg-b { flex: 1 0 auto; padding: 7px 6px; }
   .tk-ed.kb > .sec-head { display: none; } .tk-ed.kb .tk-card { padding: 3px 4px 3px 10px; } .tk-ed.kb .tk-type .lvl { padding: 4px 8px; } .tk-ed.kb .tk-star { height: 36px; }
 }

@@ -12,4 +12,5 @@ ok(/\[\['desc', 'Description'\], \['basics', 'Basics'\], \['when', 'When'\], \['
 ok(todo.includes("taskSide('todo', t, !old)") && habit.includes("taskSide('habit', t)"), 'the star only for Singles'); ok(todo.includes('name="monthly"') && todo.includes('name="blk"') && habit.includes('name="active"') && habit.includes('hab-track'), 'monthly, designated time, active, tracking');
 ok(!/'fav'/.test(part('  function asType(', '  function hasHistory(')), 'a Single turned into a Habit is no longer a Favorite');
 ok(src.includes("n.textContent = p ? 'Continue ›' : 'Skip ›'") && !src.includes('pvPen'), 'Skip until a time is picked; no pencil');
+ok(src.includes('if (!list.length) add(null, true); }') && src.includes("if (!quiet) d.querySelector('input').focus();"), 'Complex on: no cursor in the list, so no keyboard'); ok(!/\.tk-cx[^{]*\{[^}]*(opacity|grayscale)/.test(fs.readFileSync(path.join(__dirname, '../ui/styles.css'), 'utf8')), 'Complex off is not greyed out');
 console.log(n + ' task page checks passed');
