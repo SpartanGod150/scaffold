@@ -98,7 +98,7 @@ function applyPatch(patch, publish) {
   const changed = Engine.merge(state, patch);
   if (changed) Engine.dropPulledCopies(state, Date.now());   // old Google copies from devices on older versions
   if (tests.length) { testRemind(); pushWeb('🧪 Test reminder', 'Notifications work on this device.', 'test:' + tests[0]); }
-  if (rel) setTimeout(runUpdate, 5000 + Math.random() * 20000);   // a new version was just released
+  if (rel) { setTimeout(runUpdate, 5000 + Math.random() * 20000); setTimeout(runUpdate, 120000); }   // a new version was just released; GitHub can still name the old one for a moment, so ask twice
   if (changed) saveState();
   if (publish && sync) sync.publish(Engine.chunks(patch), false);
   if (changed || publish) { evaluate(); notifyUI(); }

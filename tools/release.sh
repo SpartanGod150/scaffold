@@ -62,6 +62,7 @@ done
 [ "$(gh release view "v$NEW" --repo "$REPO" --json assets -q '[.assets[] | select(.state=="uploaded")] | length')" = 5 ] || { echo "release is missing files (left as a draft)"; exit 1; }
 gh release edit "v$NEW" --repo "$REPO" --draft=false --latest
 
+for i in $(seq 1 12); do curl -sI "https://github.com/$REPO/releases/latest" | grep -qi "^location:.*/v$NEW[[:space:]]*$" && break; sleep 5; done; sleep 30   # GitHub names the old version for a moment: devices that ask then would wait 15 min
 node tools/announce.js "$NEW" || true   # devices check right away instead of within 15 min
 for DRIVE in "$HOME"/Library/CloudStorage/GoogleDrive-*/"My Drive"/Scaffold; do   # the dev's own Drive copy, if this computer has one
   if [ -d "$DRIVE" ]; then cp "$REL/Scaffold.apk" "$DRIVE/Scaffold.apk"; cp "$REL/Scaffold-win-x64.zip" "$DRIVE/Scaffold-win.zip"; fi
