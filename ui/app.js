@@ -473,6 +473,11 @@
       if (was) { A.undo(id); toastUndo('Marked as not done', function () { A.done(id); }); }
       else { A.done(id); toastUndo('✅ Marked as done', function () { A.undo(id); }); }
     },
+    stopTask: function (id) {
+      if (!E.startOf(S.state, id, now())) return render();
+      if (stopHeld(id)) return toast(STOP_WHY);
+      apply(E.opStop(id, by(), now())); if (S.stepsBox) paintSteps(); toast('■ Stopped. Your ticks stay');
+    },
     steps: function (id) { openSteps(id); },
     step: function (id, k) {   // k: small task | the moment whose period it is (0 = now)
       var i = k.slice(0, k.lastIndexOf('|')), t = +k.slice(k.lastIndexOf('|') + 1) || now(), x = (E.stepList(S.state, id, t) || []).filter(function (y) { return y.i === i; })[0]; if (!x) return;
@@ -994,7 +999,7 @@
     if (it.done) return '<button class="btn ghost sm" data-a="undo" data-id="' + it.id + '">' + (E.stepsOf(it.task) ? '☑ Open list' : 'Undo') + '</button>';
     var t = it.task, h = '';
     if (!E.stepsOf(t)) h += '<button class="btn primary" data-a="done" data-id="' + it.id + '">✓ I did it</button>';
-    else if (!it.inList) h += '<button class="btn primary" data-a="steps" data-id="' + it.id + '">☑ Open list · ' + stepCount(it.id) + '</button>' + (E.startOf(S.state, it.id, now()) ? '' : '<button class="btn" data-a="start" data-id="' + it.id + '">▶ Start</button>');
+    else if (!it.inList) h += '<button class="btn primary" data-a="steps" data-id="' + it.id + '">☑ Open list · ' + stepCount(it.id) + '</button>' + (E.startOf(S.state, it.id, now()) ? stopBtn(it.id, 'btn') : '<button class="btn" data-a="start" data-id="' + it.id + '">▶ Start</button>');
     if (!compact && it.status !== 'upcoming' && (it.push !== 'off' || it.locked) && it.snoozesLeft > 0 && !it.snoozedUntil) h += '<button class="btn ghost sm" data-a="snooze" data-id="' + it.id + '">⏸ ' + E.SNOOZE_MIN + ' min (' + it.snoozesLeft + ' left)</button>';
     return h;
   }
@@ -1181,10 +1186,16 @@
 
   // ---------- complex tasks: the list of small tasks ----------
   // ▶ Start of a complex task, or since when it runs.
+  // ■ Stop. Not while the task holds a mode on: only finishing it or Stop all turns that off (user, 2026-12-22).
+  function stopHeld(id) {
+    return (whyNow() || []).some(function (x) { if (x.src === 'task') return x.id === id; var e = x.src === 'event' && evAll()[x.id], L = e && E.linkOf(E.linkIndex(S.state), e); return !!L && L.link.id === id; });
+  }
+  function stopBtn(id, cls) { var h = stopHeld(id); return '<button type="button" class="' + cls + ' cx-stop"' + (h ? ' aria-disabled="true" data-tip="' + STOP_WHY + '"' : '') + ' data-a="stopTask" data-id="' + esc(id) + '">■ Stop</button>'; }
+  var STOP_WHY = 'Its mode is on: finish the list, or use Stop all';
   function startPart(id) {
     var g = E.startOf(S.state, id, now()); if (E.doneAt(S.state, id, now())) return '';
     var on = S.act && S.act.src === 'task' && S.act.item === id;
-    return g ? '<p class="muted cx-on">▶ Started ' + (E.dateKey(g.at) === E.dateKey(now()) ? '' : niceDay(E.dateKey(g.at)) + ' ') + hm(g.at) + (on ? ' · ' + esc((S.act.mode.emoji || '🛡️') + ' ' + S.act.mode.name) + ' Mode until it is done' : '') + '</p>'
+    return g ? '<p class="muted cx-on">▶ Started ' + (E.dateKey(g.at) === E.dateKey(now()) ? '' : niceDay(E.dateKey(g.at)) + ' ') + hm(g.at) + (on ? ' · ' + esc((S.act.mode.emoji || '🛡️') + ' ' + S.act.mode.name) + ' Mode until it is done' : '') + stopBtn(id, 'btn sm') + '</p>'
       : '<button type="button" class="btn primary cx-go" data-a="start" data-id="' + esc(id) + '">▶ Start</button>';
   }
   function liveSteps(id, t) { return '<div data-steps-live="' + esc(id) + '|' + t + '">' + stepsHtml(id, t) + '</div>'; }   // inside an open editor: repainted after a tick

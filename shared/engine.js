@@ -268,11 +268,14 @@
     var g = (state.steps || {})[startKey(id)];
     if (g && g.on && !g.none && g.at <= now && !startEnded(state, id, g.at, now)) return { at: g.at, hand: true, mode: g.mode || '' };
     if (!t.cx) return null;
+    var off = g && !g.on && !g.none ? g.off || 0 : 0;   // stopped by hand: an event that had already started doesn't start it again
     var k = (state.todos || {})[id] ? 'todo' : 'habit', best = 0; eventEnd(state, k, id, '');
-    (_evEnd.m[k + ':' + id].starts || []).forEach(function (s) { if (s <= now && s > t.cx && s > best) best = s; });
+    (_evEnd.m[k + ':' + id].starts || []).forEach(function (s) { if (s <= now && s > t.cx && s > off && s > best) best = s; });
     return best && !startEnded(state, id, best, now) ? { at: best, hand: false, mode: '' } : null;
   }
   function opStart(id, mode, by, now) { return one('steps', startKey(id), { on: true, at: now, mode: mode || '', ts: now, by: by }); }
+  // Stopped by hand: not started any more. The ticks stay, and it is neither done nor missed.
+  function opStop(id, by, now) { return one('steps', startKey(id), { on: false, off: now, ts: now, by: by }); }
   // A deadline lock took over: the modes started by hand are over for good (the lock itself leaves no trace once it ends).
   function opStartsOver(state, by, now) {
     var a = activeMode(state, now), p = null, st = state.steps || {}; if (!a || a.src !== 'lock') return null;
@@ -1405,7 +1408,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, opStart: opStart, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });

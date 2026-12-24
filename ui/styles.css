@@ -1001,7 +1001,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .cx-grip { flex: none; width: 24px; line-height: 42px; text-align: center; color: var(--mute); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .cx-b { flex: none; width: 32px; height: 42px; color: var(--mute); font-size: 14px; }
 .cx-go { display: block; margin: 0 auto; }
-.cx-on { text-align: center; margin: 0; }
+.cx-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; text-align: center; margin: 0; } [aria-disabled="true"] { opacity: .45; cursor: default; }
 
 /* ---- 0.9: Quick Access ---- */
 .qa { display: flex; align-items: center; justify-content: center; min-height: calc(100vh - 190px - env(safe-area-inset-bottom)); }

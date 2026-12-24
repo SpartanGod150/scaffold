@@ -308,6 +308,7 @@ public final class Engine {
             Started s = new Started(); s.at = g.optLong("at", 0); s.hand = true; s.id = id; s.mode = g.optString("mode", ""); s.title = t.optString("title"); return s;
         }
         long cx = t.optLong("cx", 0); if (cx == 0) return null;
+        if (g != null && !g.optBoolean("on", false) && !g.optBoolean("none", false)) cx = Math.max(cx, g.optLong("off", 0));   // stopped by hand
         long b = lastStart(state, gevHint, todo ? "todo" : "habit", id, cx, now);
         if (b == 0 || startEnded(state, id, b, now)) return null;
         Started s = new Started(); s.at = b; s.id = id; s.title = t.optString("title"); return s;

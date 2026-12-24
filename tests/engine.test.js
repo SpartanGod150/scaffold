@@ -512,6 +512,11 @@ t('a started complex task: reminds at the start and every X until done; its mode
   ({ s, put } = mk()); put('events', { id: 'e', title: 'e', start: at('10:00'), end: at('10:30'), mode: 'm2', link: { k: 'habit', id: 'h', o: 'e' } });
   assert.deepStrictEqual([act(s, at('10:10')), act(s, at('10:40'))], ['event m2', ''], 'an event’s mode ends with it');
   assert.deepStrictEqual(times(s, at('09:50'), at('10:55')), ['10:00', '10:20', '10:40']);
+  // ■ Stop: no more reminders, the same event doesn't start it again, a later one does; ticks stay; synced in any order
+  E.merge(s, E.opStep(s, 'h', 'a', true, 'A', at('10:15'), at('10:15'))); const stop = JSON.parse(JSON.stringify(E.opStop('h', 'A', at('10:25')))), other = JSON.parse(JSON.stringify(s)); E.merge(s, stop); E.merge(other, stop); E.merge(other, stop); assert.deepStrictEqual(other.steps, s.steps);
+  assert.strictEqual(E.startOf(s, 'h', at('10:26')), null); assert.deepStrictEqual(times(s, at('10:26'), at('10:55')), []); assert.deepStrictEqual([E.stepList(s, 'h', at('10:26')).map((x) => x.on), E.doneAt(s, 'h', at('10:26'))], [[true, false], false]);
+  put('events', { id: 'e2', title: 'e2', start: at('11:00'), end: at('11:30'), link: { k: 'habit', id: 'h', o: 'e2' } }); assert.strictEqual(E.startOf(s, 'h', at('11:05')).at, at('11:00'), 'the next event starts it');
+  E.merge(s, E.opStop('h', 'A', at('11:06'))); E.merge(s, E.opStart('h', '', 'A', at('11:10'))); assert.strictEqual(E.startOf(s, 'h', at('11:12')).at, at('11:10')); E.merge(s, E.opStop('h', 'A', at('11:20'))); assert.strictEqual(E.startOf(s, 'h', at('11:21')), null);
 });
 
 t('a small task is one line; an old description stays in it', () => {
@@ -752,6 +757,10 @@ Object.assign(fx.tasks, E.opTask({ id: 'grpH', title: 'Shared', grp: 1, solo: ['
 ['goH', 'goE'].forEach((id) => Object.assign(fx.tasks, E.opTask({ id, title: id, push: 'nag', remind: 25, steps: [{ i: 'a', t: 'A' }], cx: at('06:00') }, 'A', at('06:00')).tasks));
 fx.steps = Object.assign(fx.steps || {}, E.opStart('goH', 'draw', 'A', at('07:00')).steps);
 Object.assign(fx.events, E.opPut('events', { id: 'gE', title: 'gE', start: at('13:05'), end: at('13:20'), link: { k: 'habit', id: 'goE', o: 'gE' } }, 'A', at('06:00')).events);
+// Stopped by hand after its event started it; and one that a later event starts again.
+['goS', 'goT'].forEach((id) => Object.assign(fx.tasks, E.opTask({ id, title: id, push: 'nag', remind: 25, steps: [{ i: 'a', t: 'A' }], cx: at('06:00') }, 'A', at('06:00')).tasks));
+[['gS', 'goS', '09:05'], ['gT', 'goT', '09:05'], ['gT2', 'goT', '14:05']].forEach(([id, to, h]) => Object.assign(fx.events, E.opPut('events', { id, title: id, start: at(h), end: at(h) + 9e5, link: { k: 'habit', id: to, o: id } }, 'A', at('06:00')).events));
+['goS', 'goT'].forEach((id) => Object.assign(fx.steps, E.opStop(id, 'A', at('09:20')).steps));
 // A project's session that picked a habit: its deadline follows that event.
 Object.assign(fx.tasks, E.opTask({ id: 'pjH', title: 'pjH', project: 'pjX', dueOn: true, dueMode: 'event' }, 'A', at('06:00')).tasks);
 Object.assign(fx.events, E.opPut('events', { id: 'pjE', title: 'pjE', start: at('15:10'), end: at('15:50'), link: { k: 'project', id: 'pjX', o: 'pjE' } }, 'A', at('06:00')).events);
