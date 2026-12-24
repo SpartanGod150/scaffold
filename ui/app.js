@@ -2195,7 +2195,6 @@
       ds.forEach(function (d) { t.dev[d.id] = { apps: fd.getAll('a_' + d.id), sites: d.platform !== 'android' ? readSites(fd.get('s_' + d.id)) : [] }; });
       var mp = E.opPut('modes', t, by(), now()); apply(mp); if (isNew) made('modes', Object.keys(mp.modes)[0]); else closeModal(); toast(isNew ? '🛡️ Mode added' : 'Saved');
     }, function () { confirmBox('Delete “' + t.name + '” Mode?', 'Events and locks that use it stop using it.', 'Delete', function () { apply(E.opDel('modes', t, by(), now())); closeModal(); }); });
-    f.addEventListener('change', function (e) { if (e.target.name === 'list') f.querySelectorAll('.lvl').forEach(function (x) { x.classList.toggle('on', x.contains(e.target)); }); });
     wireFilters(f);
   }
   function openUnblockEditor(devId) {
@@ -2564,9 +2563,9 @@
     });
     f.addEventListener('change', function (e) {
       if (f.remind && f.querySelector('.f-remind')) f.querySelector('.f-remind').style.display = f.remind.value === 'custom' ? '' : 'none';
-      if (e.target.name === 'push') f.querySelectorAll('.lvl').forEach(function (x) { x.classList.toggle('on', x.contains(e.target)); });
       pushVis(f);
       if (onChange) onChange(f, e);
+      paintLvls(f);
     });
     if (f.querySelector('.f-adv')) wireRem(f, true);
     f.addEventListener('input', function (e) { if (e.target.name === 'due') pushVis(f); });
@@ -2582,6 +2581,9 @@
     if (onChange) onChange(f, {});
     return f;
   }
+  // The big choice buttons (type, Complex, reminders, a mode's list) always show what is really picked, each on its own (2026-12-24: picking
+  // a reminder made Single and Complex look off).
+  function paintLvls(f) { f.querySelectorAll('.lvl').forEach(function (x) { var i = x.querySelector('input'); if (i) x.classList.toggle('on', i.checked); }); }
   function saveErr(f, msg) {
     var b = f.querySelector('.save-err'); if (!msg) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('p'); b.className = 'save-err'; b.setAttribute('role', 'alert'); f.insertBefore(b, f.querySelector('.modal-actions')); }
@@ -2710,7 +2712,7 @@
         if (had) document.querySelector('#editor [name=ttype]:checked').focus({ preventScroll: true });   // the arrow keys go on working
       };
       if (kind === 'habit' && t.id && !isNew && hasHistory(t.id)) {
-        f.querySelectorAll('[name=ttype]').forEach(function (x) { x.checked = x.value === kind; x.closest('.lvl').classList.toggle('on', x.checked); });
+        f.querySelectorAll('[name=ttype]').forEach(function (x) { x.checked = x.value === kind; }); paintLvls(f);
         return confirmBox('Turn this habit into a Single?', 'Its tracking (squares, percentage and streak) will be lost once you save.', 'Turn into a Single', go, true);
       }
       go();
