@@ -943,4 +943,19 @@ t('a start from another device: its first pop-up shows once, however late, and k
   assert.strictEqual(E.nextStart(s5, at('08:00')), at('10:00'), 'its event, known ahead'); assert.strictEqual(E.nextStart(s5, at('10:00')), 0); assert.strictEqual(E.newStarts(E.compute(s5, at('10:00')), s5, {})[0].at, at('10:00'));
 });
 
+t('All day (00:00 to 00:00): reminders at any hour, none twice and no hole at midnight, clock changes included', () => {
+  const D = (y, mo, d, h) => new Date(y, mo - 1, d, h || 0).getTime();
+  const run = (extra, a, b, o) => { const st = E.emptyState(); st[o && o.habit ? 'tasks' : 'todos'].g = Object.assign({ id: 'g', title: 'G', push: 'nag', remind: 30, date: '', rfrom: '00:00', rto: '00:00', from: '2018-01-01', days: [0, 1, 2, 3, 4, 5, 6], ts: 1 }, extra); const hits = []; for (let x = a; x < b; x += 60000) E.dueReminders(st, x - 60000, x).forEach((h) => hits.push(h.at)); return hits; };
+  const gaps = (h) => [...new Set(h.slice(1).map((x, i) => (x - h[i]) / 60000))];
+  let h = run({}, D(2026, 12, 23), D(2026, 12, 26)); assert.strictEqual(h.length, 144); assert.deepStrictEqual(gaps(h), [30]); assert.strictEqual(new Set(h).size, h.length);
+  h = run({ remind: 1 }, D(2026, 12, 23, 23), D(2026, 12, 24, 1)); assert.strictEqual(h.length, 120, 'every minute: 23:59 too');
+  h = run({}, D(2026, 12, 23), D(2026, 12, 25), { habit: true }); assert.deepStrictEqual(gaps(h), [30], 'a habit');
+  h = run({ remind: 45 }, D(2026, 12, 23, 20), D(2026, 12, 24, 4)); assert.ok(gaps(h).every((g) => g <= 45), 'starts again at midnight: a gap is only ever shorter');
+  h = run({ date: '2026-12-24', due: '22:00' }, D(2026, 12, 24, 21), D(2026, 12, 25)); assert.strictEqual(E.hhmm(h[h.length - 1]), '23:40', 'late reminders go on past 23:30');
+  h = run({ date: '2026-12-24', due: '22:00', rfrom: '09:00', rto: '21:00' }, D(2026, 12, 24, 21), D(2026, 12, 25)); assert.strictEqual(E.hhmm(h[h.length - 1]), '23:20', 'without All day nothing changed');
+  [[2018, 11, 3], [2018, 2, 17], [2026, 3, 7], [2026, 10, 31]].forEach((d) => { const a = D(d[0], d[1], d[2]), b = E.at(E.addDays(a, 2), "00:00"); const x = run({}, a, b + 7200e3); assert.deepStrictEqual(gaps(x), [30], d.join('-')); assert.strictEqual(new Set(x).size, x.length); });
+  assert.ok(E.wholeDay('00:00', '00:00') && E.wholeDay("00:00", "24:00") && E.wholeDay('00:00', '23:59') && !E.wholeDay('00:00', '23:55') && !E.wholeDay('09:00', '09:00'));
+  const n = { id: 'n', every: 30, from: '00:00', to: '00:00', days: [4], active: true, anchor: D(2026, 12, 20) }; const pop = []; for (let x = D(2026, 12, 23, 22); x < D(2026, 12, 25, 2); x += 60000) { const p = E.notePops(n, x); if (p.next && !pop.includes(p.next)) pop.push(p.next); } assert.deepStrictEqual([pop[0], pop.filter((x) => E.dateKey(x) === '2026-12-24').length, E.dateKey(pop[pop.length - 1])], [D(2026, 12, 24), 48, '2026-12-31'], 'a note: all day, only on its days');
+});
+
 console.log(pass + ' tests passed' + (process.exitCode ? ', some FAILED' : ''));
