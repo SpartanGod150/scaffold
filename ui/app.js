@@ -3323,8 +3323,11 @@
   // small: for small tasks, which are all the same type of line: the middle buttons go (user, 2026-12-24).
   function rteBar(small) { return '<div class="rte-bar' + (small ? ' cx-bar' : '') + '">' + (small ? RTE_TOOLS.slice(0, 5).concat([['grp'], ['|']], RTE_TOOLS.slice(-2)) : RTE_TOOLS).map(function (t) { return t[0] === 'grp' ? CX_TOOLS : t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" data-tip="' + esc(t[2]) + '" data-keys="' + esc(t[3]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
   function rteField(text, label, ph) {
-    return '<div class="field">' + (label || 'Note') + rteBar() +
-      '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="' + esc(ph || 'e.g. Reply to João about Saturday') + '">' + (text ? mdHtml(text) : '<div data-t="p"><br></div>') + '</div></div>';
+    return '<div class="field">' + (label || 'Note') + rteBar() + rteBox(text, ph) + '</div>';
+  }
+  function evPad(h) { return '<div class="pad ev-pad"><div class="pad-in">' + h + '</div></div>'; }
+  function rteBox(text, ph) {
+    return '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="' + esc(ph || 'e.g. Reply to João about Saturday') + '">' + (text ? mdHtml(text) : '<div data-t="p"><br></div>') + '</div>';
   }
   // The notepad (0.9.4): the formatting buttons beside the sheet. head: what stands above the line (a note's title); more: what else the sheet can hold.
   function notePad(c, head, md, label, ph, more) {
@@ -4537,6 +4540,7 @@
     function draw() {
       if (!f.isConnected) return;
       var x = d && d.on ? cur : cur = read(), me = look(), day = function (t) { return DAYNAMES[new Date(t).getDay()] + ', ' + shortDay(E.dateKey(t)); };
+      var pad = f.querySelector('.ev-pad'); if (pad) { pad.style.setProperty('--c', me.c); pad.classList.toggle('dark', lum(/^#[0-9a-f]{6}$/i.test(me.c) ? me.c : '#7c9cff') < .12); }   // the line at the margin: the event's color
       box.classList.toggle('list', !!(x.none || x.all || x.e - x.s >= E.DAY));
       if (x.none) { head.textContent = ''; body.innerHTML = '<div class="evd-set">' + x.none + '</div>'; return; }
       var last = x.all ? E.addDays(x.e, -1) : x.e - 1, many = E.dateKey(x.s) !== E.dateKey(last);
@@ -4654,7 +4658,8 @@
         '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>',
       evColor = ro ? '' : '<div class="field">Color<div data-ecolor-grid></div><div class="cg-foot"><button type="button" class="btn sm cg-cal" data-ecolor-cal><i style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></i>Calendar color</button>' +
         '<button type="button" class="btn sm" data-ecolor-more>＋ New</button><button type="button" class="btn sm" data-ecolor-edit>Edit colors</button></div></div>',
-      evDesc = ro ? (desc0 ? '<div class="field">Description<div class="task-desc md">' + mdHtml(desc0) + '</div></div>' : '') : '<p class="muted f-shared"></p><div class="f-desc">' + rteField(G ? descOf(G) : desc0 || autoDesc, 'Description', 'Details, links, a checklist…') + '</div><div class="f-list"></div>',
+      // The description (or the shared small tasks) lies on the notes' sheet of paper, so it stands out from the page (user, 2026-12-24). The sheet grows; only the page scrolls.
+      evDesc = ro ? (desc0 ? '<div class="field">Description</div>' + evPad('<div class="task-desc md">' + mdHtml(desc0) + '</div>') : '') : '<p class="muted f-shared"></p><div class="field f-desc">Description' + rteBar() + '</div>' + evPad(rteBox(G ? descOf(G) : desc0 || autoDesc, 'Details, links, a checklist…') + '<div class="f-list"></div>'),
       evMonthly = '<label class="check"><input type="checkbox" name="monthly"' + (was ? ' checked' : '') + '> Show in monthly</label>',
       evSub = ro ? '' : '<label class="check"><input type="checkbox" name="sub"> Substitutable by template <small class="muted">(applying a template can replace it)</small></label>',
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
@@ -4717,7 +4722,7 @@
     var paintG = function () {
       var v = f.link ? f.link.value : '', x = G && recAt(v), st = !!(G && E.stepsOf(G));
       f.querySelector('.f-shared').textContent = x ? '🔗 Description, reminders and mode are shared with “' + x.title + '”.' + (st ? ' Its small tasks take the place of the description.' : '') : '';
-      f.querySelector('.f-shared').style.display = x ? '' : 'none'; f.querySelector('.f-desc').style.display = st ? 'none' : '';
+      f.querySelector('.f-shared').style.display = x ? '' : 'none'; f.querySelector('.f-desc').style.display = f.querySelector('.rte').style.display = st ? 'none' : '';
       f.querySelector('.f-list').innerHTML = st ? liveSteps(v.slice(v.indexOf(':') + 1), t.start) : '';
     };
     if (!tp && drte) {

@@ -1050,7 +1050,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .keys kbd { display: inline-block; min-width: 26px; padding: 3px 7px; text-align: center; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
 
 /* ---- 0.9.4: the note editor is a notepad. --paper and --paper2 (the sheet behind) are its colors, --c the note's color ---- */
-.note-ed, .tk-ed { --paper: #242a3b; --paper2: #1b202e; }
+.note-ed, .tk-ed, .ev-ed { --paper: #242a3b; --paper2: #1b202e; }
 .modal.note-ed { display: flex; flex-direction: column; overflow: hidden; max-height: min(94vh, var(--vh, 94vh)); }
 .note-ed > .sec-head, .note-ed > .modal-actions { flex: none; }
 .note-ed > .modal-actions { position: static; margin-top: 8px; padding: 10px 0 0; }
@@ -1073,6 +1073,10 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .pad-in .rte { flex: 1 1 auto; min-height: 0; margin: 0; padding: 12px 14px 16px 46px; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 1.5; }
 .pad-in:focus-within { border-color: #56608a; }
 .pad-in .rte.blank::before { left: 46px; right: 14px; top: 12px; }
+.ev-pad { margin: 10px 0 18px; } .ev-pad .pad-in { height: auto; box-shadow: 0 8px 22px rgba(0,0,0,.38); } .ev-pad .pad-in::before { display: none; } .ev-pad .pad-in::after { top: 12px; }
+.ev-pad .rte { flex: none; min-height: 150px; overflow: visible; } .ev-pad .task-desc { max-width: none; max-height: none; margin: 0; padding: 12px 14px 16px 46px; background: none; border: 0; border-radius: 0; overflow: visible; }
+.ev-pad .cx-steps { max-width: none; max-height: none; margin: 0; padding: 10px 12px 12px 42px; gap: 0; box-sizing: border-box; overflow: visible; }
+.ev-pad .step { padding: 7px 6px; border-radius: 8px; background: none; } .ev-pad .step > i { border-color: #aeb5cc; background: #161a26; } .ev-pad .step.on > i { background: var(--ok); border-color: var(--ok); } .ev-pad button.step:hover { background: rgba(255,255,255,.05); }
 .ne-set { grid-column: 1 / -1; }
 .ne-set .field { margin: 0 0 16px; }
 .ne-set .day-row { gap: 6px; }
