@@ -470,6 +470,15 @@ t('complex tasks: devices that ticked different small tasks at the same time agr
   E.merge(C, E.opStep(C, 'x', 'a', true, 'A', at('10:05'))); assert.ok(E.doneAt(C, 'x', at('10:06')));
 });
 
+t('groups of small tasks: kept beside the plain list; a line added or moved by an older version finds its group', () => {
+  const s = base(), S = (l) => l.map((i) => ({ i, t: i.toUpperCase() })), show = (r) => E.stepGroups(r, r.steps).map((g) => g.t + ':' + g.l.map((x) => x.i).join(''));
+  const r = { id: 'x', title: 'X', steps: S(['a', 'b', 'c', 'd']), grps: { v: 'col', t: ['', 'Bag'], g: { a: 0, b: 0, c: 1, d: 1 } } }; addTodo(s, r);
+  assert.deepStrictEqual(show(r), [':ab', 'Bag:cd']); assert.strictEqual(E.taskText(s, 'x', at('09:00')), '☐ A\n☐ B\nBag\n☐ C\n☐ D');
+  r.steps = S(['a', 'n', 'c', 'm', 'b']); assert.deepStrictEqual(show(r), [':anb', 'Bag:cm'], 'new lines go with the one before; the others stay');
+  r.grps.t = []; assert.strictEqual(E.groupLines(r, r.steps, (x) => x.i), 'a\nn\nb\n\nc\nm'); r.steps = S(['c']); assert.deepStrictEqual(show(r), [':c']); delete r.grps; assert.deepStrictEqual(show(r), [':c']);
+  for (const w of [{ grps: 5 }, { grps: { g: { c: 9 }, t: 'x' } }, { grps: {} }]) assert.strictEqual(E.stepGroups(Object.assign({}, r, w), r.steps).reduce((n, g) => n + g.l.length, 0), 1, 'nothing is lost with odd data');
+});
+
 t('a task and its events share reminders, mode and text; events before "Do it again" and ones not joined yet keep their own', () => {
   const s = base(), put = (m, r) => E.merge(s, JSON.parse(JSON.stringify(E.opPut(m, r, 'A', at('06:00')))));
   put('modes', { id: 'm1', name: 'M1', list: 'black' }); put('modes', { id: 'm2', name: 'M2', list: 'black' }); put('cfg', { id: 'strict', on: true });
@@ -757,6 +766,7 @@ Object.assign(fx.tasks, E.opTask({ id: 'grpH', title: 'Shared', grp: 1, solo: ['
 ['goH', 'goE'].forEach((id) => Object.assign(fx.tasks, E.opTask({ id, title: id, push: 'nag', remind: 25, steps: [{ i: 'a', t: 'A' }], cx: at('06:00') }, 'A', at('06:00')).tasks));
 fx.steps = Object.assign(fx.steps || {}, E.opStart('goH', 'draw', 'A', at('07:00')).steps);
 Object.assign(fx.events, E.opPut('events', { id: 'gE', title: 'gE', start: at('13:05'), end: at('13:20'), link: { k: 'habit', id: 'goE', o: 'gE' } }, 'A', at('06:00')).events);
+Object.assign(fx.tasks.goE, { steps: ['a', 'b', 'c', 'd'].map((i) => ({ i, t: i })), grps: { v: 'row', t: ['First', '', 'Last'], g: { a: 0, b: 1, d: 2 } } });
 // Stopped by hand after its event started it; and one that a later event starts again.
 ['goS', 'goT'].forEach((id) => Object.assign(fx.tasks, E.opTask({ id, title: id, push: 'nag', remind: 25, steps: [{ i: 'a', t: 'A' }], cx: at('06:00') }, 'A', at('06:00')).tasks));
 [['gS', 'goS', '09:05'], ['gT', 'goT', '09:05'], ['gT2', 'goT', '14:05']].forEach(([id, to, h]) => Object.assign(fx.events, E.opPut('events', { id, title: id, start: at(h), end: at(h) + 9e5, link: { k: 'habit', id: to, o: id } }, 'A', at('06:00')).events));

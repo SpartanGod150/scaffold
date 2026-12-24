@@ -699,12 +699,22 @@ public final class Engine {
     static String taskText(JSONObject state, JSONObject task, String key, boolean done) {
         JSONArray s = stepsOf(task);
         if (s == null) return plainNote(task == null ? "" : task.optString("desc", "")).trim();
-        StringBuilder b = new StringBuilder();
-        for (int n = 0; n < s.length(); n++) {
-            JSONObject x = s.optJSONObject(n), r = stepRec(state, key, x.optString("i"));
-            if (n > 0) b.append('\n');
+        // Groups (engine.js stepGroups / groupLines): a title, or an empty line, between them.
+        JSONObject gr = task.optJSONObject("grps"), gg = gr == null ? null : gr.optJSONObject("g"); JSONArray gt = gr == null ? null : gr.optJSONArray("t");
+        List<List<JSONObject>> by = new ArrayList<>(); for (int n = 0; n < 3; n++) by.add(new ArrayList<JSONObject>());
+        for (int n = 0, cur = 0; n < s.length(); n++) { JSONObject x = s.optJSONObject(n); String i = x.optString("i"); if (gg != null && gg.has(i)) cur = Math.max(0, Math.min(2, gg.optInt(i, 0))); by.get(cur).add(x); }
+        StringBuilder b = new StringBuilder(); boolean any = false, group = false;
+        for (int q = 0; q < 3; q++) {
+          String title = gt == null ? "" : gt.optString(q, ""); if (title.isEmpty() && by.get(q).isEmpty()) continue;
+          if (!title.isEmpty()) { if (any) b.append('\n'); b.append(title); any = true; } else if (group) b.append('\n');
+          group = true;
+          for (JSONObject x : by.get(q)) {
+            JSONObject r = stepRec(state, key, x.optString("i"));
+            if (any) b.append('\n');
+            any = true;
             b.append(r != null ? (r.optBoolean("on", false) ? "☑ " : "☐ ") : done ? "☑ " : "☐ ").append(x.optString("t"));
             String d = x.optString("d", ""); if (!d.isEmpty()) b.append(": ").append(d.replaceAll("\\s*\\n\\s*", " "));   // from when small tasks had a description
+          }
         }
         return b.toString();
     }

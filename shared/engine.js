@@ -159,10 +159,21 @@
     }
     return !was && ls.every(function (x) { return x.on; }) ? opComplete(id, 'full', by, now, state) : null;
   }
+  // Groups of small tasks (0.9.17): task.grps = { v: 'col' | 'row', t: [titles], g: { <small task id>: 0-2 } }. Beside the plain list, so older
+  // versions keep it. A small task they added goes with the one before it. l: anything with ids, in the list's order.
+  function stepGroups(r, l) {
+    var g = r && r.grps, by = {}, cur = 0; l = l || []; if (!g) return [{ t: '', l: l }];
+    l.forEach(function (x) { var n = (g.g || {})[x.i]; if (n != null) cur = Math.max(0, Math.min(2, +n || 0)); (by[cur] = by[cur] || []).push(x); });
+    return [0, 1, 2].map(function (n) { return { t: String((g.t || [])[n] || ''), l: by[n] || [] }; }).filter(function (x) { return x.t || x.l.length; });
+  }
+  // The groups as lines: a title, or an empty line, between them.
+  function groupLines(r, l, line, title) {
+    var o = []; stepGroups(r, l).forEach(function (g, n) { if (g.t) o.push(title ? title(g.t) : g.t); else if (n) o.push(''); g.l.forEach(function (x) { o.push(line(x)); }); }); return o.join('\n');
+  }
   // What a notification says about a task: its list, or its description.
   function taskText(state, id, t) {
     var r = (state.todos || {})[id] || (state.tasks || {})[id], ls = stepList(state, id, t);
-    return ls ? ls.map(function (x) { return (x.on ? '☑ ' : '☐ ') + x.t; }).join('\n') : r && r.desc ? plainNote(r.desc).trim() : '';
+    return ls ? groupLines(r, ls, function (x) { return (x.on ? '☑ ' : '☐ ') + x.t; }) : r && r.desc ? plainNote(r.desc).trim() : '';
   }
 
   // ---------- habits ----------
@@ -1408,7 +1419,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });

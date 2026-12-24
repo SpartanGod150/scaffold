@@ -109,7 +109,7 @@
   function groupHtml(r, id, t) {
     if (!E.stepsOf(r)) return descOf(r) ? descHtml(descOf(r)) : '';
     var l = t ? E.stepList(S.state, id, t) : null, on = {}; (l || []).forEach(function (x) { on[x.i] = x.on; });
-    return descHtml(r.steps.map(function (x) { return '- [' + (on[x.i] ? 'x' : ' ') + '] ' + mdEsc(E.stepText(x)); }).join('\n'));
+    return descHtml(E.groupLines(r, r.steps, function (x) { return '- [' + (on[x.i] ? 'x' : ' ') + '] ' + mdEsc(E.stepText(x)); }, function (s) { return '**' + mdEsc(s) + '**'; }));
   }
   var grpQ = {}, grpT = 0;
   function groupSoon(patch) {
@@ -1208,10 +1208,10 @@
   // t: the moment whose period it shows (none = now). ro: only shown, not ticked here.
   function stepsHtml(id, t, ro) {
     var l = E.stepList(S.state, id, t || now()), r = rec(id); if (!l) return '';
-    return '<div class="cx-steps' + (l.some(function (x) { return /\*\*/.test(stepLook(r, x).m || ''); }) ? ' fm' : '') + '" data-sk="st:' + esc(id) + '">' + l.map(function (x) {
+    return '<div class="cx-steps' + (l.some(function (x) { return /\*\*/.test(stepLook(r, x).m || ''); }) ? ' fm' : '') + '" data-sk="st:' + esc(id) + '">' + E.stepGroups(r, l).map(function (g, n) { return (g.t ? '<h4 class="cx-sec">' + esc(g.t) + '</h4>' : n ? '<hr class="cx-sec">' : '') + g.l.map(function (x) {
       var tag = ro ? 'div' : 'button', k = stepLook(r, x);
       return '<' + tag + ' class="step' + (x.on ? ' on' : '') + '"' + (k.n ? ' style="--n:' + k.n + '"' : '') + (ro ? '' : ' type="button" role="checkbox" aria-checked="' + x.on + '" data-a="step" data-id="' + esc(id) + '" data-k="' + esc(x.i) + '|' + (t || 0) + '"') + '><i>' + (x.on ? '✓' : '') + '</i><span><b>' + (k.m ? mdInline(k.m) : esc(x.t)) + '</b>' + '</span></' + tag + '>';
-    }).join('') + '</div>';
+    }).join(''); }).join('') + '</div>';
   }
   // The list in a box of its own, over whatever is open. onDone: what finishing it from here does instead of the usual "Done!".
   function openSteps(id, t, onDone, onClose) { closeSteps(); S.stepsBox = { id: id, t: t || 0, onDone: onDone, onClose: onClose }; paintSteps(); }
@@ -2668,7 +2668,7 @@
   // The same task as the other type: what both types have stays, the deadline and the repeat are translated.
   function asType(t, to, back, isNew) {
     var n = back ? clone(back) : {}, from = to === 'habit' ? 'todo' : 'habit', d0 = TYPE_DEF[from](), d1 = TYPE_DEF[to]();
-    ['title', 'emoji', 'color', 'desc', 'steps', 'look', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
+    ['title', 'emoji', 'color', 'desc', 'steps', 'look', 'grps', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
     if (isNew) ['color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
     if (back) return n;
     var on = E.hasDue(t, from), rep = t.repeat || 'none';
@@ -2724,24 +2724,77 @@
   function stepsToDesc(l) { return l.map(function (x) { var s = x.m || mdEsc(x.t); return '\t'.repeat(x.n || 0) + (/^(#{1,2} |[-*] |\d+\. )/.test(s) ? '\\' + s : s); }).join('\n'); }
   // Returns { read(t) }: writes the list (or the description) into the record; '' or what is missing.
   function wireCx(f, t, drte) {
+    var MAX_GRP = 3, titles = ['', '', ''], view = (t.grps || {}).v === 'row' ? 'row' : 'col', curG = null, hist = [], fut = [], lastK = '', lastT = 0;
     var list = (E.stepsOf(t) || []).map(function (x) { var o = { i: x.i, t: E.stepText(x) }; return Object.assign(o, stepLook(t, o)); }), box = f.querySelector('.cx-list'), rte = f.querySelector('.rte'), pad = f.querySelector('.ne'), bar = f.querySelector('.cx-bar'), was = null, goal = null;
+    if (t.grps && list.length) { var gs = E.stepGroups(t, list); list = []; gs.forEach(function (g, n) { titles[n] = g.t; g.l.forEach(function (x) { x.g = n; list.push(x); }); }); }
     function row(x) {
       return '<div class="cx-row" data-i="' + esc(x.i) + '" data-n="' + (x.n || 0) + '" style="--n:' + (x.n || 0) + '"><span class="cx-grip" data-tip="Drag to move">⠿</span><div class="cx-in"><div class="cx-t' + (x.t ? '' : ' blank') + '" contenteditable="true" spellcheck="true" enterkeyhint="next" role="textbox" aria-label="Small task" data-ph="e.g. Brush teeth">' + (x.m ? mdInline(x.m) : esc(x.t)) + '</div></div>' +
         '<button type="button" class="cx-b" data-cx-x data-tip="Remove">✕</button></div>';
     }
-    function paint() { box.innerHTML = list.map(row).join(''); }
+    function grpHtml(title, rows) { return '<div class="cx-grp"><input class="cx-gt" maxlength="60" placeholder="Title (optional)" aria-label="Title of this group" autocomplete="off" value="' + esc(title) + '"><div class="cx-rows">' + rows + '</div></div>'; }
+    function paint() {
+      var n = 1; list.forEach(function (x) { n = Math.max(n, (x.g || 0) + 1); }); titles.forEach(function (x, i) { if (x) n = Math.max(n, i + 1); });
+      var h = ''; for (var i = 0; i < n; i++) { var l = list.filter(function (x) { return (x.g || 0) === i; }); h += grpHtml(titles[i] || '', l.map(row).join('') || (n > 1 ? row({ i: E.uid(), t: '' }) : '')); }
+      box.innerHTML = h; curG = null; shape();
+    }
+    function grps() { return [].slice.call(box.children); }
+    function rows(g) { return [].slice.call((g || box).querySelectorAll('.cx-row')); }
+    function near(el, d) { var l = rows(); return l[l.indexOf(el) + d] || null; }
+    function shape() { var n = box.children.length; box.className = 'cx-list' + (n > 1 ? ' many as-' + view : '') + (n > 2 ? ' g3' : '') + (n === 1 && box.querySelector('.cx-gt').value ? ' titled' : ''); paintBar(); }
+    function grpNow() { var x = here(); return x ? x.closest('.cx-grp') : curG && curG.isConnected ? curG : box.lastElementChild; }
+    // Undo and redo for the whole list (typing, new lines, split, merge…): the browser's own only knows one line.
+    function caret() { var x = here(); return x ? { i: rows().indexOf(x.closest('.cx-row')), o: side(x).length } : null; }
+    function putAt(c) {
+      var el = c && rows()[c.i]; if (!el) return; put(el, true); var x = el.querySelector('.cx-t'), w = document.createTreeWalker(x, 4), n, o = c.o;
+      while ((n = w.nextNode())) { if (o <= n.length) { var s = window.getSelection(), r = document.createRange(); r.setStart(n, o); r.collapse(true); s.removeAllRanges(); s.addRange(r); return; } o -= n.length; }
+    }
+    function snap() { pull(); return { l: list, t: titles.slice(), v: view, c: caret() }; }
+    function key(s) { return JSON.stringify([s.l.map(function (x) { return [x.i, x.t, x.m || '', x.n, x.g]; }), s.t, s.v]); }
+    function keep(kind) {
+      var at = Date.now(); if (kind && kind === lastK && at - lastT < 800) { lastT = at; return; }
+      lastK = kind || ''; lastT = at; fut = []; var s = snap(); if (!hist.length || key(hist[hist.length - 1]) !== key(s)) { hist.push(s); if (hist.length > 200) hist.shift(); }
+    }
+    function step(from, to) {
+      var cur = snap(), s; lastK = ''; do { s = from.pop(); } while (s && key(s) === key(cur)); if (!s) return;
+      to.push(cur); list = s.l; titles = s.t.slice(); view = s.v; paint(); putAt(s.c);
+    }
+    // A new group from the line with the cursor on. From a group's first line, or with no cursor: a new empty one.
+    function split() {
+      if (box.children.length >= MAX_GRP) return toast('Up to ' + MAX_GRP + ' groups'); keep();
+      var c = caret(), x = here(), el = x && x.closest('.cx-row'), g = grpNow(), d = document.createElement('div'); d.innerHTML = grpHtml('', ''); d = d.firstChild; box.insertBefore(d, g.nextSibling);
+      var to = d.querySelector('.cx-rows'), mv = []; for (var q = el && el.previousElementSibling ? el : null; q; q = q.nextElementSibling) mv.push(q);
+      if (mv.length) mv.forEach(function (y) { to.appendChild(y); }); else { to.innerHTML = row({ i: E.uid(), t: '' }); if (!rows(g).length) g.querySelector('.cx-rows').innerHTML = row({ i: E.uid(), t: '' }); }
+      curG = d; tidy(); shape(); if (mv.length) putAt(c); else if (el) put(to.firstChild, false);
+    }
+    // The group joins the one before it (the first: the one after joins it). Both titles stay.
+    function merge() {
+      if (box.children.length < 2) return toast('There is only one group'); keep();
+      var c = here(), el = c && c.closest('.cx-row'), o = el && side(c).length, g = grpNow(), pv = g.previousElementSibling; if (!pv) { pv = g; g = g.nextElementSibling; }
+      var a = pv.querySelector('.cx-gt'), b = g.querySelector('.cx-gt').value.trim(), to = pv.querySelector('.cx-rows'), blank = function (y) { return !txt(y.querySelector('.cx-t')) && y !== el; };
+      a.value = a.value.trim() && b ? a.value.trim() + ' + ' + b : a.value.trim() || b;
+      rows(g).forEach(function (y) { if (!blank(y)) to.appendChild(y); }); if (rows(pv).length > 1) rows(pv).forEach(function (y) { if (blank(y)) y.remove(); });
+      g.remove(); curG = pv; tidy(); shape(); if (el && el.isConnected) putAt({ i: rows().indexOf(el), o: o });
+    }
+    function swap() { if (box.children.length < 2) return toast('Split the list first'); keep(); var c = caret(); view = view === 'col' ? 'row' : 'col'; shape(); if (c) putAt(c); }
     function txt(el) { return el.textContent.replace(/\u200B/g, '').replace(/\u00a0/g, ' ').trim(); }
     function lvl(el) { return +el.getAttribute('data-n') || 0; }
     function setLvl(el, n) { n = Math.max(0, Math.min(MAX_INDENT, n)); el.setAttribute('data-n', n); el.style.setProperty('--n', n); }
     // One level deeper than the line above, at most. After a line went or moved, the ones left hanging come back.
     function deepest(el) { var pv = el.previousElementSibling; return pv ? lvl(pv) + 1 : 0; }
-    function tidy() { [].forEach.call(box.children, function (el) { if (lvl(el) > deepest(el)) setLvl(el, deepest(el)); }); }
-    function pull() { list = [].map.call(box.children, function (el) { return inlineStep(mdFromInline(el.querySelector('.cx-t')), lvl(el), el.getAttribute('data-i')); }); return list; }
-    function add(after, quiet) {   // quiet: no cursor in it, or a phone's keyboard opens
-      var d = document.createElement('div'), pv = after || box.lastElementChild; d.innerHTML = row({ i: E.uid(), t: '', n: pv ? lvl(pv) : 0 }); d = d.firstChild;
-      box.insertBefore(d, after ? after.nextSibling : null); if (!quiet) put(d, false); return d;
+    function tidy() { rows().forEach(function (el) { if (lvl(el) > deepest(el)) setLvl(el, deepest(el)); }); }
+    function pull() {
+      list = []; titles = ['', '', '']; grps().forEach(function (g, n) { titles[n] = g.querySelector('.cx-gt').value.trim(); rows(g).forEach(function (el) { var x = inlineStep(mdFromInline(el.querySelector('.cx-t')), lvl(el), el.getAttribute('data-i')); x.g = n; list.push(x); }); }); return list;
     }
-    function drop(el) { el.remove(); tidy(); }
+    function add(after, quiet) {   // quiet: no cursor in it, or a phone's keyboard opens
+      if (!after) after = rows(grpNow()).pop(); var d = document.createElement('div'), pv = after; d.innerHTML = row({ i: E.uid(), t: '', n: pv ? lvl(pv) : 0 }); d = d.firstChild;
+      (after ? after.parentNode : grpNow().querySelector('.cx-rows')).insertBefore(d, after ? after.nextSibling : null); if (!quiet) put(d, false); return d;
+    }
+    // The last line of a group gone: so is the group, unless it has a title.
+    function drop(el) {
+      var g = el.closest('.cx-grp'); el.remove();
+      if (box.children.length > 1 && !rows(g).length) { if (g.querySelector('.cx-gt').value.trim()) g.querySelector('.cx-rows').innerHTML = row({ i: E.uid(), t: '' }); else { g.remove(); shape(); } }
+      tidy();
+    }
     // The cursor in a line: at its start or its end.
     function put(el, end) {
       var x = el.querySelector('.cx-t'), r = document.createRange(), s = window.getSelection(); x.focus({ preventScroll: true });
@@ -2752,8 +2805,13 @@
     function side(x, after) { var r = window.getSelection().getRangeAt(0), q = document.createRange(); q.selectNodeContents(x); if (after) q.setStart(r.endContainer, r.endOffset); else q.setEnd(r.startContainer, r.startOffset); return q.toString().replace(/\u200B/g, ''); }
     // The arrows go from line to line as in one text (user, 2026-12-24). Inside a line that wraps they move in it first.
     function arrow(e, x) {
-      var s = window.getSelection(), el = x.closest('.cx-row'), up = e.key === 'ArrowUp', v = up || e.key === 'ArrowDown', back = up || e.key === 'ArrowLeft', to = back ? el.previousElementSibling : el.nextElementSibling;
-      if (!v) { goal = null; if (!to || !s.isCollapsed || side(x, !back)) return; e.preventDefault(); return put(to, back); }
+      var s = window.getSelection(), el = x.closest('.cx-row'), up = e.key === 'ArrowUp', v = up || e.key === 'ArrowDown', back = up || e.key === 'ArrowLeft', to = near(el, back ? -1 : 1);
+      if (!v) {
+        goal = null; if (!s.isCollapsed || side(x, !back)) return;
+        var g = el.closest('.cx-grp'), og = back ? g.previousElementSibling : g.nextElementSibling, y0 = el.getBoundingClientRect().top;   // side by side: to the column next to it, at the same height
+        if (og && getComputedStyle(box).display === 'grid') to = rows(og).sort(function (a, b) { return Math.abs(a.getBoundingClientRect().top - y0) - Math.abs(b.getBoundingClientRect().top - y0); })[0] || to;
+        if (!to) return; e.preventDefault(); return put(to, back);
+      }
       var r = s.getRangeAt(0).cloneRange(); r.collapse(back); var c = r.getClientRects()[0], b = x.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(x);
       if (!c || !c.height) c = { left: b.left + 8, top: b.top, bottom: b.bottom, height: b.height };
       if (goal == null) goal = c.left;
@@ -2768,43 +2826,57 @@
     function indent(el, dir) { if (dir < 0 || lvl(el) < deepest(el)) setLvl(el, lvl(el) + dir); }
     function fmt(cmd) {
       var x = here(); if (!x) return toast('Click a small task first');
-      if (cmd === 'indent' || cmd === 'outdent') indent(x.closest('.cx-row'), cmd === 'indent' ? 1 : -1); else document.execCommand(cmd, false, null);
+      keep(); if (cmd === 'indent' || cmd === 'outdent') indent(x.closest('.cx-row'), cmd === 'indent' ? 1 : -1); else document.execCommand(cmd, false, null);
       paintBar();
     }
     function paintBar() {
       if (!bar.isConnected) return document.removeEventListener('selectionchange', paintBar);
       var x = f.cx.checked && here();
       bar.querySelectorAll('[data-fmt]').forEach(function (b) { var k = b.getAttribute('data-fmt'), on = false; if (x && !/dent$/.test(k)) try { on = document.queryCommandState(k); } catch (e) {} b.classList.toggle('on', on); });
+      var n = box.children.length, set = function (k, off, tip) { var b = bar.querySelector('[data-grp="' + k + '"]'); b.setAttribute('aria-disabled', off); b.setAttribute('data-tip', tip); b.setAttribute('aria-label', tip); };
+      set('split', n >= MAX_GRP, n >= MAX_GRP ? 'Up to ' + MAX_GRP + ' groups' : 'New group from this line'); set('merge', n < 2, n < 2 ? 'Only one group' : 'Join with the group before'); set('view', n < 2, n < 2 ? 'Split the list first' : view === 'col' ? 'Show as rows' : 'Show as columns');
+      bar.querySelector('.cx-view').classList.toggle('to-row', view === 'col');   // the picture is what a click gives
     }
     document.addEventListener('selectionchange', paintBar);
     bar.addEventListener('mousedown', function (e) { e.preventDefault(); });   // the cursor, the selection and the keyboard stay as they are
-    bar.addEventListener('click', function (e) { var b = e.target.closest('[data-fmt]'); if (b) { e.preventDefault(); fmt(b.getAttribute('data-fmt')); } });
+    bar.addEventListener('click', function (e) { var b = e.target.closest('[data-fmt]'); if (b) { e.preventDefault(); fmt(b.getAttribute('data-fmt')); } b = e.target.closest('[data-grp]'); if (b) { e.preventDefault(); ({ split: split, merge: merge, view: swap })[b.getAttribute('data-grp')](); } });
     function vis() { var on = f.cx.checked; pad.classList.toggle('cx', on); f.cx.closest('.lvl').classList.toggle('on', on); }   // the pad holds one or the other (CSS)
     f.cx.addEventListener('change', function () {
       // Turned on and off again with nothing changed in between: exactly what was there comes back (formatting, descriptions).
-      var same = function (l) { return JSON.stringify(l.map(function (x) { return [x.t, x.m || '', x.n || 0]; })); }, d;
-      if (f.cx.checked) { d = drte.value(); list = was && was.d === d ? was.l : descToSteps(d); was = { d: d, l: list, html: rte.innerHTML }; paint(); vis(); if (!list.length) add(null, true); }   // only shows the list: nobody is thrown into typing (user, 2026-12-23)
+      var same = function (l) { return JSON.stringify(l.map(function (x) { return [x.t, x.m || '', x.n || 0, x.g || 0]; })); }, d;
+      if (f.cx.checked) { d = drte.value(); var back = was && was.d === d; list = back ? was.l : descToSteps(d); titles = back && was.gt ? was.gt.slice() : ['', '', '']; was = { d: d, l: list, gt: titles.slice(), html: rte.innerHTML }; hist = []; fut = []; paint(); vis(); if (!rows().length) add(null, true); }   // only shows the list: nobody is thrown into typing (user, 2026-12-23)
      
       else {
         pull(); var l = list.filter(function (x) { return x.t; });
-        if (was && was.html && same(was.l) === same(l)) rte.innerHTML = was.html;
-        else { d = stepsToDesc(l); rte.innerHTML = d ? mdHtml(d) : '<div data-t="p"><br></div>'; }
-        was = { d: drte.value(), l: l, html: rte.innerHTML }; vis();
+        if (was && was.html && same(was.l) === same(l) && String(was.gt) === String(titles)) rte.innerHTML = was.html;
+        else { d = titles.map(function (s, n) { var y = l.filter(function (x) { return x.g === n; }); return (s ? '**' + mdEsc(s) + '**' + (y.length ? '\n' : '') : '') + stepsToDesc(y); }).filter(Boolean).join('\n'); rte.innerHTML = d ? mdHtml(d) : '<div data-t="p"><br></div>'; }
+        was = { d: drte.value(), l: l, gt: titles.slice(), html: rte.innerHTML }; vis();
       }
     });
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'), el = b && b.closest('.cx-row'); if (!b) return;
-      if (b.hasAttribute('data-cx-add')) add();
-      else if (b.hasAttribute('data-cx-x')) drop(el);
+      if (b.hasAttribute('data-cx-add')) { keep(); add(); }
+      else if (b.hasAttribute('data-cx-x')) { keep(); drop(el); }
     });
-    function enter(x) { var el = x.closest('.cx-row'); if (txt(x)) add(el); else if (lvl(el)) indent(el, -1); }   // next small task; in an empty one: back to the left
+    function enter(x) { keep(); var el = x.closest('.cx-row'); if (txt(x)) add(el); else if (lvl(el)) indent(el, -1); }   // next small task; in an empty one: back to the left
     // In an empty line: remove it. At the start of an indented one: back to the left. False: only the text changes.
     function erase(x) {
-      var el = x.closest('.cx-row'), pv = el.previousElementSibling; if (!window.getSelection().isCollapsed || side(x)) return false;
-      if (!txt(x) && pv) { drop(el); put(pv, true); return true; }
-      if (lvl(el)) { indent(el, -1); return true; }
+      var el = x.closest('.cx-row'), pv = near(el, -1); if (!window.getSelection().isCollapsed || side(x)) return false;
+      if (!txt(x) && pv) { keep(); drop(el); put(pv, true); return true; }
+      if (lvl(el)) { keep(); indent(el, -1); return true; }
       return false;
     }
+    box.addEventListener('focusin', function (e) { curG = e.target.closest('.cx-grp'); });
+    box.addEventListener('keydown', function (e) {   // undo, redo, and a group's title
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || (e.code === 'KeyY' && !e.shiftKey))) { e.preventDefault(); return e.code === 'KeyZ' && !e.shiftKey ? step(hist, fut) : step(fut, hist); }
+      var i = e.target.closest('.cx-gt'); if (!i || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+      var g = i.closest('.cx-grp'), up = e.key === 'ArrowUp' && g.previousElementSibling; if (e.key !== 'Enter' && e.key !== 'ArrowDown' && !up) return;
+      e.preventDefault(); e.stopPropagation(); put(up ? rows(g.previousElementSibling).pop() : rows(g)[0], !!up);
+    });
+    box.addEventListener('beforeinput', function (e) {
+      if (/^history/.test(e.inputType)) { e.preventDefault(); return e.inputType === 'historyUndo' ? step(hist, fut) : step(fut, hist); }
+      var r = e.target.closest('.cx-row') || e.target.closest('.cx-grp'); keep(e.inputType.slice(0, 6) + (e.target.closest('.cx-gt') ? 't' : '') + (r ? [].indexOf.call(box.querySelectorAll('.cx-row, .cx-grp'), r) : ''));
+    });
     box.addEventListener('keydown', function (e) {
       var x = e.target.closest('.cx-t'); if (!x || e.isComposing || e.keyCode === 229) return;
       var mod = e.ctrlKey || e.metaKey, cmd = null;
@@ -2834,28 +2906,35 @@
       if (!md && (h = cd.getData('text/html'))) md = htmlToMd(h);
       var tx = cd.getData('text/plain'), ls = descToSteps(md || plainToMd(tx)); if (!ls.length) return;
       if (ls.length < 2) { if (md) document.execCommand('insertHTML', false, ls[0].m ? mdInline(ls[0].m) : esc(ls[0].t)); else document.execCommand('insertText', false, tx.replace(/\s*[\r\n]+\s*/g, ' ')); return; }
-      var el = x.closest('.cx-row'), base = lvl(el);
+      keep(); var el = x.closest('.cx-row'), base = lvl(el);
       ls.forEach(function (y) { var g = el.querySelector('.cx-t'); if (txt(g)) { el = add(el, true); g = el.querySelector('.cx-t'); } g.innerHTML = y.m ? mdInline(y.m) : esc(y.t); g.classList.remove('blank'); setLvl(el, base + y.n); });
       tidy(); put(el, true);
     });
     box.addEventListener('pointerdown', function (e) {   // drag to reorder
       var g = e.target.closest('.cx-grip'); if (!g) return; e.preventDefault();
-      var el = g.closest('.cx-row'); el.classList.add('drag'); g.setPointerCapture(e.pointerId);
+      keep(); var el = g.closest('.cx-row'), id = e.pointerId; el.classList.add('drag');
       function mv(ev) {
-        var pv = el.previousElementSibling, nx = el.nextElementSibling, q;
-        if (pv && ev.clientY < (q = pv.getBoundingClientRect()).top + q.height / 2) box.insertBefore(el, pv);
-        else if (nx && ev.clientY > (q = nx.getBoundingClientRect()).top + q.height / 2) box.insertBefore(nx, el);   // the neighbor moves, so the held row keeps the pointer
+        if (ev.pointerId !== id) return;
+        var far = function (g) { var q = g.getBoundingClientRect(); return Math.max(q.left - ev.clientX, ev.clientX - q.right, 0) + Math.max(q.top - ev.clientY, ev.clientY - q.bottom, 0); };
+        var g = grps().sort(function (a, b) { return far(a) - far(b); })[0], to = g.querySelector('.cx-rows');
+        var nx = rows(g).filter(function (y) { if (y === el) return false; var q = y.getBoundingClientRect(); return ev.clientY < q.top + q.height / 2; })[0] || null;
+        if (el.parentNode !== to || (nx ? nx.previousElementSibling !== el : to.lastElementChild !== el)) to.insertBefore(el, nx);
       }
-      function up() { el.classList.remove('drag'); tidy(); g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); }
-      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+      function up(ev) {
+        if (ev.pointerId !== id) return; el.classList.remove('drag'); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        grps().forEach(function (q) { if (!rows(q).length) q.querySelector('.cx-rows').innerHTML = row({ i: E.uid(), t: '' }); }); tidy();   // a group left empty can still be written in
+      }
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
     paint(); vis();
     return { read: function (t) {
-      if (!f.cx.checked) { delete t.steps; delete t.look; delete t.cx; readDesc(t, drte); return; }
+      if (!f.cx.checked) { delete t.steps; delete t.look; delete t.grps; delete t.cx; readDesc(t, drte); return; }
       if (!E.stepsOf(t) || !t.cx) t.cx = now();   // its events start it from now on
-      var l = pull().filter(function (x) { return x.t; }), k = {}; delete t.desc; delete t.look;
+      var l = pull().filter(function (x) { return x.t; }), k = {}; delete t.desc; delete t.look; delete t.grps;
       t.steps = l.map(function (x) { return { i: x.i, t: x.t }; });
       l.forEach(function (x) { if (x.m || x.n) { k[x.i] = { p: x.t }; if (x.m) k[x.i].m = x.m; if (x.n) k[x.i].n = x.n; t.look = k; } });
+      var used = [0, 1, 2].filter(function (n) { return titles[n] || l.some(function (x) { return x.g === n; }); });   // groups with nothing in them aren't kept
+      if (used.length > 1 || (used.length && titles[used[0]])) { t.grps = { v: view, t: used.map(function (n) { return titles[n]; }), g: {} }; l.forEach(function (x) { t.grps.g[x.i] = used.indexOf(x.g); }); }
     }, missing: function () { return f.cx.checked && !pull().some(function (x) { return x.t; }); } };
   }
 
@@ -3239,8 +3318,10 @@
   var K_MOD = IS_MAC ? '⌘' : 'Ctrl', K_SH = IS_MAC ? '⇧' : 'Shift';
   var RTE_TOOLS = [['bold', '<b>B</b>', 'Bold', K_MOD + '|B'], ['italic', '<i>I</i>', 'Italic', K_MOD + '|I'], ['underline', '<u>U</u>', 'Underline', K_MOD + '|U'], ['strikeThrough', '<s>S</s>', 'Strikethrough', IS_MAC ? '⌘|⇧|X' : 'Alt|Shift|5'],
     ['|'], ['ul', '•', 'Bullets', K_MOD + '|' + K_SH + '|8'], ['ol', '1.', 'Numbered', K_MOD + '|' + K_SH + '|7'], ['cl', '☑', 'Checklist', K_MOD + '|' + K_SH + '|9'], ['h1', 'H', 'Heading', IS_MAC ? '⌘|⌥|1' : 'Ctrl|Alt|1'], ['|'], ['outdent', '⇤', 'Move left', 'Shift|Tab'], ['indent', '⇥', 'Move right', 'Tab']];
+  // Groups of small tasks (user, 2026-12-24): where the types of line are for a text.
+  var CX_TOOLS = '<button type="button" class="rte-b cx-gb" data-grp="split">Split+</button><button type="button" class="rte-b cx-gb" data-grp="merge">Merge−</button><button type="button" class="rte-b cx-gb cx-view" data-grp="view"><i></i></button>';
   // small: for small tasks, which are all the same type of line: the middle buttons go (user, 2026-12-24).
-  function rteBar(small) { return '<div class="rte-bar' + (small ? ' cx-bar' : '') + '">' + (small ? RTE_TOOLS.slice(0, 5).concat(RTE_TOOLS.slice(-2)) : RTE_TOOLS).map(function (t) { return t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" data-tip="' + esc(t[2]) + '" data-keys="' + esc(t[3]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
+  function rteBar(small) { return '<div class="rte-bar' + (small ? ' cx-bar' : '') + '">' + (small ? RTE_TOOLS.slice(0, 5).concat([['grp'], ['|']], RTE_TOOLS.slice(-2)) : RTE_TOOLS).map(function (t) { return t[0] === 'grp' ? CX_TOOLS : t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" data-tip="' + esc(t[2]) + '" data-keys="' + esc(t[3]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
   function rteField(text, label, ph) {
     return '<div class="field">' + (label || 'Note') + rteBar() +
       '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="' + esc(ph || 'e.g. Reply to João about Saturday') + '">' + (text ? mdHtml(text) : '<div data-t="p"><br></div>') + '</div></div>';
