@@ -813,7 +813,7 @@
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
     var qz = qaBefore(); $app.innerHTML = html; qaAfter(qz);
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick();
+    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick(); showMade();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
@@ -884,8 +884,8 @@
       else if (back || +z.op < 1) { qa.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); qa.style.setProperty('--op', z.op); qa.classList.add('qa-zin'); }
       return;
     }
-    if (!z.qa || !+z.op) return;   // it was already away behind a window
-    z.qa.className = 'qa'; z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op);
+    if (!z.qa) return;
+    if (+z.op) { z.qa.className = 'qa'; z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op); }   // else it was already away behind a window
     main.classList.add('qa-next'); setTimeout(function () { main.classList.remove('qa-next'); }, 900);
   }
   function qaGhost(el, box, kind) {
@@ -2193,7 +2193,7 @@
     var f = wire(t, function (fd) {
       t.name = fd.get('name').trim(); t.list = fd.get('list') || 'black'; t.dev = t.dev || {};
       ds.forEach(function (d) { t.dev[d.id] = { apps: fd.getAll('a_' + d.id), sites: d.platform !== 'android' ? readSites(fd.get('s_' + d.id)) : [] }; });
-      apply(E.opPut('modes', t, by(), now())); closeModal(); toast(isNew ? '🛡️ Mode added' : 'Saved');
+      var mp = E.opPut('modes', t, by(), now()); apply(mp); if (isNew) made('modes', Object.keys(mp.modes)[0]); else closeModal(); toast(isNew ? '🛡️ Mode added' : 'Saved');
     }, function () { confirmBox('Delete “' + t.name + '” Mode?', 'Events and locks that use it stop using it.', 'Delete', function () { apply(E.opDel('modes', t, by(), now())); closeModal(); }); });
     f.addEventListener('change', function (e) { if (e.target.name === 'list') f.querySelectorAll('.lvl').forEach(function (x) { x.classList.toggle('on', x.contains(e.target)); }); });
     wireFilters(f);
@@ -2971,7 +2971,7 @@
     }
     var f0 = wire(t, function (fd) {
       if (cx.missing()) { openPane(f0, 'desc'); return toast('Add at least one small task, or turn Complex off'); }
-      read(fd); taskIcon('habit', t); saveTask('habit', t, o.was); closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
+      read(fd); taskIcon('habit', t); var hp = saveTask('habit', t, o.was); if (isNew) made('tasks', Object.keys(hp.tasks)[0], 'habit'); else closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
     }, function () {
       if (o.was) return delWas(o.was);
       confirmBox('Delete “' + t.title + '”?', 'Its history stays in the tracker until it ages out.', 'Delete', function () { apply(E.opDel('tasks', t, by(), now())); closeModal(); }); },
@@ -3093,7 +3093,7 @@
         if (gc && !gc.ro) ev.cal = gc.id;
         apply(E.opPut('events', ev, by(), now()));
       }
-      closeModal(); toast(isNew ? (blk ? '✨ Task and its time added' : '✨ Task added') : o.was ? '✅ It’s a single now' : 'Saved');
+      if (isNew) made('tasks', Object.keys(tp.todos)[0], 'single'); else closeModal(); toast(isNew ? (blk ? '✨ Task and its time added' : '✨ Task added') : o.was ? '✅ It’s a single now' : 'Saved');
     }, function () { if (o.was) return delWas(o.was); confirmBox('Delete “' + t.title + '”?', 'This removes the task from every device.', 'Delete', function () { apply(E.opDel('todos', t, by(), now())); closeModal(); }); },
     function (f, e) {
       if (!f.dl) return;
@@ -3639,7 +3639,7 @@
       t.text = text; t.every = every; t.hold = Math.max(0, +fd.get('hold') || 0);
       t.from = fd.get('from') || '00:00'; t.to = fd.get('to') || '24:00'; t.active = !!fd.get('active');
       if (!t.days || t.days.length === 7) t.days = [];
-      apply(E.opPut('notes', t, by(), now())); closeModal(); toast(isNew ? '📌 Note added' : 'Saved');
+      var np = E.opPut('notes', t, by(), now()); apply(np); if (isNew) made('notes', Object.keys(np.notes)[0]); else closeModal(); toast(isNew ? '📌 Note added' : 'Saved');
     }, function () { confirmBox('Delete this note?', 'It stops popping up on every device.', 'Delete', function () { apply(E.opDel('notes', t, by(), now())); closeModal(); }); });
   }
 
@@ -4817,7 +4817,7 @@
           if (!c.series) { if (!c.rrule) delete c.rrule; delete c.keepRule; }
           saveG(); var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks();
           saveMarks(c);
-          S.calDay = fd.get('sdate'); closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
+          S.calDay = fd.get('sdate'); if (isNew) made('calendar', t.id, S.calDay, c.link && c.link.id); else closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
         };
         var saveG = function () { var pk = function (x) { return JSON.stringify([descOf(x), x.mode || '', normRem(x.rem), x.grp || 0, x.solo || []]); }; if (ng && pk(ng) !== pk(grec)) applyNow(E.opPut(c.link.k === 'todo' ? 'todos' : 'tasks', ng, by(), now())); };
         if (changed && t.series) return scopeBox('Edit repeating event', ruleChanged || (c.cal !== myCal), save);
@@ -4843,6 +4843,26 @@
     });
   }
 
+  // Something new was saved: the window closes on that thing's own screen, not back in Quick Access (user, 2026-12-24). Made from
+  // another tab, that tab stays, unless the new thing isn't on it. arg: the day (calendar) or the list (tasks); by: what it was made for.
+  function made(tab, id, arg, by) {
+    var o = S.pv && S.pv.out, quick = (o ? o.view : S.view) === 'quick', go = function () {
+      S.view = tab; S.project = ''; S.tpl = null; if (tab !== 'calendar') S.calSel = {}; try { localStorage.setItem('scaffold-view', tab); } catch (e) {}
+      if (tab === 'tasks') lsSet('scaffold-tasks', arg); if (tab === 'calendar') { S.calDay = arg; S.calScroll = null; }
+    };
+    S.made = { id: id, day: tab === 'calendar' ? arg : '', at: Date.now(), first: true };
+    if (quick) { if (o) { S.pv.out = null; S.calView = o.calView; } go(); closeModal(); }
+    else { closeModal(); if (!madeEl(id) && !(by && madeEl(by))) { go(); S.made.first = true; render(); } }
+  }
+  function madeEl(id) { return [].filter.call($app.querySelectorAll('main [data-id]'), function (x) { var v = x.getAttribute('data-id'); return (v === id || v.indexOf(id + '_') === 0) && x.offsetParent; })[0]; }
+  // Marks it for a moment and brings it into view, once. A redraw meanwhile goes on from where the mark was.
+  function showMade() {
+    var m = S.made; if (!m) return; var gone = Date.now() - m.at; if (gone > 2000) { S.made = null; return; }
+    var el = madeEl(m.id) || (m.day && $app.querySelector('main .cal-day[data-id="' + m.day + '"]')); if (!el) return;
+    if (!/cal-day|evp|cv-/.test(el.className)) el = el.closest('.fav-card, .row, .note-row, .stat-row, .card') || el;
+    if (m.first) { m.first = false; el.scrollIntoView({ block: 'center' }); }
+    el.style.animationDelay = -gone + 'ms'; el.classList.add('just-made'); setTimeout(function () { el.classList.remove('just-made'); el.style.animationDelay = ''; }, 2000 - gone);
+  }
   function closeModal() {
     $modal.innerHTML = ''; S.modalOpen = false;
     if (S.pv && S.pv.ed) return pvClose();   // the event editor opened from the preview: done (or cancelled), back to where it started

@@ -1221,5 +1221,9 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
   .tk-title.tk-title { font-size: 19px; } .tk-card .emoji.sm { width: 44px; height: 44px; font-size: 23px; }
 }
 
+/* What was just made: marked for a moment (still, when the device turned animations off). */
+.just-made { outline: 3px solid var(--pri); outline-offset: 2px; animation: justMade 2s ease-out both; }
+@keyframes justMade { 0%, 60% { outline-color: var(--pri); box-shadow: 0 0 0 7px color-mix(in srgb, var(--pri) 30%, transparent); } 100% { outline-color: transparent; box-shadow: 0 0 0 7px transparent; } }
+
 /* The device turned animations off: nothing in Scaffold moves (user, 2026-12-23). One rule for all of them, new ones included. */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
