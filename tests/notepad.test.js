@@ -5,7 +5,8 @@ const app = fs.readFileSync(path.join(__dirname, '../ui/app.js'), 'utf8'), css =
 const fn = (h) => { const i = app.indexOf(h); return app.slice(i, app.indexOf('\n  }\n', i)); };
 const own = fn('  function openNoteEditor(n) {'), src = fn('  function notePad(') + own;   // the pad is shared with the task page (0.9.14)
 let n = 0; const ok = (x, why) => { n++; assert(x, why); };
-['title', 'n', 'unit', 'from', 'to', 'hold', 'active'].forEach((f) => { ok(src.includes('name="' + f + '"'), 'the field ' + f); ok(src.includes("fd.get('" + f + "')"), 'saves ' + f); });
+ok(src.includes("winPair(t, 'from', 'to',") && src.includes("winRead(document.getElementById('editor'), t, 'from', 'to',"), 'the hours, with All day');
+['title', 'n', 'unit', 'hold', 'active'].forEach((f) => { ok(src.includes('name="' + f + '"'), 'the field ' + f); ok(src.includes("fd.get('" + f + "')"), 'saves ' + f); });
 ['data-day', 'data-ncolor-grid', 'data-ncolor-more', 'data-ncolor-edit', 'rteBar()', 'contenteditable="true"', "'Delete this note?'", "'Write the note first'"].forEach((x) => ok(src.includes(x), x));
 ok(src.indexOf('rteBar()') < src.indexOf('class="pad"') && src.indexOf('class="pad"') < src.indexOf('class="ne-set"'), 'buttons, pad, settings');
 ok(/notePad\(/.test(own) && own.indexOf('notePad(') < own.indexOf('class="ne-set"'), 'the note editor uses the pad, settings after it');
