@@ -2541,12 +2541,33 @@
     });
     if (f.querySelector('.f-adv')) wireRem(f, true);
     f.addEventListener('input', function (e) { if (e.target.name === 'due') pushVis(f); });
-    f.addEventListener('submit', function (e) { e.preventDefault(); onSave(new FormData(f), f); });
+    // Save never fails without a word (2026-12-24): what is missing is said and its tab opens; an error is shown and everything stays in the window.
+    f.noValidate = true;
+    f.addEventListener('submit', function (e) {
+      e.preventDefault(); saveErr(f, '');
+      var bad = badField(f); if (bad) { goField(f, bad); return toast(bad.validity.valueMissing && /^(title|name)$/.test(bad.name) ? 'Give it a ' + bad.name + ' first' : bad.validationMessage || 'Check this field'); }
+      try { onSave(new FormData(f), f); } catch (x) { console.error(x); saveErr(f, 'It couldn’t be saved, because of an error in Scaffold. Nothing you wrote is lost: it is all still here. (' + ((x && x.message) || x) + ')'); }
+    });
     if (f.remind && f.querySelector('.f-remind')) f.querySelector('.f-remind').style.display = f.remind.value === 'custom' ? '' : 'none';
     pushVis(f);
     if (onChange) onChange(f, {});
     return f;
   }
+  function saveErr(f, msg) {
+    var b = f.querySelector('.save-err'); if (!msg) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('p'); b.className = 'save-err'; b.setAttribute('role', 'alert'); f.insertBefore(b, f.querySelector('.modal-actions')); }
+    b.textContent = '⚠️ ' + msg;
+  }
+  // The first field that isn't right. One that is switched off by another choice (not just on another tab) doesn't count: it isn't used.
+  function badField(f) {
+    return [].filter.call(f.elements, function (x) {
+      if (!x.willValidate || x.validity.valid) return false;
+      for (var n = x; n && n !== f; n = n.parentElement) if (!n.hasAttribute('data-etab-pane') && getComputedStyle(n).display === 'none') return false;
+      return true;
+    })[0];
+  }
+  function openPane(f, id) { var b = f.querySelector('[data-etab="' + id + '"]'); if (b && (!b.hidden || id === 'when') && !b.classList.contains('on')) b.click(); }
+  function goField(f, x) { var p = x.closest('[data-etab-pane]'); if (p) openPane(f, p.getAttribute('data-etab-pane')); x.focus(); }
   // Reminder fields only for Nudge / Nag; the lock only with a deadline (f.dl: task deadline, f.dueOn: habit deadline).
   function pushVis(f) {
     var pv = f.querySelector('input[name="push"]:checked'), rem = f.querySelector('.f-rem'); if (!rem) return;
@@ -2777,7 +2798,7 @@
       t.active = !!fd.get('active'); readDone(t, fd, apps); if (!t.dueOn || (!t.due && t.dueMode !== 'event')) t.lock = false;
     }
     var f0 = wire(t, function (fd) {
-      if (cx.missing()) return toast('Add at least one small task, or turn Complex off');
+      if (cx.missing()) { openPane(f0, 'desc'); return toast('Add at least one small task, or turn Complex off'); }
       read(fd); taskIcon('habit', t); saveTask('habit', t, o.was); closeModal(); toast(isNew ? '✨ Habit added' : o.was ? '🔁 It’s a habit now' : 'Saved');
     }, function () {
       if (o.was) return delWas(o.was);
@@ -2889,11 +2910,11 @@
       readDone(t, fd, apps); if (!old && (!t.date || (!t.due && t.dueMode !== 'event'))) t.lock = false;
     }
     var f0 = wire(t, function (fd) {
-      if (cx.missing()) return toast('Add at least one small task, or turn Complex off');
-      if (!old && fd.get('dl') && !fd.get('date')) return toast('Pick the deadline day');
+      if (cx.missing()) { openPane(f0, 'desc'); return toast('Add at least one small task, or turn Complex off'); }
+      if (!old && fd.get('dl') && !fd.get('date')) { openPane(f0, 'when'); return toast('Pick the deadline day'); }
       read(fd); taskIcon('todo', t);
       var blk = isNew && !old && t.date && fd.get('blk') ? { start: fd.get('bstart'), len: +fd.get('blen') || 60 } : null;
-      if (blk && !blk.start) return toast('Pick the start time');
+      if (blk && !blk.start) { openPane(f0, 'when'); return toast('Pick the start time'); }
       var tp = saveTask('todo', t, o.was);
       if (blk) {   // a designated time, made together with the task: an event linked to it
         var tid = Object.keys(tp.todos)[0], evid = E.uid(), s0 = E.at(E.fromKey(t.date), blk.start), gc = gcal(''), ev = { id: evid, title: t.title, allDay: false, start: s0, end: s0 + blk.len * 60000, link: { k: 'todo', id: tid, o: evid } };
@@ -4586,15 +4607,15 @@
         if (lv) c.link = { k: lv.slice(0, li), id: lv.slice(li + 1), o: (L0 && L0.o) || c.id };
         else if (L0) c.link = { k: '', id: '', o: L0.o }; else delete c.link;
         var stasks = lv.indexOf('project:') === 0 ? fd.getAll('stask') : null, mv = G ? mode0 : fd.get('emode') || '';
-        var ng = null, grec = G && recAt(lv);
+        var ng = null, grec = G && recAt(lv), kept = !!L0 && lv === link0;   // kept: it was linked to this one before. A new event started from a task never was, so it takes everything from it.
         if (grec) {
-          ng = lv === link0 && E.groupOf(S.state, L0.link) ? clone(grec) : joined(grec); if (!E.stepsOf(ng)) readDesc(ng, drte);
+          ng = kept && E.groupOf(S.state, L0.link) ? clone(grec) : joined(grec); if (!E.stepsOf(ng)) readDesc(ng, drte);
           if (fd.get('emode')) ng.mode = fd.get('emode'); else delete ng.mode; var gr = readRem(f); if (gr.length) ng.rem = gr; else delete ng.rem;
           var solo = (grec.grp ? grec.solo || [] : linkedOs(c.link.k, c.link.id)).filter(function (o) { return o !== c.link.o; }); if (solo.length) ng.solo = solo; else delete ng.solo;
-          if (lv !== link0) { mv = ng.mode || ''; c.desc = groupHtml(ng, c.link.id, c.start); descChanged = descMd(c.desc) !== desc0; }
+          if (!kept) { mv = ng.mode || ''; c.desc = groupHtml(ng, c.link.id, c.start); descChanged = descMd(c.desc) !== desc0; }
         }
         if (mv || mode0) c.mode = mv; else delete c.mode;
-        var rv = ng ? (lv !== link0 ? startRem(ng.rem) : rem0) : readRem(f); if (rv.length || rem0.length) c.rem = rv; else delete c.rem;
+        var rv = ng ? (!kept ? startRem(ng.rem) : rem0) : readRem(f); if (rv.length || rem0.length) c.rem = rv; else delete c.rem;
         if (nf === 'custom' || !ruleChanged) { c.rrule = t.rrule || ''; c.keepRule = true; } else delete c.keepRule;
         var changed = isNew || JSON.stringify([c.title, c.allDay, c.start, c.end, c.cal || myCal, c.color || '', c.desc != null ? c.desc : desc0, c.rrule || '', lv, mv, rv]) !== orig;
         var saveTasks = function () { if (stasks && c.link && JSON.stringify(stasks) !== JSON.stringify(stasks0)) sessPut(E.sessKey({ o: c.link.o }, c), { tasks: stasks }); };

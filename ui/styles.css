@@ -244,6 +244,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--pri); }
 .lvl small { display: block; color: var(--mute); }
 .apps { max-height: 180px; overflow: auto; background: var(--card); border-radius: 12px; padding: 6px 10px; margin-top: 6px; font-weight: 400; }
 
+.save-err { flex: none; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; border: 1px solid #ff6b81; background: #ff6b8122; color: var(--txt); font-weight: 600; overflow-wrap: anywhere; }
 #toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); background: #fff; color: #0f1117; font-weight: 700; padding: 10px 16px; border-radius: 999px; opacity: 0; transition: .25s; z-index: 40; pointer-events: none; white-space: nowrap; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 

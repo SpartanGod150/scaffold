@@ -37,6 +37,7 @@ node tests/toast.test.js >/dev/null
 node tests/eventpage.test.js >/dev/null
 node tests/taskpage.test.js >/dev/null
 node tests/why.test.js >/dev/null
+node tests/save.test.js >/dev/null
 node tests/sync.stress.test.js >/dev/null
 node tests/relay.mock.test.js >/dev/null
 node tests/modes.guard.test.js >/dev/null
