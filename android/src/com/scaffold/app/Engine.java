@@ -437,18 +437,22 @@ public final class Engine {
         return w;
     }
 
+    /** "All day" (see engine.js wholeDay). */
+    static boolean wholeDay(String from, String to) { return from.equals("00:00") && (to.compareTo(from) <= 0 || to.compareTo("23:59") >= 0); }
     static List<Long> reminderTimes(JSONObject task, Item w) {
         List<Long> out = new ArrayList<>();
         if ("off".equals(w.push)) return out;
+        boolean full = wholeDay(orStr(task, "rfrom", "start", "09:00"), orStr(task, "rto", "due", "21:00"));
+        long night = midnightAfter(w.start), lateEnd = full ? night : w.stop, rEnd = full ? night : w.rEnd;
         if (w.began > 0) {   // a started complex task (see engine.js)
             long ev = Math.max(1, task.optInt("remind", 30)) * MIN, d0 = at(w.start, "00:00"), d1 = midnightAfter(w.start), x = w.began;
             if (x < d0) x += ((d0 - x + ev - 1) / ev) * ev;
             for (; x < d1 && out.size() < 1500; x += ev) out.add(x);
-            if (w.dueToday) for (x = w.due; x < w.stop; x += 20 * MIN) out.add(x);
+            if (w.dueToday) for (x = w.due; x < lateEnd; x += 20 * MIN) out.add(x);
             Collections.sort(out); return out;
         }
         long every = Math.max(1, task.optInt("remind", 30));
-        long lastHour = w.dueToday ? w.due - 60 * MIN : Long.MAX_VALUE, end = w.dueToday ? Math.min(w.rEnd, w.due) : w.rEnd, t = w.start;
+        long lastHour = w.dueToday ? w.due - 60 * MIN : Long.MAX_VALUE, end = w.dueToday ? Math.min(rEnd, w.due) : rEnd, t = w.start;
         // Every N days (N > 1): reminders only on every Nth day, counted from the day the item was last saved.
         long nd = every >= 1440 ? Math.round(every / 1440.0) : 1;
         if (nd > 1 && ((daysBetween(task.optLong("ts", 0), w.start) % nd) + nd) % nd != 0) end = t;
@@ -458,7 +462,7 @@ public final class Engine {
             if (t < lastHour && nt > lastHour) nt = lastHour;
             t = nt;
         }
-        if (w.dueToday) for (t = w.due; t < w.stop && out.size() < 1500; t += 20 * MIN) out.add(t);
+        if (w.dueToday) for (t = w.due; t < lateEnd && out.size() < 1500; t += 20 * MIN) out.add(t);
         return out;
     }
 

@@ -1221,6 +1221,12 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
   .tk-title.tk-title { font-size: 19px; } .tk-card .emoji.sm { width: 44px; height: 44px; font-size: 23px; }
 }
 
+/* "All day" next to a reminder window: the same on / off as Complex. The two times stay, dimmed. */
+.win-all { position: relative; flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 9px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--txt); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: border-color .15s, background .15s; }
+.win-all input[type=checkbox] { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; pointer-events: none; } .win-all:hover { border-color: #56608a; } .win-all:focus-within:has(:focus-visible) { outline: 2px solid var(--pri); outline-offset: 2px; }
+.win.all .win-all { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--card)); } .win.all .tk-sw { background: var(--ok); border-color: var(--ok); } .win.all .tk-sw::after { transform: translateX(12px); background: #0f1117; }
+.win.all .dtp, .win.all > span { opacity: .4; }
+
 /* What was just made: marked for a moment (still, when the device turned animations off). */
 .just-made { outline: 3px solid var(--pri); outline-offset: 2px; animation: justMade 2s ease-out both; }
 @keyframes justMade { 0%, 60% { outline-color: var(--pri); box-shadow: 0 0 0 7px color-mix(in srgb, var(--pri) 30%, transparent); } 100% { outline-color: transparent; box-shadow: 0 0 0 7px transparent; } }

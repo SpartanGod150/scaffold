@@ -2249,7 +2249,7 @@
       (notes.length ? '<div class="grid-cards">' + notes.map(function (n) {
         var on = n.active !== false, p = E.notePops(n, now());
         return '<div class="note-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(n) + '"><button class="note-open" data-a="editNote" data-id="' + n.id + '">' + noteHead(n) + '<span class="note-body md' + noteCls(n) + '">' + mdHtml(n.text) + '</span>' +
-          '<small>🔁 every ' + everyLabel(n.every) + ' · ⏳ ' + (+n.hold || 0) + ' s · 🕗 ' + esc(n.from || '00:00') + '–' + esc(n.to || '24:00') + (n.days && n.days.length && n.days.length < 7 ? ' · ' + n.days.map(function (d) { return DAYNAMES[d]; }).join(' ') : '') + (on && p.next ? ' · next ' + (E.dateKey(p.next) === E.dateKey(now()) ? hm(p.next) : niceDay(E.dateKey(p.next)) + ' ' + hm(p.next)) : '') + '</small></button>' +
+          '<small>🔁 every ' + everyLabel(n.every) + ' · ⏳ ' + (+n.hold || 0) + ' s · 🕗 ' + (E.wholeDay(n.from || '00:00', n.to || '24:00') ? 'all day' : esc(n.from || '00:00') + '–' + esc(n.to || '24:00')) + (n.days && n.days.length && n.days.length < 7 ? ' · ' + n.days.map(function (d) { return DAYNAMES[d]; }).join(' ') : '') + (on && p.next ? ' · next ' + (E.dateKey(p.next) === E.dateKey(now()) ? hm(p.next) : niceDay(E.dateKey(p.next)) + ' ' + hm(p.next)) : '') + '</small></button>' +
           '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleNote" data-id="' + n.id + '"><i></i></button></div>';
       }).join('') + '</div>' : '<p class="empty">No notes yet. Add things you must not forget.</p>');
   }
@@ -2438,10 +2438,25 @@
       '<div class="f-rem"><div class="two"><label class="field">Remind me every<select name="remind">' + pre.map(function (m) { return '<option value="' + m + '"' + (!custom && every === m ? ' selected' : '') + '>' + m + (m === 1 ? ' minute' : ' minutes') + '</option>'; }).join('') +
       '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select></label>' +
       '<div class="field f-remind">Every<div class="pair">' + unitPick('remindN', 'remindU', every) + '</div></div></div>' +
-      '<div class="field">Reminder window' + (kind === 'todo' ? ' <small>(every day until it is done)</small>' : '') + '<div class="pair"><input type="time" name="rfrom" value="' + esc(rw.from) + '"><span>to</span><input type="time" name="rto" value="' + esc(rw.to) + '"></div></div></div>' +
+      '<div class="field">Reminder window' + (kind === 'todo' ? ' <small>(every day until it is done)</small>' : '') + winPair(t, 'rfrom', 'rto', rw.from, rw.to, 'to', ['09:00', '21:00']) + '</div></div>' +
       '<div class="field f-adv">⏳ In Advance <small>(before the deadline, or before its linked events; each reminds once)</small><div class="erems">' + normRem(t.rem).map(function (r) { return remRow(r, true); }).join('') + '</div>' +
       '<button type="button" class="btn sm" data-erem-add>＋ Add Reminder</button><p class="muted f-advnote">This task has no deadline: only the ones before an event’s start work. Set a deadline in the When tab.</p></div>';
   }
+  // A reminder window: two times and "All day" (user, 2026-12-24). All day is kept as 00:00 to 00:00, and the two times in win0, so they
+  // come back when it is turned off. def: the times when there are none to go back to.
+  function winPair(t, a, b, from, to, mid, def) {
+    var on = E.wholeDay(from, to), w = on && t.win0 && t.win0.length === 2 ? t.win0 : on ? def : [from, to], dis = on ? ' disabled' : '';
+    return '<div class="pair win' + (on ? ' all' : '') + '"><input type="time" name="' + a + '" value="' + esc(w[0]) + '"' + dis + '><span>' + mid + '</span><input type="time" name="' + b + '" value="' + esc(w[1]) + '"' + dis + '>' +
+      '<label class="win-all"><input type="checkbox" role="switch" name="wall"' + (on ? ' checked' : '') + '>All day<i class="tk-sw"></i></label></div>';
+  }
+  function winRead(f, t, a, b, def) {
+    var x = f[a].value || def[0], y = f[b].value || def[1];
+    if (f.wall.checked) { t.win0 = [x, y]; t[a] = t[b] = '00:00'; } else { delete t.win0; t[a] = x; t[b] = y; }
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.name !== 'wall') return; var p = e.target.closest('.win'), on = e.target.checked;
+    p.classList.toggle('all', on); p.querySelectorAll('[name]:not([name=wall]), .dtp').forEach(function (x) { x.disabled = on; });
+  });
   // 🔒 Lock at deadline (only while Presence features are on)
   function lockField(t) {
     return '<div class="field dl-row"' + (strict() ? '' : ' style="display:none"') + '><label class="check f-lock"><input type="checkbox" name="lock"' + (E.lockOf(t) ? ' checked' : '') + '> 🔒 Lock at deadline <small class="f-locknote">(needs a deadline with a time)</small></label>' +
@@ -2593,7 +2608,7 @@
   }
   function readDone(t, fd, apps) {
     var rm = readRem(document.getElementById('editor')); if (rm.length) t.rem = rm; else delete t.rem; if (fd.get('tmode')) t.mode = fd.get('tmode'); else delete t.mode;
-    t.push = fd.get('push') || 'off'; t.lock = !!fd.get('lock'); t.rfrom = fd.get('rfrom') || '09:00'; t.rto = fd.get('rto') || '21:00';
+    t.push = fd.get('push') || 'off'; t.lock = !!fd.get('lock'); winRead(document.getElementById('editor'), t, 'rfrom', 'rto', ['09:00', '21:00']);
     delete t.tiny; delete t.level; delete t.start; delete t.dueEnd; delete t.desktop; delete t.allowApps; t.lockMode = fd.get('lockMode') || 'full';
     t.remind = fd.get('remind') === 'custom' ? Math.min(30 * 1440, Math.max(1, Math.round(+fd.get('remindN') || 30) * (+fd.get('remindU') || 1))) : +fd.get('remind');
   }
@@ -2668,7 +2683,7 @@
   // The same task as the other type: what both types have stays, the deadline and the repeat are translated.
   function asType(t, to, back, isNew) {
     var n = back ? clone(back) : {}, from = to === 'habit' ? 'todo' : 'habit', d0 = TYPE_DEF[from](), d1 = TYPE_DEF[to]();
-    ['title', 'emoji', 'color', 'desc', 'steps', 'look', 'grps', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
+    ['title', 'emoji', 'color', 'desc', 'steps', 'look', 'grps', 'mode', 'push', 'remind', 'rfrom', 'rto', 'win0', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
     if (isNew) ['color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
     if (back) return n;
     var on = E.hasDue(t, from), rep = t.repeat || 'none';
@@ -3619,7 +3634,7 @@
       '<div class="ne-set"><div class="field">Color<div data-ncolor-grid></div><div class="cg-foot"><button type="button" class="btn sm" data-ncolor-more>＋ New</button><button type="button" class="btn sm" data-ncolor-edit>Edit colors</button></div></div>' +
       '<div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
       '<div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
-      '<div class="field">Only between<div class="pair"><input type="time" name="from" value="' + esc(t.from) + '"><span>and</span><input type="time" name="to" value="' + esc(t.to) + '"></div></div>' +
+      '<div class="field">Only between' + winPair(t, 'from', 'to', t.from || '00:00', t.to || '24:00', 'and', ['08:00', '23:00']) + '</div>' +
       '<label class="field ne-hold">Can\'t dismiss for the first (seconds)<input type="number" name="hold" min="0" max="600" value="' + esc(t.hold) + '"></label>' +
       '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active</label></div></div>', !isNew);
     var rte = wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar')), pad = $modal.querySelector('.pad');
@@ -3637,7 +3652,7 @@
       if (every !== t.every || isNew || (fd.get('active') && t.active === false)) t.anchor = now();
       var nt = String(fd.get('title') || '').trim(); if (nt) t.title = nt; else delete t.title;
       t.text = text; t.every = every; t.hold = Math.max(0, +fd.get('hold') || 0);
-      t.from = fd.get('from') || '00:00'; t.to = fd.get('to') || '24:00'; t.active = !!fd.get('active');
+      winRead(document.getElementById('editor'), t, 'from', 'to', ['00:00', '24:00']); t.active = !!fd.get('active');
       if (!t.days || t.days.length === 7) t.days = [];
       var np = E.opPut('notes', t, by(), now()); apply(np); if (isNew) made('notes', Object.keys(np.notes)[0]); else closeModal(); toast(isNew ? '📌 Note added' : 'Saved');
     }, function () { confirmBox('Delete this note?', 'It stops popping up on every device.', 'Delete', function () { apply(E.opDel('notes', t, by(), now())); closeModal(); }); });

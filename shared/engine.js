@@ -343,6 +343,10 @@
   }
   function remindWindow(task) { return { from: task.rfrom || task.start || '09:00', to: task.rto || task.due || '21:00' }; }
 
+  // "All day" (0.9.17): kept as 00:00 to 00:00, which every version reads as the whole day. Then nothing stops the reminders: not the
+  // last minute of the day, nor 23:30 on the deadline's day (that hour still ends the lock).
+  function wholeDay(from, to) { return from === '00:00' && (to <= from || to >= '23:59'); }
+
   // Timing of one item on the day of `now`, for a period p ({key, first, deadline}; deadline null = none).
   function timing(task, kind, p, now, state) {
     var push = pushOf(task, kind), rw = remindWindow(task), day = dateKey(now), end = midnightAfter(now) - MIN;
@@ -357,15 +361,16 @@
   // exactly at the deadline, then every 20 min while late. No reminders when push is off.
   function reminderTimes(task, w) {
     if (w.push === 'off') return [];
+    var rw = remindWindow(task), full = wholeDay(rw.from, rw.to), night = midnightAfter(w.start), lateEnd = full ? night : w.stop;
     if (w.began) {   // a started complex task: when it started, then every `remind` minutes until it is done, at any hour
       var o = [], ev = Math.max(1, task.remind || 30) * MIN, d0 = at(w.start, '00:00'), d1 = midnightAfter(w.start), x = w.began;
       if (x < d0) x += Math.ceil((d0 - x) / ev) * ev;
       for (; x < d1 && o.length < 1500; x += ev) o.push(x);
-      if (w.dueToday) for (x = w.due; x < w.stop; x += 20 * MIN) o.push(x);
+      if (w.dueToday) for (x = w.due; x < lateEnd; x += 20 * MIN) o.push(x);
       return o.sort(function (a, b) { return a - b; });
     }
     var out = [], every = Math.max(1, task.remind || 30), lastHour = w.dueToday ? w.due - 60 * MIN : Infinity;
-    var end = w.dueToday ? Math.min(w.rEnd, w.due) : w.rEnd, t = w.start;
+    var rEnd = full ? night : w.rEnd, end = w.dueToday ? Math.min(rEnd, w.due) : rEnd, t = w.start;
     // Every N days (N > 1): reminders only on every Nth day, counted from the day the item was last saved.
     var nd = every >= 1440 ? Math.round(every / 1440) : 1;
     if (nd > 1 && ((daysBetween(task.ts || 0, w.start) % nd) + nd) % nd !== 0) end = t;
@@ -375,7 +380,7 @@
       if (t < lastHour && nt > lastHour) nt = lastHour;
       t = nt;
     }
-    if (w.dueToday) for (t = w.due; t < w.stop && out.length < 1500; t += 20 * MIN) out.push(t);
+    if (w.dueToday) for (t = w.due; t < lateEnd && out.length < 1500; t += 20 * MIN) out.push(t);
     return out;
   }
 
@@ -1419,7 +1424,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, wholeDay: wholeDay, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });
