@@ -406,7 +406,7 @@
     el.innerHTML = '<div class="modal small"><h2>Shortcuts</h2>' +
       sec('Anywhere', [['1|–|' + n, 'Open a tab'], ['Esc', 'Close or cancel. Nothing open: Quick Access'], ['Enter', 'Confirm or continue'], ['S', 'Settings'], ['H|?', 'This list'], [mod + 'Z', 'Undo'], [mod + 'Y', 'Redo']].concat(desk ? [[(mac ? '⌘ ⌥ ⇧ ' : 'Ctrl Alt Shift ') + 'K', 'Emergency stop']] : [])) +
       sec('Calendar', [['←|→', 'Previous / next']].concat(desk ? [[mod + 'C', 'Copy the picked events'], [mod + 'V', 'Paste them'], ['Delete', 'Delete the picked events']] : [])) +
-      sec('Editors', [['Enter', 'Next step. On the last one: save'], ['Backspace', 'Back one step, when not typing'], ['Enter', 'In small tasks: new line']]) +
+      sec('Editors', [['Enter', 'Next step. On the last one: save'], ['Backspace', 'Back one step, when not typing'], ['Enter', 'In small tasks: new line'], ['↑ ↓', 'In small tasks: the line above or below'], ['Tab', 'In small tasks: move right (' + sh + 'Tab: left)']]) +
       sec('In a text', [[mod + 'B', '<b>Bold</b>'], [mod + 'I', '<i>Italic</i>'], [mod + 'U', '<u>Underline</u>'], [sh + 'X', '<s>Strikethrough</s>'], [sh + '8', 'Bullet list'], [sh + '7', 'Numbered list'], [sh + '9', 'Checklist'], [al + '1|' + al + '2', 'Headings'], [al + '0', 'Normal text'], ['Tab|' + (mac ? '⇧ ' : 'Shift ') + 'Tab', 'Indent / outdent']]) +
       '<div class="modal-actions"><span class="sp"></span><button class="btn primary" data-no>Close</button></div></div>';
     document.body.appendChild(el);
@@ -1191,12 +1191,15 @@
   function paintLive() { document.querySelectorAll('[data-steps-live]').forEach(function (el) { var v = el.getAttribute('data-steps-live'), i = v.lastIndexOf('|'); el.innerHTML = stepsHtml(v.slice(0, i), +v.slice(i + 1)); }); }
   function inList(it) { return Object.assign({}, it, { inList: true }); }   // its list is already on screen: no "Open list" button
   function stepCount(id, t) { var l = E.stepList(S.state, id, t || now()) || []; return l.filter(function (x) { return x.on; }).length + '/' + l.length; }
+  // How a small task looks: task.look = { <its id>: { p: its text, m: the text with marks (**bold**…), n: indent 1-4 } }. Kept on the task, beside
+  // the plain list: a version from before 0.9.17 shows the plain text and hands this back untouched. Text changed there: only the indent still counts.
+  function stepLook(r, x) { var k = (r && r.look && r.look[x.i]) || {}; return { n: Math.max(0, Math.min(MAX_INDENT, +k.n || 0)), m: k.m && k.p === x.t ? String(k.m) : '' }; }
   // t: the moment whose period it shows (none = now). ro: only shown, not ticked here.
   function stepsHtml(id, t, ro) {
-    var l = E.stepList(S.state, id, t || now()); if (!l) return '';
-    return '<div class="cx-steps" data-sk="st:' + esc(id) + '">' + l.map(function (x) {
-      var tag = ro ? 'div' : 'button';
-      return '<' + tag + ' class="step' + (x.on ? ' on' : '') + '"' + (ro ? '' : ' type="button" role="checkbox" aria-checked="' + x.on + '" data-a="step" data-id="' + esc(id) + '" data-k="' + esc(x.i) + '|' + (t || 0) + '"') + '><i>' + (x.on ? '✓' : '') + '</i><span><b>' + esc(x.t) + '</b>' + '</span></' + tag + '>';
+    var l = E.stepList(S.state, id, t || now()), r = rec(id); if (!l) return '';
+    return '<div class="cx-steps' + (l.some(function (x) { return /\*\*/.test(stepLook(r, x).m || ''); }) ? ' fm' : '') + '" data-sk="st:' + esc(id) + '">' + l.map(function (x) {
+      var tag = ro ? 'div' : 'button', k = stepLook(r, x);
+      return '<' + tag + ' class="step' + (x.on ? ' on' : '') + '"' + (k.n ? ' style="--n:' + k.n + '"' : '') + (ro ? '' : ' type="button" role="checkbox" aria-checked="' + x.on + '" data-a="step" data-id="' + esc(id) + '" data-k="' + esc(x.i) + '|' + (t || 0) + '"') + '><i>' + (x.on ? '✓' : '') + '</i><span><b>' + (k.m ? mdInline(k.m) : esc(x.t)) + '</b>' + '</span></' + tag + '>';
     }).join('') + '</div>';
   }
   // The list in a box of its own, over whatever is open. onDone: what finishing it from here does instead of the usual "Done!".
@@ -2654,7 +2657,7 @@
   // The same task as the other type: what both types have stays, the deadline and the repeat are translated.
   function asType(t, to, back, isNew) {
     var n = back ? clone(back) : {}, from = to === 'habit' ? 'todo' : 'habit', d0 = TYPE_DEF[from](), d1 = TYPE_DEF[to]();
-    ['title', 'emoji', 'color', 'desc', 'steps', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
+    ['title', 'emoji', 'color', 'desc', 'steps', 'look', 'mode', 'push', 'remind', 'rfrom', 'rto', 'rem', 'lock', 'lockMode', 'kind', 'minutes', 'project', 'vault'].forEach(function (k) { if (t[k] === undefined) delete n[k]; else n[k] = clone(t[k]); });
     if (isNew) ['color', 'push', 'remind'].forEach(function (k) { if (t[k] === d0[k]) n[k] = d1[k]; });   // untouched defaults become the other type's
     if (back) return n;
     var on = E.hasDue(t, from), rep = t.repeat || 'none';
@@ -2699,28 +2702,76 @@
 
   // "Complexity": a list of small tasks instead of the description. Turning it on makes each line of the description a small
   // task; turning it off makes the list the description again, one line per small task.
-  function descToSteps(d) { return E.plainNote(d || '').split('\n').map(function (l) { return l.trim().replace(/^(☑|☐|•) /, ''); }).filter(Boolean).map(function (l) { return { i: E.uid(), t: l }; }); }
-  function stepsToDesc(l) { return l.map(function (x) { return mdEsc(x.t); }).map(function (x) { return /^(#{1,2} |[-*] |\d+\. )/.test(x) ? '\\' + x : x; }).join('\n'); }
+  // A small task from a line of text: t the plain text, m the same with its marks (only when it has some), n the indent.
+  function inlineStep(s, n, i) {
+    var el = document.createElement('div'); el.innerHTML = mdInline(s); var t = el.textContent.trim(), m = mdFromInline(el).trim();
+    return { i: i || E.uid(), t: t, m: m === mdEsc(t) ? '' : m, n: n || 0 };
+  }
+  function descToSteps(d) {
+    return String(d || '').split('\n').map(function (l) { var b = mdLine(l), num = b.t === 'ol' ? /^\t*(\d+\. )/.exec(l)[1] : ''; return inlineStep(num + b.s.trim().replace(/^(☑|☐|•) /, ''), b.i); }).filter(function (x) { return x.t; });
+  }
+  function stepsToDesc(l) { return l.map(function (x) { var s = x.m || mdEsc(x.t); return '\t'.repeat(x.n || 0) + (/^(#{1,2} |[-*] |\d+\. )/.test(s) ? '\\' + s : s); }).join('\n'); }
   // Returns { read(t) }: writes the list (or the description) into the record; '' or what is missing.
   function wireCx(f, t, drte) {
-    var list = (E.stepsOf(t) || []).map(function (x) { return { i: x.i, t: E.stepText(x) }; }), box = f.querySelector('.cx-list'), rte = f.querySelector('.rte'), pad = f.querySelector('.ne'), was = null;
+    var list = (E.stepsOf(t) || []).map(function (x) { var o = { i: x.i, t: E.stepText(x) }; return Object.assign(o, stepLook(t, o)); }), box = f.querySelector('.cx-list'), rte = f.querySelector('.rte'), pad = f.querySelector('.ne'), bar = f.querySelector('.cx-bar'), was = null, goal = null;
     function row(x) {
-      return '<div class="cx-row" data-i="' + esc(x.i) + '"><span class="cx-grip" data-tip="Drag to move">⠿</span><div class="cx-in"><input type="text" maxlength="120" value="' + esc(x.t) + '" placeholder="e.g. Brush teeth" aria-label="Small task"></div>' +
+      return '<div class="cx-row" data-i="' + esc(x.i) + '" data-n="' + (x.n || 0) + '" style="--n:' + (x.n || 0) + '"><span class="cx-grip" data-tip="Drag to move">⠿</span><div class="cx-in"><div class="cx-t' + (x.t ? '' : ' blank') + '" contenteditable="true" spellcheck="true" enterkeyhint="next" role="textbox" aria-label="Small task" data-ph="e.g. Brush teeth">' + (x.m ? mdInline(x.m) : esc(x.t)) + '</div></div>' +
         '<button type="button" class="cx-b" data-cx-x data-tip="Remove">✕</button></div>';
     }
     function paint() { box.innerHTML = list.map(row).join(''); }
-    function pull() {
-      list = [].map.call(box.children, function (el) { return { i: el.getAttribute('data-i'), t: el.querySelector('input').value.trim() }; });
-      return list;
-    }
+    function txt(el) { return el.textContent.replace(/\u200B/g, '').replace(/\u00a0/g, ' ').trim(); }
+    function lvl(el) { return +el.getAttribute('data-n') || 0; }
+    function setLvl(el, n) { n = Math.max(0, Math.min(MAX_INDENT, n)); el.setAttribute('data-n', n); el.style.setProperty('--n', n); }
+    // One level deeper than the line above, at most. After a line went or moved, the ones left hanging come back.
+    function deepest(el) { var pv = el.previousElementSibling; return pv ? lvl(pv) + 1 : 0; }
+    function tidy() { [].forEach.call(box.children, function (el) { if (lvl(el) > deepest(el)) setLvl(el, deepest(el)); }); }
+    function pull() { list = [].map.call(box.children, function (el) { return inlineStep(mdFromInline(el.querySelector('.cx-t')), lvl(el), el.getAttribute('data-i')); }); return list; }
     function add(after, quiet) {   // quiet: no cursor in it, or a phone's keyboard opens
-      var d = document.createElement('div'); d.innerHTML = row({ i: E.uid(), t: '' }); d = d.firstChild;
-      box.insertBefore(d, after ? after.nextSibling : null); if (!quiet) d.querySelector('input').focus(); return d;
+      var d = document.createElement('div'), pv = after || box.lastElementChild; d.innerHTML = row({ i: E.uid(), t: '', n: pv ? lvl(pv) : 0 }); d = d.firstChild;
+      box.insertBefore(d, after ? after.nextSibling : null); if (!quiet) put(d, false); return d;
     }
+    function drop(el) { el.remove(); tidy(); }
+    // The cursor in a line: at its start or its end.
+    function put(el, end) {
+      var x = el.querySelector('.cx-t'), r = document.createRange(), s = window.getSelection(); x.focus({ preventScroll: true });
+      r.selectNodeContents(x); r.collapse(!end); s.removeAllRanges(); s.addRange(r); el.scrollIntoView({ block: 'nearest' });
+    }
+    function here() { var s = window.getSelection(), n = s.rangeCount ? s.getRangeAt(0).startContainer : null; n = n && (n.nodeType === 1 ? n : n.parentElement); n = n && n.closest('.cx-t'); return n && box.contains(n) ? n : null; }
+    // How much text the line has before (or after) the cursor.
+    function side(x, after) { var r = window.getSelection().getRangeAt(0), q = document.createRange(); q.selectNodeContents(x); if (after) q.setStart(r.endContainer, r.endOffset); else q.setEnd(r.startContainer, r.startOffset); return q.toString().replace(/\u200B/g, ''); }
+    // The arrows go from line to line as in one text (user, 2026-12-24). Inside a line that wraps they move in it first.
+    function arrow(e, x) {
+      var s = window.getSelection(), el = x.closest('.cx-row'), up = e.key === 'ArrowUp', v = up || e.key === 'ArrowDown', back = up || e.key === 'ArrowLeft', to = back ? el.previousElementSibling : el.nextElementSibling;
+      if (!v) { goal = null; if (!to || !s.isCollapsed || side(x, !back)) return; e.preventDefault(); return put(to, back); }
+      var r = s.getRangeAt(0).cloneRange(); r.collapse(back); var c = r.getClientRects()[0], b = x.getBoundingClientRect(), q = document.createRange(); q.selectNodeContents(x);
+      if (!c || !c.height) c = { left: b.left + 8, top: b.top, bottom: b.bottom, height: b.height };
+      if (goal == null) goal = c.left;
+      var rs = [].slice.call(q.getClientRects()).filter(function (y) { return y.height; }), mid = (c.top + c.bottom) / 2;
+      if (rs.some(function (y) { return up ? y.bottom <= mid : y.top >= mid; }) || !to) return;   // another row of the same line, or no line there: the browser's own move
+      e.preventDefault(); put(to, up);
+      var nx = to.querySelector('.cx-t'), nr = document.createRange(); nr.selectNodeContents(nx); if (!txt(nx)) return;
+      var ys = [].slice.call(nr.getClientRects()).filter(function (y) { return y.height; }), nb = nx.getBoundingClientRect(), y = up ? Math.max.apply(null, ys.map(function (z) { return z.bottom; })) - 4 : Math.min.apply(null, ys.map(function (z) { return z.top; })) + 4;
+      var p = document.caretRangeFromPoint ? document.caretRangeFromPoint(Math.max(nb.left + 1, Math.min(nb.right - 2, goal)), y) : null;
+      if (p && nx.contains(p.startContainer)) { s.removeAllRanges(); s.addRange(p); }
+    }
+    function indent(el, dir) { if (dir < 0 || lvl(el) < deepest(el)) setLvl(el, lvl(el) + dir); }
+    function fmt(cmd) {
+      var x = here(); if (!x) return toast('Click a small task first');
+      if (cmd === 'indent' || cmd === 'outdent') indent(x.closest('.cx-row'), cmd === 'indent' ? 1 : -1); else document.execCommand(cmd, false, null);
+      paintBar();
+    }
+    function paintBar() {
+      if (!bar.isConnected) return document.removeEventListener('selectionchange', paintBar);
+      var x = f.cx.checked && here();
+      bar.querySelectorAll('[data-fmt]').forEach(function (b) { var k = b.getAttribute('data-fmt'), on = false; if (x && !/dent$/.test(k)) try { on = document.queryCommandState(k); } catch (e) {} b.classList.toggle('on', on); });
+    }
+    document.addEventListener('selectionchange', paintBar);
+    bar.addEventListener('mousedown', function (e) { e.preventDefault(); });   // the cursor, the selection and the keyboard stay as they are
+    bar.addEventListener('click', function (e) { var b = e.target.closest('[data-fmt]'); if (b) { e.preventDefault(); fmt(b.getAttribute('data-fmt')); } });
     function vis() { var on = f.cx.checked; pad.classList.toggle('cx', on); f.cx.closest('.lvl').classList.toggle('on', on); }   // the pad holds one or the other (CSS)
     f.cx.addEventListener('change', function () {
       // Turned on and off again with nothing changed in between: exactly what was there comes back (formatting, descriptions).
-      var same = function (l) { return JSON.stringify(l.map(function (x) { return x.t; })); }, d;
+      var same = function (l) { return JSON.stringify(l.map(function (x) { return [x.t, x.m || '', x.n || 0]; })); }, d;
       if (f.cx.checked) { d = drte.value(); list = was && was.d === d ? was.l : descToSteps(d); was = { d: d, l: list, html: rte.innerHTML }; paint(); vis(); if (!list.length) add(null, true); }   // only shows the list: nobody is thrown into typing (user, 2026-12-23)
      
       else {
@@ -2733,19 +2784,48 @@
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'), el = b && b.closest('.cx-row'); if (!b) return;
       if (b.hasAttribute('data-cx-add')) add();
-      else if (b.hasAttribute('data-cx-x')) el.remove();
+      else if (b.hasAttribute('data-cx-x')) drop(el);
     });
-    box.addEventListener('keydown', function (e) {   // Enter: next small task. Backspace in an empty one: remove it.
-      if (e.target.tagName !== 'INPUT' || e.isComposing) return;
-      var el = e.target.closest('.cx-row');
-      if (e.key === 'Enter') { e.preventDefault(); if (e.target.value.trim()) add(el); }
-      else if (e.key === 'Backspace' && !e.target.value) { var pv = el.previousElementSibling; if (!pv) return; e.preventDefault(); el.remove(); pv.querySelector('input').focus(); }
+    function enter(x) { var el = x.closest('.cx-row'); if (txt(x)) add(el); else if (lvl(el)) indent(el, -1); }   // next small task; in an empty one: back to the left
+    // In an empty line: remove it. At the start of an indented one: back to the left. False: only the text changes.
+    function erase(x) {
+      var el = x.closest('.cx-row'), pv = el.previousElementSibling; if (!window.getSelection().isCollapsed || side(x)) return false;
+      if (!txt(x) && pv) { drop(el); put(pv, true); return true; }
+      if (lvl(el)) { indent(el, -1); return true; }
+      return false;
+    }
+    box.addEventListener('keydown', function (e) {
+      var x = e.target.closest('.cx-t'); if (!x || e.isComposing || e.keyCode === 229) return;
+      var mod = e.ctrlKey || e.metaKey, cmd = null;
+      if (/^Arrow/.test(e.key)) { if (!mod && !e.shiftKey && !e.altKey) arrow(e, x); else goal = null; return; }
+      if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) goal = null;
+      if (e.key === 'Enter') { e.preventDefault(); return enter(x); }
+      if (e.key === 'Backspace' && !mod && !e.altKey) { if (erase(x)) e.preventDefault(); return; }
+      if (e.key === 'Tab' && !mod && !e.altKey) cmd = e.shiftKey ? 'outdent' : 'indent';
+      else if (mod && !e.shiftKey && !e.altKey) cmd = { KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' }[e.code];
+      else if ((mod && e.shiftKey && !e.altKey && e.code === 'KeyX') || (!mod && e.altKey && e.shiftKey && e.code === 'Digit5')) cmd = 'strikeThrough';
+      if (cmd) { e.preventDefault(); fmt(cmd); }
     });
+    box.addEventListener('beforeinput', function (e) {   // phone keyboards: their Enter and Backspace may only come here
+      var x = e.target.closest('.cx-t'), k = e.inputType; if (!x) return;
+      if (k === 'insertParagraph' || k === 'insertLineBreak') { e.preventDefault(); enter(x); }
+      else if (k === 'deleteContentBackward') { if (!e.isComposing && erase(x)) e.preventDefault(); }
+      else if (k === 'insertFromDrop') e.preventDefault();
+    });
+    box.addEventListener('input', function (e) {
+      var x = e.target.closest('.cx-t'); if (!x) return; goal = null;
+      x.querySelectorAll('[style]').forEach(function (y) { y.removeAttribute('style'); }); if (!x.textContent && x.firstChild && !e.isComposing) x.textContent = ''; x.classList.toggle('blank', !x.textContent);
+    });
+    box.addEventListener('pointerdown', function () { goal = null; });
     box.addEventListener('paste', function (e) {   // several lines pasted: one small task each
-      if (e.target.tagName !== 'INPUT') return;
-      var ls = descToSteps(plainToMd(e.clipboardData.getData('text/plain'))); if (ls.length < 2) return;
-      e.preventDefault(); var el = e.target.closest('.cx-row');
-      ls.forEach(function (x) { if (!el.querySelector('input').value.trim()) el.querySelector('input').value = x.t; else { el = add(el); el.querySelector('input').value = x.t; } });
+      var x = e.target.closest('.cx-t'), cd = e.clipboardData, md = '', h; if (!x || !cd) return; e.preventDefault();
+      try { md = cd.getData('application/x-scaffold-md') || ''; } catch (y) {}
+      if (!md && (h = cd.getData('text/html'))) md = htmlToMd(h);
+      var tx = cd.getData('text/plain'), ls = descToSteps(md || plainToMd(tx)); if (!ls.length) return;
+      if (ls.length < 2) { if (md) document.execCommand('insertHTML', false, ls[0].m ? mdInline(ls[0].m) : esc(ls[0].t)); else document.execCommand('insertText', false, tx.replace(/\s*[\r\n]+\s*/g, ' ')); return; }
+      var el = x.closest('.cx-row'), base = lvl(el);
+      ls.forEach(function (y) { var g = el.querySelector('.cx-t'); if (txt(g)) { el = add(el, true); g = el.querySelector('.cx-t'); } g.innerHTML = y.m ? mdInline(y.m) : esc(y.t); g.classList.remove('blank'); setLvl(el, base + y.n); });
+      tidy(); put(el, true);
     });
     box.addEventListener('pointerdown', function (e) {   // drag to reorder
       var g = e.target.closest('.cx-grip'); if (!g) return; e.preventDefault();
@@ -2755,14 +2835,16 @@
         if (pv && ev.clientY < (q = pv.getBoundingClientRect()).top + q.height / 2) box.insertBefore(el, pv);
         else if (nx && ev.clientY > (q = nx.getBoundingClientRect()).top + q.height / 2) box.insertBefore(nx, el);   // the neighbor moves, so the held row keeps the pointer
       }
-      function up() { el.classList.remove('drag'); g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); }
+      function up() { el.classList.remove('drag'); tidy(); g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); }
       g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
     });
     paint(); vis();
     return { read: function (t) {
-      if (!f.cx.checked) { delete t.steps; delete t.cx; readDesc(t, drte); return; }
+      if (!f.cx.checked) { delete t.steps; delete t.look; delete t.cx; readDesc(t, drte); return; }
       if (!E.stepsOf(t) || !t.cx) t.cx = now();   // its events start it from now on
-      t.steps = pull().filter(function (x) { return x.t; }); delete t.desc;
+      var l = pull().filter(function (x) { return x.t; }), k = {}; delete t.desc; delete t.look;
+      t.steps = l.map(function (x) { return { i: x.i, t: x.t }; });
+      l.forEach(function (x) { if (x.m || x.n) { k[x.i] = { p: x.t }; if (x.m) k[x.i].m = x.m; if (x.n) k[x.i].n = x.n; t.look = k; } });
     }, missing: function () { return f.cx.checked && !pull().some(function (x) { return x.t; }); } };
   }
 
@@ -3146,14 +3228,15 @@
   var K_MOD = IS_MAC ? '⌘' : 'Ctrl', K_SH = IS_MAC ? '⇧' : 'Shift';
   var RTE_TOOLS = [['bold', '<b>B</b>', 'Bold', K_MOD + '|B'], ['italic', '<i>I</i>', 'Italic', K_MOD + '|I'], ['underline', '<u>U</u>', 'Underline', K_MOD + '|U'], ['strikeThrough', '<s>S</s>', 'Strikethrough', IS_MAC ? '⌘|⇧|X' : 'Alt|Shift|5'],
     ['|'], ['ul', '•', 'Bullets', K_MOD + '|' + K_SH + '|8'], ['ol', '1.', 'Numbered', K_MOD + '|' + K_SH + '|7'], ['cl', '☑', 'Checklist', K_MOD + '|' + K_SH + '|9'], ['h1', 'H', 'Heading', IS_MAC ? '⌘|⌥|1' : 'Ctrl|Alt|1'], ['|'], ['outdent', '⇤', 'Move left', 'Shift|Tab'], ['indent', '⇥', 'Move right', 'Tab']];
-  function rteBar() { return '<div class="rte-bar">' + RTE_TOOLS.map(function (t) { return t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" data-tip="' + esc(t[2]) + '" data-keys="' + esc(t[3]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
+  // small: for small tasks, which are all the same type of line: the middle buttons go (user, 2026-12-24).
+  function rteBar(small) { return '<div class="rte-bar' + (small ? ' cx-bar' : '') + '">' + (small ? RTE_TOOLS.slice(0, 5).concat(RTE_TOOLS.slice(-2)) : RTE_TOOLS).map(function (t) { return t[0] === '|' ? '<i class="rte-sep"></i>' : '<button type="button" class="rte-b" data-fmt="' + t[0] + '" data-tip="' + esc(t[2]) + '" data-keys="' + esc(t[3]) + '">' + t[1] + '</button>'; }).join('') + '</div>'; }
   function rteField(text, label, ph) {
     return '<div class="field">' + (label || 'Note') + rteBar() +
       '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="' + esc(ph || 'e.g. Reply to João about Saturday') + '">' + (text ? mdHtml(text) : '<div data-t="p"><br></div>') + '</div></div>';
   }
   // The notepad (0.9.4): the formatting buttons beside the sheet. head: what stands above the line (a note's title); more: what else the sheet can hold.
   function notePad(c, head, md, label, ph, more) {
-    return '<div class="ne' + (head ? '' : ' bare') + '">' + rteBar() + '<div class="pad" style="--c:' + esc(c) + '"><div class="pad-in">' + head +
+    return '<div class="ne' + (head ? '' : ' bare') + '">' + rteBar() + (more ? rteBar(true) : '') + '<div class="pad" style="--c:' + esc(c) + '"><div class="pad-in">' + head +
       '<div class="rte md" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="' + label + '" data-ph="' + esc(ph) + '">' + (md ? mdHtml(md) : '<div data-t="p"><br></div>') + '</div>' + more + '</div></div></div>';
   }
   function wireRte(ed, bar) {
