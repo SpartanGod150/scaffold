@@ -112,6 +112,7 @@ public final class Store {
         }
         if (publish) Sync.publish(c, patch, false);
         if (changed || publish) onChanged(c);
+        if (changed) AlarmReceiver.changed(c);
         if (test) Notif.testReminder(c.getApplicationContext());
         if (release) Updater.maybeCheck(c.getApplicationContext(), true);   // a new version was just released
     }

@@ -167,6 +167,10 @@ function evaluate() {
   const r = Engine.compute(full, now);
   // reminders
   const rem = Engine.dueReminders(full, local.lastCheck || now - 60000, now);
+  // a complex task started while this computer slept or was offline: its first pop-up still shows, once
+  const seen = local.starts || Object.fromEntries(r.items.filter((i) => i.began && i.began <= (local.lastCheck || now)).map((i) => [i.id, i.began]));
+  Engine.newStarts(r, full, seen).forEach((x) => { if (!rem.some((y) => y.id === x.id)) rem.push(x); });
+  local.starts = Object.fromEntries(r.items.filter((i) => i.began).map((i) => [i.id, r.paused ? seen[i.id] || 0 : i.began]));
   local.lastCheck = now; saveLocalSoon();
   rem.forEach((x) => {
     const it = x.item;

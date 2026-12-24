@@ -314,7 +314,8 @@ public final class Engine {
         Started s = new Started(); s.at = b; s.id = id; s.title = t.optString("title"); return s;
     }
     /** The last start in (lo, hi] of an event linked to this habit / task (0 = none; all-day ones don't count). */
-    private static long lastStart(JSONObject state, JSONObject gev, String kind, String id, long lo, long hi) {
+    private static long lastStart(JSONObject state, JSONObject gev, String kind, String id, long lo, long hi) { return evStart(state, gev, kind, id, lo, hi, false); }
+    private static long evStart(JSONObject state, JSONObject gev, String kind, String id, long lo, long hi, boolean first) {
         long best = 0; Map<String, JSONObject> ix = modeIndex(state);
         JSONObject sess = map(state, "sess"), todo = "todo".equals(kind) ? map(state, "todos").optJSONObject(id) : null, local = map(state, "events");
         String pid = projOf(state, kind, id); java.util.Set<String> mine = new java.util.HashSet<>();
@@ -331,7 +332,35 @@ public final class Engine {
                 if (e.optBoolean("allDay", false)) continue;
                 long st = e.optLong("start", 0);
                 List<Long> ts = !e.optString("rrule").isEmpty() && e.optString("series").isEmpty() ? expandRule(e, 400) : Collections.singletonList(st);
-                for (long t : ts) if (t > lo && t <= hi && t > best && blockEnd(ix, sess, kind, id, pid, dateKey(t), e, eid, todo) > 0) best = t;
+                for (long t : ts) if (t > lo && t <= hi && (best == 0 || (first ? t < best : t > best)) && blockEnd(ix, sess, kind, id, pid, dateKey(t), e, eid, todo) > 0) best = t;
+            }
+        }
+        return best;
+    }
+    /** Started complex tasks this device hasn't shown yet (see engine.js newStarts). */
+    static List<Reminder> newStarts(Result r, JSONObject state, JSONObject seen) {
+        List<Reminder> out = new ArrayList<>(); if (r.paused) return out;
+        for (Item it : r.items) {
+            JSONObject a = map(state, "acks").optJSONObject("pop:" + it.id);
+            if (it.began == 0 || it.done || it.snoozedUntil > 0 || "off".equals(it.push) || seen.optLong(it.id, 0) == it.began || (a != null && a.optLong("at", 0) >= it.began)) continue;
+            Reminder x = new Reminder(); x.item = it; x.at = it.began; x.popup = "nag".equals(it.push); out.add(x);
+        }
+        return out;
+    }
+    /** The next start already known (0 = none; see engine.js nextStart). */
+    static long nextStart(JSONObject state, JSONObject gev, long now) {
+        JSONObject pause = state.optJSONObject("pause"); if (pause != null && pause.optBoolean("on", false)) return 0;
+        long best = 0;
+        for (String col : new String[]{"tasks", "todos"}) {
+            JSONObject m = map(state, col); String kind = col.equals("todos") ? "todo" : "habit"; Iterator<String> it = m.keys();
+            while (it.hasNext()) {
+                String id = it.next(); JSONObject t = m.optJSONObject(id), g = map(state, "steps").optJSONObject(id + "@start#go");
+                if (t == null || t.optBoolean("del", false) || !t.optBoolean("active", true) || stepsOf(t) == null || (kind.equals("todo") && doneAt(state, kind, id, now))) continue;
+                long s = g != null && g.optBoolean("on", false) && !g.optBoolean("none", false) ? g.optLong("at", 0) : 0;
+                if (s > now && (best == 0 || s < best)) best = s;
+                if (t.optLong("cx", 0) == 0) continue;
+                s = evStart(state, gev, kind, id, Math.max(now, t.optLong("cx", 0)), Long.MAX_VALUE, true);
+                if (s > 0 && (best == 0 || s < best)) best = s;
             }
         }
         return best;
@@ -1316,6 +1345,8 @@ public final class Engine {
                 }
                 if (c.has("erem")) { List<String> er = new ArrayList<>(); for (EvRem h : eventReminders(state, gevF, now - 60000, now)) er.add(h.key + ":" + h.popup + ":" + h.m); String ers = join(er), expE = join(c.getJSONArray("erem")); if (!ers.equals(expE)) bad.append("case ").append(i).append(": erem ").append(ers).append('/').append(expE).append('\n'); }
                 if (c.has("enext") && nextEventReminder(state, gevF, now) != c.getLong("enext")) bad.append("case ").append(i).append(": enext ").append(nextEventReminder(state, gevF, now)).append('/').append(c.getLong("enext")).append('\n');
+                if (c.has("snext") && nextStart(state, gevF, now) != c.getLong("snext")) bad.append("case ").append(i).append(": snext ").append(nextStart(state, gevF, now)).append('/').append(c.getLong("snext")).append('\n');
+                if (c.has("snew")) { StringBuilder sn = new StringBuilder(); for (Reminder x : newStarts(r, state, new JSONObject())) sn.append(x.item.id).append(':').append(x.at).append(':').append(x.popup).append(','); if (!sn.toString().equals(c.getString("snew"))) bad.append("case ").append(i).append(": snew ").append(sn).append('/').append(c.getString("snew")).append('\n'); }
                 String notes = join(ns), expNotes = join(c.getJSONArray("notes")), itemKeys = join(ks), expKeys = join(c.getJSONArray("keys"));
                 if (!lock.equals(expLock) || r.next != c.getLong("next") || r.done != c.getInt("done") || r.total != c.getInt("total")
                         || !rem.equals(exp) || !notes.equals(expNotes) || !itemKeys.equals(expKeys))

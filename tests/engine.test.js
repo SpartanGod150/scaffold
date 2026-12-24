@@ -790,7 +790,7 @@ const fxm = JSON.parse(JSON.stringify(fx)); fxm.tasks = {}; fxm.todos = {};
 const mstr = (m) => m ? m.mode.id + ':' + m.src + ':' + m.start + ':' + m.until : 'none';
 const out = instants.map(h => {
   const now = at(h), r = E.compute(fx, now);
-  return { now, lock: r.lock ? r.lock.id : null, next: r.next, done: r.done, total: r.total, rem: E.dueReminders(fx, now - 60000, now).map(x => x.id + ':' + x.popup), notes: r.notes.map(n => n.id + ':' + n.since), keys: r.items.map(i => i.key + ':' + i.status), erem: E.eventReminders(fx, now - 60000, now).map(x => x.key + ':' + x.popup + ':' + x.m), enext: E.nextEventReminder(fx, now), mode: mstr(E.activeMode(fx, now, r)), mode2: mstr(E.activeMode(fxm, now)), why: (E.whyMode(fx, now, r) || [{ short: '' }])[0].short, why2: (E.whyMode(fxm, now) || [{ short: '' }])[0].short, pops: Object.keys(fx.notes).sort().map(id => { const p = E.notePops(fx.notes[id], now); return id + ':' + p.last + ':' + p.next; }) };
+  return { now, lock: r.lock ? r.lock.id : null, next: r.next, done: r.done, total: r.total, rem: E.dueReminders(fx, now - 60000, now).map(x => x.id + ':' + x.popup), notes: r.notes.map(n => n.id + ':' + n.since), keys: r.items.map(i => i.key + ':' + i.status), erem: E.eventReminders(fx, now - 60000, now).map(x => x.key + ':' + x.popup + ':' + x.m), enext: E.nextEventReminder(fx, now), snext: E.nextStart(fx, now), snew: E.newStarts(r, fx, {}).map(x => x.id + ':' + x.at + ':' + x.popup + ',').join(''), mode: mstr(E.activeMode(fx, now, r)), mode2: mstr(E.activeMode(fxm, now)), why: (E.whyMode(fx, now, r) || [{ short: '' }])[0].short, why2: (E.whyMode(fxm, now) || [{ short: '' }])[0].short, pops: Object.keys(fx.notes).sort().map(id => { const p = E.notePops(fx.notes[id], now); return id + ':' + p.last + ':' + p.next; }) };
 });
 // (in the fixture above: gA is linked to a habit it shares with, gB to one it doesn't share with yet)
 // Small tasks: the same news, merged by the Android engine, must end the same way.
@@ -925,6 +925,22 @@ t('one day taken out of a repeating event that is not on Google yet', () => {
   const st = E.emptyState(), s = E.at(new Date(2026, 11, 14).getTime(), '08:00');
   st.events.g = { id: 'g', title: 'Gym', start: s, end: s + 3600e3, rrule: 'RRULE:FREQ=DAILY;COUNT=4', ts: 1, ex: [s, E.at(E.addDays(s, 2), '08:00')] };
   assert.deepStrictEqual(Object.values(E.eventsFor(st)).map((e) => E.dateKey(e.start)), ['2026-12-15', '2026-12-17']);
+});
+
+t('a start from another device: its first pop-up shows once, however late, and known starts are scheduled ahead', () => {
+  const at = (h) => E.at(new Date(2026, 11, 24).getTime(), h), st = E.emptyState(), T = { id: 'g', title: 'Go out', push: 'nag', remind: 15, date: '', steps: [{ i: 'a', t: 'A' }], cx: at('00:22'), ts: at('00:22') };
+  st.todos.g = T; const news = (now, seen) => E.newStarts(E.compute(st, now), st, seen || {});
+  assert.strictEqual(news(at('06:50')).length, 0, 'not started');
+  E.merge(st, E.opStart('g', '', 'mac', at('06:51')));
+  let n = news(at('06:52')); assert.deepStrictEqual(n.map((x) => [x.id, x.at, x.popup]), [['g', at('06:51'), true]]);
+  assert.strictEqual(news(at('06:52'), { g: at('06:51') }).length, 0, 'once'); assert.strictEqual(news(at('09:30')).length, 1, 'hours late, still on: shown');
+  assert.strictEqual(E.nextStart(st, at('06:50')), at('06:51'), 'a clock a little ahead: rings then');
+  const s2 = JSON.parse(JSON.stringify(st)); E.merge(s2, E.opAck('pop:g', 'mac', at('06:53'))); assert.strictEqual(E.newStarts(E.compute(s2, at('06:54')), s2, {}).length, 0, 'answered on another device');
+  const s3 = JSON.parse(JSON.stringify(st)); E.merge(s3, E.opStop('g', 'mac', at('06:53'))); assert.strictEqual(E.newStarts(E.compute(s3, at('06:54')), s3, {}).length, 0, 'stopped');
+  const s4 = JSON.parse(JSON.stringify(st)); s4.todos.g.push = 'nudge'; assert.strictEqual(E.newStarts(E.compute(s4, at('06:54')), s4, {})[0].popup, false, 'Nudge: a notification');
+  s4.todos.g.push = 'off'; assert.strictEqual(E.newStarts(E.compute(s4, at('06:54')), s4, {}).length, 0);
+  const s5 = E.emptyState(); s5.todos.g = T; s5.events.e = { id: 'e', title: 'Go out', start: at('10:00'), end: at('11:00'), link: { k: 'todo', id: 'g', o: 'e' }, ts: 1 };
+  assert.strictEqual(E.nextStart(s5, at('08:00')), at('10:00'), 'its event, known ahead'); assert.strictEqual(E.nextStart(s5, at('10:00')), 0); assert.strictEqual(E.newStarts(E.compute(s5, at('10:00')), s5, {})[0].at, at('10:00'));
 });
 
 console.log(pass + ' tests passed' + (process.exitCode ? ', some FAILED' : ''));

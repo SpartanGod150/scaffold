@@ -497,6 +497,32 @@
     return out;
   }
 
+  // Started complex tasks this device hasn't shown yet (seen = { id: the start it showed }): however late the news arrives, their first
+  // pop-up still appears here while they run. Not when someone already answered it ("Later", a snooze) on another device.
+  function newStarts(r, state, seen) {
+    if (r.paused) return [];
+    return r.items.filter(function (it) {
+      var a = (state.acks || {})['pop:' + it.id];
+      return it.began && !it.done && !it.snoozedUntil && it.push !== 'off' && seen[it.id] !== it.began && !(a && a.at >= it.began);
+    }).map(function (it) { return { id: it.id, item: it, at: it.began, popup: it.push === 'nag' }; });
+  }
+  // The next start already known (0 = none), for devices that sleep until their next alarm: an event that starts a complex task, or a
+  // start by hand from a device whose clock is a little ahead.
+  function nextStart(state, now) {
+    if (state.pause && state.pause.on) return 0;
+    var best = 0, take = function (t) { if (t > now && (!best || t < best)) best = t; };
+    ['tasks', 'todos'].forEach(function (col) {
+      Object.keys(state[col] || {}).forEach(function (id) {
+        var t = state[col][id], g = (state.steps || {})[startKey(id)], k = col === 'todos' ? 'todo' : 'habit';
+        if (!t || t.del || t.active === false || !stepsOf(t) || (k === 'todo' && doneAt(state, id, now))) return;
+        if (g && g.on && !g.none) take(g.at);
+        if (!t.cx) return;
+        eventEnd(state, k, id, ''); (_evEnd.m[k + ':' + id].starts || []).forEach(function (s) { if (s > t.cx) take(s); });
+      });
+    });
+    return best;
+  }
+
   // ---------- reminder notes ----------
   // days: weekdays (0=Sun..6=Sat) the note is active; none = every day. A window that crosses midnight belongs to the day it starts.
   function dayOk(note, t) { var ds = note.days; return !ds || !ds.length || ds.indexOf(new Date(t).getDay()) >= 0; }
@@ -1424,7 +1450,7 @@
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
-    noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, wholeDay: wholeDay, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
+    noteTitle: noteTitle, stepText: stepText, startOf: startOf, newStarts: newStarts, nextStart: nextStart, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, wholeDay: wholeDay, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };
 });

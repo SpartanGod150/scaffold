@@ -796,6 +796,8 @@
       var it = item(S.modeTask), ak = (S.state.acks || {})['pop:' + S.modeTask];
       if (!S.popAt) S.popAt = now();
       if (ak && ak.at > S.popAt - 60000) return B.closeWindow();   // "Later" tapped on another device (this round)
+      if (it && it.began) S.popBeg = S.modeTask;
+      if (it && !it.began && S.popBeg === S.modeTask) return B.closeWindow();   // stopped here or on another device
       if (it && !it.done && !S.r.paused) return paint(remindView(it));
       return B.closeWindow();
     }
@@ -5073,7 +5075,7 @@
   // Web version: a reminder pop-up (or "back to the app") drawn inside this page; says no while the user is editing something.
   window.__webMode = function (mode, task) {
     if (mode !== 'main' && (S.modalOpen || S.dragging || S.noteEdit || document.querySelector('.top-layer'))) return false;
-    S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; render(); return true;
+    S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; S.popBeg = ''; render(); return true;
   };
   window.__webModeNow = function () { return S.mode; };
   window.onNative = function () { screenBack(); if (S.dragging || S.noteEdit) { load(); return; } if (!S.modalOpen) render(); else load(); paintUpd(); };
@@ -5546,7 +5548,7 @@
 
   window.setMode = function (mode, task) {
     if (mode === 'join') { S.mode = 'main'; S.modeTask = ''; render(); return joinWith(task); }
-    S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; if (!S.modalOpen) render();
+    S.mode = mode || 'main'; S.modeTask = task || ''; S.popAt = 0; S.popBeg = ''; if (!S.modalOpen) render();
   };
   render();
   if (S.joinAtStart) setTimeout(function () { joinWith(S.joinAtStart); S.joinAtStart = ''; }, 600);

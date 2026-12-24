@@ -258,6 +258,7 @@ public final class Sync {
             long at = r.optLong("now", now);
             gev.put("_meta", new JSONObject().put("v", r.optInt("v", 1)).put("sig", r.optString("sig", "")).put("at", at).put("full", at).put("n", n));
             Store.prefs(c).edit().putString("gev", gev.toString()).apply();
+            AlarmReceiver.changed(c);   // its alarms follow Google's events too
             MainActivity.notifyState();
             return true;
         } catch (Exception e) { Store.put(c, "calStatus", "error: " + e.getMessage()); return false; }
