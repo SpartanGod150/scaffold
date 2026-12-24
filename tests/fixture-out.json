@@ -1346,6 +1346,8 @@
    "enext": 1794222000000,
    "mode": "none",
    "mode2": "none",
+   "why": "",
+   "why2": "",
    "pops": [
     "n1:0:1794219000000",
     "n2:0:1794219000000",
@@ -1396,6 +1398,8 @@
    "enext": 1794222000000,
    "mode": "draw:task:1794218400000:0",
    "mode2": "none",
+   "why": "Complex habit “goH”, until every small task is checked",
+   "why2": "",
    "pops": [
     "n1:0:1794219000000",
     "n2:0:1794219000000",
@@ -1444,6 +1448,8 @@
    "enext": 1794222000000,
    "mode": "draw:task:1794218400000:0",
    "mode2": "none",
+   "why": "Complex habit “goH”, until every small task is checked",
+   "why2": "",
    "pops": [
     "n1:0:1794219000000",
     "n2:0:1794219000000",
@@ -1494,6 +1500,8 @@
    "enext": 1794222000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:0:1794224400000",
     "n2:0:1794267600000",
@@ -1546,6 +1554,8 @@
    "enext": 1794225600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:0:1794224400000",
     "n2:0:1794267600000",
@@ -1604,6 +1614,8 @@
    "enext": 1794227400000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794225600000:1794232800000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “Draw”, until 11:00",
    "pops": [
     "n1:1794224400000:1794227100000",
     "n2:0:1794267600000",
@@ -1657,6 +1669,8 @@
    "enext": 1794228300000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794225600000:1794232800000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “Draw”, until 11:00",
    "pops": [
     "n1:1794227100000:1794229800000",
     "n2:0:1794267600000",
@@ -1710,6 +1724,8 @@
    "enext": 1794229200000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794225600000:1794232800000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “Draw”, until 11:00",
    "pops": [
     "n1:1794227100000:1794229800000",
     "n2:0:1794267600000",
@@ -1767,6 +1783,8 @@
    "enext": 1794231000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "full:event:1794229200000:1794231900000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “Short”, until 10:45",
    "pops": [
     "n1:1794227100000:1794229800000",
     "n2:0:1794267600000",
@@ -1825,6 +1843,8 @@
    "enext": 1794236400000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "full:event:1794229200000:1794231900000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “Short”, until 10:45",
    "pops": [
     "n1:1794229800000:1794232500000",
     "n2:0:1794267600000",
@@ -1873,6 +1893,8 @@
    "enext": 1794236400000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "full:event:1794231900000:1794232500000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “gB”, until 10:55",
    "pops": [
     "n1:1794229800000:1794232500000",
     "n2:0:1794267600000",
@@ -1930,6 +1952,8 @@
    "enext": 1794238200000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794235200000:1794237900000",
     "n2:0:1794267600000",
@@ -1987,6 +2011,8 @@
    "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794237900000:1794240600000",
     "n2:0:1794267600000",
@@ -2039,6 +2065,8 @@
    "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794240600000:1794243300000",
     "n2:0:1794267600000",
@@ -2092,6 +2120,8 @@
    "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794241800000:1794245400000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “G”, until 14:30",
    "pops": [
     "n1:1794240600000:1794243300000",
     "n2:0:1794267600000",
@@ -2142,6 +2172,8 @@
    "enext": 1794243600000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794241800000:1794245400000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “G”, until 14:30",
    "pops": [
     "n1:1794243300000:1794246000000",
     "n2:0:1794267600000",
@@ -2198,6 +2230,8 @@
    "enext": 1794247200000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:event:1794241800000:1794245400000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Event “G”, until 14:30",
    "pops": [
     "n1:1794243300000:1794246000000",
     "n2:0:1794267600000",
@@ -2257,6 +2291,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794246000000:1794248700000",
     "n2:0:1794267600000",
@@ -2313,6 +2349,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:manual:1794250800000:1794255600000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Turned on by hand, until 17:20",
    "pops": [
     "n1:1794248700000:1794251400000",
     "n2:0:1794267600000",
@@ -2368,6 +2406,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:manual:1794250800000:1794255600000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Turned on by hand, until 17:20",
    "pops": [
     "n1:1794254100000:1794256800000",
     "n2:0:1794267600000",
@@ -2420,6 +2460,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "draw:manual:1794250800000:1794255600000",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "Turned on by hand, until 17:20",
    "pops": [
     "n1:1794254100000:1794256800000",
     "n2:0:1794267600000",
@@ -2475,6 +2517,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794254100000:1794256800000",
     "n2:0:1794267600000",
@@ -2526,6 +2570,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794267600000:1794270300000",
     "n2:1794267600000:1794273000000",
@@ -2586,6 +2632,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794267600000:1794270300000",
     "n2:1794267600000:1794273000000",
@@ -2642,6 +2690,8 @@
    "enext": 1794276000000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794267600000:1794270300000",
     "n2:1794267600000:1794273000000",
@@ -2702,6 +2752,8 @@
    "enext": 1794308400000,
    "mode": "full:lock:1794218400000:0",
    "mode2": "none",
+   "why": "Habit “Brush teeth” passed its deadline (07:00)",
+   "why2": "",
    "pops": [
     "n1:1794270300000:1794310800000",
     "n2:1794273000000:1794278400000",
@@ -2753,6 +2805,8 @@
    "enext": 1794308400000,
    "mode": "none",
    "mode2": "none",
+   "why": "",
+   "why2": "",
    "pops": [
     "n1:1794270300000:1794310800000",
     "n2:1794273000000:1794278400000",
@@ -2804,6 +2858,8 @@
    "enext": 1794308400000,
    "mode": "none",
    "mode2": "none",
+   "why": "",
+   "why2": "",
    "pops": [
     "n1:1794270300000:1794310800000",
     "n2:1794278400000:1794440400000",

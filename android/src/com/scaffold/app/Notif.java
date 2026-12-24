@@ -67,15 +67,17 @@ public final class Notif {
         Engine.Result r = Store.now(c);
         String title, text;
         if (r.paused) { title = "Scaffold is OFF on all devices"; text = "Tap Resume to turn it back on."; }
-        else if (r.lock != null) { title = "🔒 Locked: " + r.lock.task.optString("title"); text = "Do it to unlock your devices."; }
+        else if (r.lock != null) { title = "🔒 Locked: " + r.lock.task.optString("title"); Engine.Active a = Store.mode(c); text = (a == null ? "" : Engine.why(Store.state(c), a, System.currentTimeMillis())[3] + ". ") + "Do it to unlock your devices."; }
         else {
             Engine.Item next = null;
             for (Engine.Item it : r.items) if (!it.done) { next = it; break; }
             title = r.done + " of " + r.total + " done today";
             text = next == null ? (r.total > 0 ? "All done 🎉" : "Nothing scheduled today") : "Next: " + next.task.optString("emoji") + " " + next.task.optString("title") + " by " + hm(next.due);
+            Engine.Active a = Store.mode(c);   // a mode is on: what triggers it comes first
+            if (a != null) { String[] w = Engine.why(Store.state(c), a, System.currentTimeMillis()); text = title + " · " + text; title = "🛡️ " + a.mode.optString("name") + " Mode: " + w[3]; }
         }
         Notification.Builder b = new Notification.Builder(c, CH_STATUS)
-                .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
+                .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true).setShowWhen(false).setContentIntent(open(c, "main", "", 1));
         if (r.paused) b.addAction(new Notification.Action.Builder(null, "▶ Resume", action(c, AlarmReceiver.RESUME, "", 2)).build());
         else b.addAction(new Notification.Action.Builder(null, "⛔ Stop all devices", action(c, AlarmReceiver.STOP, "", 3)).build());

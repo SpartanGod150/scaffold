@@ -771,7 +771,7 @@ const fxm = JSON.parse(JSON.stringify(fx)); fxm.tasks = {}; fxm.todos = {};
 const mstr = (m) => m ? m.mode.id + ':' + m.src + ':' + m.start + ':' + m.until : 'none';
 const out = instants.map(h => {
   const now = at(h), r = E.compute(fx, now);
-  return { now, lock: r.lock ? r.lock.id : null, next: r.next, done: r.done, total: r.total, rem: E.dueReminders(fx, now - 60000, now).map(x => x.id + ':' + x.popup), notes: r.notes.map(n => n.id + ':' + n.since), keys: r.items.map(i => i.key + ':' + i.status), erem: E.eventReminders(fx, now - 60000, now).map(x => x.key + ':' + x.popup + ':' + x.m), enext: E.nextEventReminder(fx, now), mode: mstr(E.activeMode(fx, now, r)), mode2: mstr(E.activeMode(fxm, now)), pops: Object.keys(fx.notes).sort().map(id => { const p = E.notePops(fx.notes[id], now); return id + ':' + p.last + ':' + p.next; }) };
+  return { now, lock: r.lock ? r.lock.id : null, next: r.next, done: r.done, total: r.total, rem: E.dueReminders(fx, now - 60000, now).map(x => x.id + ':' + x.popup), notes: r.notes.map(n => n.id + ':' + n.since), keys: r.items.map(i => i.key + ':' + i.status), erem: E.eventReminders(fx, now - 60000, now).map(x => x.key + ':' + x.popup + ':' + x.m), enext: E.nextEventReminder(fx, now), mode: mstr(E.activeMode(fx, now, r)), mode2: mstr(E.activeMode(fxm, now)), why: (E.whyMode(fx, now, r) || [{ short: '' }])[0].short, why2: (E.whyMode(fxm, now) || [{ short: '' }])[0].short, pops: Object.keys(fx.notes).sort().map(id => { const p = E.notePops(fx.notes[id], now); return id + ':' + p.last + ':' + p.next; }) };
 });
 // (in the fixture above: gA is linked to a habit it shares with, gB to one it doesn't share with yet)
 // Small tasks: the same news, merged by the Android engine, must end the same way.

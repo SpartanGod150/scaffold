@@ -23,6 +23,7 @@ final class Blocker {
     private static long lastQuery, lastLaunch, actAt;
     private static Engine.Active act;
     private static boolean note, once;
+    private static String told = "";
 
     private static final Runnable tick = new Runnable() { @Override public void run() { long d = step(); loop.postDelayed(this, d); } };
 
@@ -68,6 +69,8 @@ final class Blocker {
         String hidden = Store.get(c, "noteHidden", "");
         for (Engine.Note n : Store.now(c).notes) if (!hidden.contains("," + n.id + "@" + n.since + ",")) note = true;
         act = Store.mode(c);
+        String k = act == null ? "" : act.modeId + act.src + act.start + act.until + act.title;   // the status notification says what is on
+        if (!k.equals(told)) { told = k; CoreService.refresh(c); }
     }
 
     /** The app in front, from the system's own app-switch log (null = no switch since the last look). */
@@ -109,10 +112,39 @@ final class Blocker {
             launch(c, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
             String label = pkg;
             try { label = c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(pkg, 0)).toString(); } catch (Exception ignored) {}
-            android.widget.Toast.makeText(c, "🛡️ " + label + " is blocked by " + act.mode.optString("name", "a") + " Mode", android.widget.Toast.LENGTH_SHORT).show();
+card(c, label, act);
             return;
         }
         launch(c, new Intent(c, MainActivity.class).putExtra("mode", note ? "note" : "block"));
+    }
+
+    private static android.view.View shown;
+    /** "Instagram is blocked", with what triggers the mode as the big line (user, 2026-12-24): a card on top for a few seconds. A tap closes it. */
+    private static void card(Context c, String label, Engine.Active a) {
+        String mode = a.mode.optString("name", "a") + " Mode"; String[] w = Engine.why(Store.state(c), a, System.currentTimeMillis());
+        try {
+            android.view.WindowManager wm = c.getSystemService(android.view.WindowManager.class);
+            if (shown != null) { try { wm.removeView(shown); } catch (Exception ignored) {} shown = null; }
+            float d = c.getResources().getDisplayMetrics().density; int p = Math.round(14 * d);
+            int col = 0xFFFF7A90; try { col = android.graphics.Color.parseColor(a.mode.optString("color", "#ff7a90")); } catch (Exception ignored) {}
+            android.widget.LinearLayout box = new android.widget.LinearLayout(c); box.setGravity(android.view.Gravity.CENTER_VERTICAL); box.setPadding(p, p, p, p);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(0xFF1C2030); bg.setCornerRadius(16 * d); bg.setStroke(Math.round(2 * d), col); box.setBackground(bg);
+            box.addView(line(c, w[0], 30, 0xFFFFFFFF, false, 1));
+            android.widget.LinearLayout t = new android.widget.LinearLayout(c); t.setOrientation(android.widget.LinearLayout.VERTICAL); t.setPadding(p, 0, 0, 0);
+            t.addView(line(c, label + " is blocked · " + mode, 14, 0xFFFFB3C0, false, 2)); t.addView(line(c, w[1], 19, 0xFFEEF0F7, true, 3)); t.addView(line(c, w[2], 14, 0xFFB9C0D6, false, 1));
+            box.addView(t);
+            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(Math.min(c.getResources().getDisplayMetrics().widthPixels - 2 * p, Math.round(460 * d)), android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, android.graphics.PixelFormat.TRANSLUCENT);
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL; lp.y = Math.round(40 * d);
+            Runnable gone = () -> { if (shown == box) { shown = null; try { wm.removeView(box); } catch (Exception ignored) {} } };
+            box.setOnClickListener(v -> gone.run());
+            wm.addView(box, lp); shown = box; loop.postDelayed(gone, 6000);
+        } catch (Exception e) { android.widget.Toast.makeText(c, label + " is blocked · " + mode + "\n" + w[3], android.widget.Toast.LENGTH_LONG).show(); }
+    }
+    private static android.widget.TextView line(Context c, String s, int sp, int color, boolean bold, int max) {
+        android.widget.TextView v = new android.widget.TextView(c); v.setText(s); v.setTextSize(sp); v.setTextColor(color); v.setMaxLines(max); v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (bold) v.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return v;
     }
 
     /** Starting a screen from the background is allowed once "Display over other apps" is on. */

@@ -426,20 +426,24 @@ function showLockWin() {
 function hideLockWin() { if (lockWin && !lockWin.isDestroyed()) { lockWin.allowClose = true; lockWin.destroy(); } lockWin = null; }
 function hideOverlay() { hideLockWin(); }
 const guardUI = {
-  // "X is blocked by Y Mode": a small pop-up at the top for a few seconds.
-  blocked(name, mode, forced) {
+  // "X is blocked": a small pop-up at the top for a few seconds. What triggers the mode is the big line (user, 2026-12-24).
+  blocked(name, mode, forced, why) {
     if (blockedWin && !blockedWin.isDestroyed()) blockedWin.destroy();
-    const html = '<body style="margin:0;background:#1c2030;color:#eef0f7;font:15px -apple-system,Segoe UI,sans-serif;display:flex;align-items:center;gap:12px;padding:0 18px;height:100vh;box-sizing:border-box;border-left:4px solid #ff7a90">' +
-      '<span style="font-size:26px">🛡️</span><span><b>' + esc(name) + '</b> ' + (forced ? 'was closed: time is up for' : 'is blocked by') + ' <b>' + esc(mode) + ' Mode</b></span></body>';
-    blockedWin = new BrowserWindow(Object.assign(centerBox(420, 70, 24), { frame: false, resizable: false, focusable: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#1c2030', show: false }));
+    const w0 = why && why[0], c = w0 && /^#[0-9a-f]{6}$/i.test(w0.color) ? w0.color : '#ff7a90', cut = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    const html = '<body style="margin:0;background:#1c2030;color:#eef0f7;font:14px -apple-system,Segoe UI,sans-serif;display:flex;align-items:center;gap:14px;padding:0 18px;height:100vh;box-sizing:border-box;border-left:5px solid ' + c + '">' +
+      '<span style="font-size:32px">' + esc(w0 ? w0.emoji : '🛡️') + '</span><div style="min-width:0;flex:1">' +
+      '<div style="color:#ffb3c0;' + cut + '"><b>' + esc(name) + '</b> ' + (forced ? 'was closed: time is up' : 'is blocked') + ' · ' + esc(mode) + ' Mode</div>' +
+      (w0 ? '<div style="font-size:18px;font-weight:700;margin:3px 0;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere">' + esc(w0.src === 'manual' ? w0.title : w0.what + ': ' + w0.title) + '</div>' +
+        '<div style="color:#b9c0d6;' + cut + '">' + esc((w0.src === 'lock' ? 'Passed its deadline. ' : '') + w0.ends + (w0.dev ? ' · from ' + w0.dev : '') + (why.length > 1 ? ' · ' + (why.length - 1) + ' more after it' : '')) + '</div>' : '') + '</div></body>';
+    blockedWin = new BrowserWindow(Object.assign(centerBox(480, w0 ? 116 : 70, 24), { frame: false, resizable: false, focusable: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#1c2030', show: false }));
     blockedWin.setAlwaysOnTop(true, 'screen-saver');
     blockedWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     blockedWin.once('ready-to-show', () => blockedWin && !blockedWin.isDestroyed() && blockedWin.showInactive());
-    const w = blockedWin; setTimeout(() => { if (!w.isDestroyed()) w.destroy(); }, 4500);
+    const w = blockedWin; setTimeout(() => { if (!w.isDestroyed()) w.destroy(); }, 6000);
   },
   // The "Close this Program" pop-up: one row per program.
-  ask(list) {
-    const h = Math.min(620, 150 + list.length * 96 + (list.length > 1 ? 64 : 0));
+  ask(list, mode, why) {
+    const h = Math.min(700, 150 + (why ? 128 + (why.length > 1 ? 34 + (why.length - 1) * 46 : 0) : 0) + list.length * 96 + (list.length > 1 ? 64 : 0));
     if (closeWin && !closeWin.isDestroyed()) { closeWin.setSize(460, h); closeWin.webContents.send('native'); if (!closeWin.isVisible()) closeWin.show(); return; }
     closeWin = new BrowserWindow(Object.assign(centerBox(460, h), { frame: false, resizable: false, minimizable: false, closable: false, alwaysOnTop: true, skipTaskbar: false, backgroundColor: '#0f1117', show: false, webPreferences: webPrefs() }));
     closeWin.setAlwaysOnTop(true, 'floating');
@@ -451,22 +455,28 @@ const guardUI = {
   },
   hideAsk() { if (closeWin && !closeWin.isDestroyed()) { closeWin.allowClose = true; closeWin.destroy(); } closeWin = null; },
   // A blocked website: a cover over the page (the tabs and the address bar stay free, so other tabs and search still work).
-  cover(rect, mode, host) {
+  cover(rect, mode, host, why) {
     if (!rect) { if (coverWin && !coverWin.isDestroyed()) coverWin.destroy(); coverWin = null; return; }
     const TOP = 86, b = { x: Math.round(rect.x), y: Math.round(rect.y + TOP), width: Math.max(200, Math.round(rect.width)), height: Math.max(120, Math.round(rect.height - TOP)) };
-    const key = mode + '|' + host;
-    if (coverWin && !coverWin.isDestroyed()) { coverWin.setBounds(b); if (coverWin.key !== key) { coverWin.key = key; coverWin.loadURL(coverHtml(mode, host)); } coverWin.moveTop(); return; }
+    const key = mode + '|' + host + '|' + (why || []).map((x) => x.short).join('|');
+    if (coverWin && !coverWin.isDestroyed()) { coverWin.setBounds(b); if (coverWin.key !== key) { coverWin.key = key; coverWin.loadURL(coverHtml(mode, host, why)); } coverWin.moveTop(); return; }
     coverWin = new BrowserWindow(Object.assign(b, { frame: false, resizable: false, movable: false, focusable: false, alwaysOnTop: true, skipTaskbar: true, hasShadow: false, transparent: true, show: false }));
     coverWin.key = key;
     coverWin.setAlwaysOnTop(true, 'floating');
-    coverWin.loadURL(coverHtml(mode, host));
+    coverWin.loadURL(coverHtml(mode, host, why));
     coverWin.once('ready-to-show', () => coverWin && !coverWin.isDestroyed() && coverWin.showInactive());
   }
 };
 function esc(t) { return String(t || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-function coverHtml(mode, host) {
+function coverWhy(why) {
+  if (!why || !why[0]) return '';
+  const x = why[0], c = /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#7c9cff', more = why.slice(1).map((y) => '<div style="font-size:14px;color:#b9c0d6;overflow-wrap:anywhere">' + esc(y.emoji + ' ' + y.short) + '</div>').join('');
+  return '<div style="margin:12px auto;padding:14px 18px;border-radius:14px;background:#1c2030;border-left:5px solid ' + c + ';text-align:left"><div style="font-size:20px;font-weight:700;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">' + esc(x.emoji + ' ' + (x.src === 'manual' ? x.title : x.what + ': ' + x.title)) + '</div>' +
+    '<div style="margin-top:4px">' + esc(x.say) + '.</div><div style="color:#b9c0d6">' + esc(x.ends) + '.</div>' + (more ? '<div style="margin-top:10px;font-size:13px;color:#9aa1b8">Also on, after this one:</div>' + more : '') + '</div>';
+}
+function coverHtml(mode, host, why) {
   return 'data:text/html;charset=utf-8,' + encodeURIComponent('<body style="margin:0;height:100vh;background:rgba(15,17,23,.94);color:#eef0f7;font:16px -apple-system,Segoe UI,sans-serif;display:grid;place-items:center;text-align:center">' +
-    '<div><div style="font-size:44px">🧊</div><h2 style="margin:8px 0">' + esc(host) + ' is frozen</h2><div style="color:#9aa1b8">' + esc(mode) + ' Mode is on. The page stays here for later.<br>Switch tab, open a new one or search.</div></div></body>');
+    '<div style="max-width:min(560px,92vw)"><div style="font-size:44px">🧊</div><h2 style="margin:8px 0;overflow-wrap:anywhere">' + esc(host) + ' is frozen</h2>' + coverWhy(why) + '<div style="color:#9aa1b8">' + esc(mode) + ' Mode is on. The page stays here for later.<br>Switch tab, open a new one or search.</div></div></body>');
 }
 // This computer's installed programs, so any device can edit its lists (split in parts small enough for sync).
 async function publishCatalog() {
@@ -511,7 +521,9 @@ function updateTray(r) {
   const title = r.paused ? 'OFF' : r.lock ? '🔒' : `${r.done}/${r.total}`;
   if (process.platform === 'darwin') tray.setTitle(' ' + title);
   tray.setToolTip(`Scaffold · ${r.paused ? 'stopped' : r.done + '/' + r.total + ' done today'}${next ? ' · next: ' + next.task.title : ''}`);
+  let why = null; try { why = r.paused ? null : Engine.whyMode(Object.assign({}, state, { gev }), Date.now(), null, local.deviceId); } catch (e) {}
   const menu = Menu.buildFromTemplate([
+    ...(why ? [{ label: `${why[0].mode.emoji || '🛡️'} ${why[0].mode.name} Mode is on`, enabled: false }, ...why.slice(0, 4).map((x) => ({ label: `${x.emoji} ${x.short}`.slice(0, 90), enabled: false })), { type: 'separator' }] : []),
     { label: r.paused ? 'Scaffold is OFF on all devices' : `${r.done} of ${r.total} done today`, enabled: false },
     ...(r.notes.length ? [{ label: `📌 ${r.notes.length} note${r.notes.length > 1 ? 's' : ''} waiting`, click: () => showNoteWin(r.notes) }] : []),
     ...(next && !r.paused ? [{ label: `Next: ${next.task.emoji || ''} ${next.task.title} (${hm(next.due)})`, enabled: false }] : []),
@@ -691,7 +703,8 @@ app.on('activate', () => { if (dockReady && !quitting && process.platform === 'd
 function holding() {
   const now = Date.now(), full = Object.assign({}, state, { gev }), r = Engine.compute(full, now);
   if (r.paused) return '';
-  return r.lock ? 'a lock is on' : Engine.activeMode(full, now) ? 'a mode is on' : r.notes.length ? 'a note is waiting' : overWins().length ? 'a reminder is open' : '';
+  let y = ''; try { y = ' (' + Engine.whyMode(full, now, r)[0].short + ')'; } catch (e) {}
+  return r.lock ? 'a lock is on' + y : Engine.activeMode(full, now) ? 'a mode is on' + y : r.notes.length ? 'a note is waiting' : overWins().length ? 'a reminder is open' : '';
 }
 function macQuit() {
   let why = ''; try { why = holding(); } catch (e) {}

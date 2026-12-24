@@ -1094,6 +1094,53 @@
     modeEvents(state, now).forEach(function (e) { var m = modeById(state, e.mode); if (m) cand({ mode: m, src: 'event', start: e.start, until: e.end, event: e.id, title: e.title }); });
     return best;
   }
+  // Why a mode or a lock is on, for everything that shows one (user, 2026-12-24: every pop-up says which event or element triggers it).
+  // It only explains: activeMode decides. say = line without the name. [{ src, id, what, emoji, title, color, line, say, ends, short, until, start, mode, dev }]: the first
+  // one is in force, the others are on too and take over when it ends. null = no mode. me: this device's id.
+  var MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function whenSay(t, now) {   // 16:00 · midnight · tomorrow, 02:00 · Dec 25, 16:00
+    if (t === midnightAfter(now)) return 'midnight';
+    var d = new Date(t); return (dateKey(t) === dateKey(now) ? '' : dateKey(t) === dateKey(midnightAfter(now)) ? 'tomorrow, ' : MON3[d.getMonth()] + ' ' + d.getDate() + ', ') + hhmm(t);
+  }
+  function whenAt(t, now) { var s = whenSay(t, now), i = s.indexOf(', '); return i < 0 ? 'at ' + s : (s.charAt(0) === 't' ? '' : 'on ') + s.slice(0, i) + ' at ' + s.slice(i + 2); }   // at 16:00 · tomorrow at 02:00 · on Dec 25 at 16:00
+  function whyMode(state, now, r, me) {
+    r = r || compute(state, now);
+    var a = activeMode(state, now, r); if (!a) return null;
+    var rest = [];
+    try {
+      r.items.forEach(function (i) { if (i.locked && !(a.src === 'lock' && i.id === a.item)) rest.push({ src: 'lock', item: i.id, title: i.task.title, start: i.due, until: 0, mode: modeById(state, i.task.lockMode || 'full') || FULL_LOCK }); });
+      var more = [], mo = (state.cfg || {}).modeOn;
+      if (mo && !mo.del && mo.mode && (!mo.until || mo.until > now) && (mo.at || 0) <= now) more.push({ src: 'manual', start: mo.at || 0, until: mo.until || 0, title: '', mode: modeById(state, mo.mode) });
+      startModes(state, now, r).forEach(function (s) { more.push({ src: 'task', item: s.id, title: s.title, start: s.at, until: 0, mode: modeById(state, s.mode) }); });
+      modeEvents(state, now).forEach(function (e) { more.push({ src: 'event', event: e.id, title: e.title, start: e.start, until: e.end, mode: modeById(state, e.mode) }); });
+      rest = rest.concat(more.filter(function (c) { return c.mode && !(c.src === a.src && c.start === a.start && (c.item || c.event || '') === (a.item || a.event || '')); }).sort(function (x, y) { return y.start - x.start; }));
+    } catch (e) { rest = []; }
+    return [a].concat(rest).map(function (c) {
+      try { return whySay(state, now, c, me); }
+      catch (e) { return { src: c.src, id: '', what: 'Mode', emoji: '🛡️', title: c.title || 'Unknown', color: '', line: 'Scaffold can’t tell what turned it on', say: 'Scaffold can’t tell what turned it on', ends: 'Stop all ends it', short: 'Scaffold can’t tell what turned it on', until: 0, start: c.start || 0, mode: c.mode, dev: '' }; }
+    });
+  }
+  function whySay(state, now, c, me) {
+    var o = { src: c.src, id: c.item || c.event || '', start: c.start || 0, until: c.until || 0, mode: c.mode, dev: '' };
+    var habit = (state.tasks || {})[o.id], t = c.src === 'event' ? null : habit || (state.todos || {})[o.id], by = '', q = function (s) { return '“' + s + '”'; };
+    if (c.src === 'lock' || c.src === 'task') {
+      var many = !!(t && stepsOf(t)); o.what = (many ? 'Complex ' : '') + (habit ? 'habit' : 'task'); o.what = o.what.charAt(0).toUpperCase() + o.what.slice(1);
+      o.title = String(c.title || '').trim() || o.what + ' with no name'; o.emoji = t && t.emoji || (habit ? '🔁' : '✅'); o.color = t && t.color || '';
+      var end = many ? 'every small task is checked' : 'it is done', low = o.what.toLowerCase();
+      if (c.src === 'lock') { o.line = 'Your ' + low + ' ' + q(o.title) + ' passed its deadline (' + whenSay(c.start, now) + ')'; o.say = 'Passed its deadline (' + whenSay(c.start, now) + ')'; o.short = o.what + ' ' + q(o.title) + ' passed its deadline (' + whenSay(c.start, now) + ')'; }
+      else { by = ((state.steps || {})[startKey(o.id)] || {}).by; o.line = 'You started your ' + low + ' ' + q(o.title) + ' ' + whenAt(c.start, now); o.say = 'Started ' + whenAt(c.start, now); o.short = o.what + ' ' + q(o.title) + ', until ' + end; }
+      o.ends = 'Ends when ' + end;
+    } else if (c.src === 'event') {
+      o.what = 'Event'; o.title = String(c.title || '').trim() || 'Event with no name'; o.emoji = '📅';
+      var ev = (state.events || {})[o.id] || (state.gev || {})[o.id]; o.color = ev && /^#/.test(ev.color || '') ? ev.color : '';
+      o.line = 'Your event ' + q(o.title) + ' is on until ' + whenSay(c.until, now); o.say = 'Started ' + whenAt(c.start, now); o.ends = 'Ends ' + whenAt(c.until, now); o.short = 'Event ' + q(o.title) + ', until ' + whenSay(c.until, now);
+    } else {
+      o.what = 'By hand'; o.title = 'Turned on by hand'; o.emoji = '✋'; o.color = c.mode.color || ''; by = ((state.cfg || {}).modeOn || {}).by;
+      o.line = o.say = 'You started it by hand ' + whenAt(c.start, now); o.ends = c.until ? 'Ends ' + whenAt(c.until, now) : 'Ends when you turn it off'; o.short = 'Turned on by hand, until ' + (c.until ? whenSay(c.until, now) : 'you turn it off');
+    }
+    var d = by && me && by !== me && (state.devs || {})[by]; if (d && d.name) { o.dev = d.name; o.line += ' from ' + d.name; o.say += ' from ' + d.name; }
+    return o;
+  }
   function unblockOf(state, dev) { var u = (state.cfg || {}).unblock; return u && !u.del && u.dev && u.dev[dev] ? u.dev[dev] : null; }   // null: not set yet, the device's preset applies
   function modeList(mode, dev) { var d = (mode && mode.dev || {})[dev] || {}; return { apps: d.apps || [], sites: d.sites || [] }; }
   // preset: this device's default unblockables { apps, sites }, used until the user sets the list.
@@ -1357,7 +1404,7 @@
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
     compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
-    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
+    projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     noteTitle: noteTitle, stepText: stepText, startOf: startOf, startKey: startKey, opStart: opStart, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
     opPut: opPut, opDel: opDel, opTask: opTask, opDelete: opDelete, opComplete: opComplete, opUndo: opUndo, opSnooze: opSnooze, opPause: opPause, opAck: opAck
   };

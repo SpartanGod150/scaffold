@@ -1096,6 +1096,32 @@ public final class Engine {
         }
         return best;
     }
+    /** 16:00 · midnight · Dec 25, 16:00 (engine.js: whenSay). */
+    static String whenSay(long t, long now) {
+        if (t == midnightAfter(now)) return "midnight";
+        return (dateKey(t).equals(dateKey(now)) ? "" : dateKey(t).equals(dateKey(midnightAfter(now))) ? "tomorrow, " : new java.text.SimpleDateFormat("MMM d, ", Locale.US).format(new java.util.Date(t))) + hhmm(t);
+    }
+    static String whenAt(long t, long now) { String s = whenSay(t, now); int i = s.indexOf(", "); return i < 0 ? "at " + s : (s.startsWith("t") ? "" : "on ") + s.substring(0, i) + " at " + s.substring(i + 2); }
+    /** What triggers the mode or lock in force (engine.js: whyMode, the first one): { icon, what and name, what ends it, all in one line }. It only explains. */
+    static String[] why(JSONObject state, Active a, long now) {
+        try {
+            boolean ofTask = "lock".equals(a.src) || "task".equals(a.src), habit = ofTask && map(state, "tasks").optJSONObject(a.item) != null;
+            String title = a.title == null ? "" : a.title.trim();
+            if (ofTask) {
+                JSONObject t = map(state, habit ? "tasks" : "todos").optJSONObject(a.item); boolean many = stepsOf(t) != null;
+                String what = many ? habit ? "Complex habit" : "Complex task" : habit ? "Habit" : "Task", end = many ? "every small task is checked" : "it is done", em = t == null ? "" : t.optString("emoji");
+                if (title.isEmpty()) title = what + " with no name";
+                return new String[] { em.isEmpty() ? habit ? "🔁" : "✅" : em, what + ": " + title, "Ends when " + end,
+                        what + " “" + title + "”" + ("lock".equals(a.src) ? " passed its deadline (" + whenSay(a.start, now) + ")" : ", until " + end) };
+            }
+            if ("event".equals(a.src)) {
+                if (title.isEmpty()) title = "Event with no name";
+                return new String[] { "📅", "Event: " + title, "Ends " + whenAt(a.until, now), "Event “" + title + "”, until " + whenSay(a.until, now) };
+            }
+            String u = a.until > 0 ? whenSay(a.until, now) : "you turn it off";
+            return new String[] { "✋", "Turned on by hand", a.until > 0 ? "Ends " + whenAt(a.until, now) : "Ends when you turn it off", "Turned on by hand, until " + u };
+        } catch (Exception e) { return new String[] { "🛡️", "Scaffold can’t tell what turned it on", "Stop all ends it", "Scaffold can’t tell what turned it on" }; }
+    }
     private static boolean inArr(JSONArray a, String v) { if (a == null) return false; for (int i = 0; i < a.length(); i++) if (v.equals(a.optString(i))) return true; return false; }
     /** preset: this device's default unblockable apps, used until the user sets the list. */
     static boolean appBlocked(JSONObject state, Active act, String dev, String app, JSONArray preset) {
@@ -1268,6 +1294,11 @@ public final class Engine {
                 String md = modeStr(activeMode(state, gevF, now, r)), md2 = ms == null ? "" : modeStr(activeMode(ms, ms.optJSONObject("gev"), now, null));
                 if (c.has("mode") && !md.equals(c.getString("mode"))) bad.append("case ").append(i).append(": mode ").append(md).append('/').append(c.getString("mode")).append('\n');
                 if (c.has("mode2") && !md2.equals(c.getString("mode2"))) bad.append("case ").append(i).append(": mode2 ").append(md2).append('/').append(c.getString("mode2")).append('\n');
+                if (c.has("why")) {
+                    Active a1 = activeMode(state, gevF, now, r), a2 = ms == null ? null : activeMode(ms, ms.optJSONObject("gev"), now, null);
+                    String y1 = a1 == null ? "" : why(state, a1, now)[3], y2 = a2 == null ? "" : why(ms, a2, now)[3];
+                    if (!y1.equals(c.getString("why")) || !y2.equals(c.getString("why2"))) bad.append("case ").append(i).append(": why ").append(y1).append('/').append(c.getString("why")).append(" | ").append(y2).append('/').append(c.getString("why2")).append('\n');
+                }
                 if (c.has("erem")) { List<String> er = new ArrayList<>(); for (EvRem h : eventReminders(state, gevF, now - 60000, now)) er.add(h.key + ":" + h.popup + ":" + h.m); String ers = join(er), expE = join(c.getJSONArray("erem")); if (!ers.equals(expE)) bad.append("case ").append(i).append(": erem ").append(ers).append('/').append(expE).append('\n'); }
                 if (c.has("enext") && nextEventReminder(state, gevF, now) != c.getLong("enext")) bad.append("case ").append(i).append(": enext ").append(nextEventReminder(state, gevF, now)).append('/').append(c.getLong("enext")).append('\n');
                 String notes = join(ns), expNotes = join(c.getJSONArray("notes")), itemKeys = join(ks), expKeys = join(c.getJSONArray("keys"));

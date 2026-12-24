@@ -661,8 +661,8 @@
     modeOff: function () { if (!S.act || S.act.src !== 'manual') return; apply(E.opPut('cfg', { id: 'modeOn', mode: '', at: now(), until: 0 }, by(), now())); toast('Mode off'); },
     modeChip: function () {
       var a = S.act; if (!a) return;
-      if (a.src !== 'manual') return toast(a.src === 'task' ? 'It ends when “' + a.title + '” is done' : a.src === 'lock' ? 'Do the task to end the lock' : 'Only ⛔ Emergency stop ends an event’s mode early');
-      confirmBox('Turn off ' + a.mode.name + ' Mode?', 'You turned it on by hand, so you can turn it off.', 'Turn off', function () { A.modeOff(); });
+      if (a.src !== 'manual') { S.view = 'modes'; return render(); }   // its page says what triggers it and when it ends
+      confirmBox('Turn off ' + a.mode.name + ' Mode?', ((whyNow() || [{}])[0].line || 'You turned it on by hand') + '.', 'Turn off', function () { A.modeOff(); });
     },
     guardAct: function (what, id) { B.guard(what, id); },
     histToggle: function (id, key) {
@@ -822,7 +822,7 @@
       (S.view === 'quick' ? '' : '<button class="gear qa-ic" data-a="nav" data-id="quick" data-tip="Quick Access" aria-label="Quick Access">' + QI.quick + '</button>') +
       '<button class="gear' + (S.view === 'settings' ? ' on' : '') + '" data-a="nav" data-id="settings" data-tip="Settings">⚙️</button></div>' +
       '</header>' +
-      (S.r.lock && !S.r.paused ? '<div class="banner lockb">🔒 <b>' + esc(S.r.lock.task.title) + '</b> is overdue: ' + 'every device is in ' + esc(lockModeName(S.r.lock.task)) + ' Mode' + ' until it is done.</div>' : '') +
+      (S.r.lock && !S.r.paused ? '<div class="banner lockb">🔒 ' + esc((whyNow() || [{ short: S.r.lock.task.title + ' is overdue' }])[0].short) + ': every device is in ' + esc(lockModeName(S.r.lock.task)) + ' Mode' + ' until it is done.</div>' : '') +
       (S.r.notes.length && PLATFORM !== 'android' && PLATFORM !== 'web' ? '<div class="banner noteb">📌 ' + S.r.notes.length + ' note' + (S.r.notes.length > 1 ? 's' : '') + ' waiting: ' + esc(E.noteTitle(S.r.notes[0].note).slice(0, 60)) + '</div>' : '') +
       (S.r.paused ? '<div class="banner">Scaffold is <b>OFF on every device</b>. Nothing will lock or pop up until you press Resume.</div>' : '') +
       '<main class="view">' + views[S.view]() + '</main>' +
@@ -1131,8 +1131,7 @@
     return '<section class="block" data-sk="b:' + esc(t.id || '') + '" style="--c:' + taskColor(t) + '">' +
       '<div class="block-emoji">' + esc(t.emoji || '🔒') + '</div>' +
       '<div class="block-kicker">🔒 Your devices are locked until you do this</div>' +
-      '<h1>' + esc(t.title) + '</h1>' + (stepsHtml(it.id) || descBox(t)) +
-      '<div class="block-sub">' + (isLate ? 'Deadline was ' + hm(it.due) + ' · <span data-ago="' + it.due + '"></span> ago' : 'Due ' + hm(it.due)) + '</div>' +
+      '<h1>' + esc(t.title) + '</h1>' + (whyBlock({ bare: true }) || '<div class="block-sub">' + (isLate ? 'Deadline was ' + hm(it.due) + ' · <span data-ago="' + it.due + '"></span> ago' : 'Due ' + hm(it.due)) + '</div>') + (stepsHtml(it.id) || descBox(t)) +
       '<div class="block-actions">' + actions(inList(it)) + '</div>' +
       '<div class="block-foot"><button class="btn wa" data-a="whatsapp">💬 WhatsApp</button>' + lockApps(t) +
       '<button class="link" data-a="stopAll">Emergency stop (all devices)</button></div></section>';
@@ -2108,9 +2107,21 @@
     for (var i = 0; i < parts; i++) { var r = { id: i ? myDev() + '#' + i : myDev(), part: i, apps: apps.slice(i * per, (i + 1) * per), ts: t, by: by() }; if (!i) { r.name = S.local.deviceName || 'Phone'; r.platform = 'android'; r.parts = parts; r.sig = sig; if (S.local.hw) r.hw = S.local.hw; } p.devs[r.id] = r; }
     apply(p);
   }
+  // What triggers the mode or lock in force, the same block on every screen that shows one (user, 2026-12-24).
+  function whyNow() { if (!S.act) return null; if (S.whyOf === S.act) return S.whyIs; S.whyOf = S.act; try { return S.whyIs = E.whyMode(S.state, now(), S.r, myDev()); } catch (e) { return S.whyIs = null; } }
+  function whyColor(x) { var c = x.src === 'event' && evAll()[x.id]; c = c ? evColor(c) : x.color; return /^#[0-9a-f]{6}$/i.test(c || '') ? c : '#7c9cff'; }
+  function whyBlock(o) {   // o.bare: the screen already shows the name and icon in big letters
+    var w = whyNow(), x = w && w[0]; if (!x) return '';
+    var set = w.length > 1 && w.every(function (y) { return y.until; }) ? Math.max.apply(null, w.map(function (y) { return y.until; })) : 0, last = function (y) { return set && y.until === set ? ' <em>ends last</em>' : ''; };
+    return '<div class="why" style="--c:' + whyColor(x) + '"><div class="why-top"><span class="why-k">' + esc(x.src === 'manual' ? 'Turned on by hand' : x.what) + last(x) + '</span><span class="why-m">' + esc((x.mode.emoji || '🛡️') + ' ' + x.mode.name) + '</span></div>' +
+      (o && o.bare || x.src === 'manual' ? '' : '<div class="why-t"><span>' + esc(x.emoji) + '</span><b>' + esc(x.title) + '</b></div>') +
+      '<div class="why-l">' + esc(x.say) + (x.src === 'lock' ? ' · <span data-ago="' + x.start + '"></span> ago' : '') + '.</div><div class="why-e">' + esc(x.ends) + ', or with ⛔ ' + (S.mode === 'block' || S.r.lock ? 'Emergency stop' : 'Stop all') + '.</div>' +
+      (w.length > 1 ? '<div class="why-also"><small>Also on. ' + (w.length > 2 ? 'These take' : 'It takes') + ' over when the first one ends:</small>' + w.slice(1).map(function (y) {
+        return '<div class="why-o" style="--c:' + whyColor(y) + '"><span>' + esc(y.emoji) + '</span><div><b>' + esc(y.src === 'manual' ? y.title : y.what + ': ' + y.title) + '</b>' + last(y) + '<small>' + esc((y.mode.emoji || '🛡️') + ' ' + y.mode.name + ' · ' + y.ends) + '</small></div></div>'; }).join('') + '</div>' : '') + '</div>';
+  }
   function modeChip() {
     var a = S.act; if (!a) return '';
-    return '<button class="pill mode-chip" data-a="modeChip" style="--c:' + esc(a.mode.color || '#7c9cff') + '" data-tip="' + esc(a.src === 'event' ? 'From the event “' + a.title + '”' : a.src === 'lock' ? 'Deadline lock' : a.src === 'task' ? 'On until “' + a.title + '” is done' : 'Turned on by hand') + '">' + esc(a.mode.emoji || '🛡️') + ' ' + esc(a.mode.name) + (a.until ? '<small> · until ' + hm(a.until) + '</small>' : '') + '</button>';
+    return '<button class="pill mode-chip" data-a="modeChip" style="--c:' + esc(a.mode.color || '#7c9cff') + '" data-tip="' + esc((whyNow() || [{ short: '' }])[0].short) + '">' + esc(a.mode.emoji || '🛡️') + ' ' + esc(a.mode.name) + (a.until ? '<small> · until ' + hm(a.until) + '</small>' : '') + '</button>';
   }
   function modeSummary(m) {
     var ds = devices().map(function (d) { var l = E.modeList(m, d.id); return (DEV_ICON[d.platform] || '•') + ' ' + l.apps.length + (d.platform !== 'android' ? ' + ' + l.sites.length + ' sites' : ''); }).join(' · ');
@@ -2121,8 +2132,8 @@
     var head = '<div class="sec-head"><h2>Restriction modes</h2><button class="btn primary sm" data-a="editMode">＋ Mode</button></div>' +
       (strict() ? '' : '<div class="callout"><p>🔒 Presence features are off, so modes don’t block anything. You can still make and edit them. To use them, turn on <b>Presence features</b> in Settings → Setup.</p></div>') +
       (a ? '<section class="hero mode-hero" style="--c:' + esc(a.mode.color || '#7c9cff') + '"><span class="proj-e big">' + esc(a.mode.emoji || '🛡️') + '</span><div class="hero-txt"><div class="big">' + esc(a.mode.name) + ' Mode is on</div>' +
-        '<div class="goal">' + (a.src === 'event' ? 'From the event “' + esc(a.title) + '” · ends ' + hm(a.until) : a.src === 'lock' ? 'Deadline lock: ' + esc(a.title) + ' · until it is done' : a.src === 'task' ? 'Started with “' + esc(a.title) + '” · until it is done' : 'Turned on by hand · ' + (a.until ? 'until ' + hm(a.until) : 'until you turn it off')) + '</div>' +
-        (a.src === 'manual' ? '<button class="btn sm" data-a="modeOff">Turn off</button>' : '<div class="goal muted">Only ⛔ Emergency stop ends it early.</div>') + '</div></section>' : '<p class="muted">No mode is on. Turn one on below, or give an event a mode in the calendar.</p>');
+        whyBlock() +
+        (a.src === 'manual' ? '<button class="btn sm" data-a="modeOff">Turn off</button>' : '') + '</div></section>' : '<p class="muted">No mode is on. Turn one on below, or give an event a mode in the calendar.</p>');
     var rows = allModes().map(function (m) {
       var on = a && a.mode.id === m.id;
       return '<div class="row-wrap"><button class="row' + (on ? ' on' : '') + '" ' + (m.builtin ? '' : 'data-a="editMode" data-id="' + esc(m.id) + '"') + ' style="--c:' + esc(m.color || '#7c9cff') + '"><span class="emoji sm">' + esc(m.emoji || '🛡️') + '</span><span class="row-main"><b>' + esc(m.name) + (on ? ' · on' : '') + '</b><small>' + esc(modeSummary(m)) + '</small></span></button>' +
@@ -2208,7 +2219,7 @@
     var most = Math.max.apply(null, list.map(function (p) { return p.waits || 0; }));
     var all = list.length > 1 ? '<div class="cp-all"><button class="btn primary" data-a="guardAct" data-id="freezeAll">🧊 Freeze All Programs</button>' +
       (most < 3 ? '<button class="btn" data-a="guardAct" data-id="waitAll">⏳ Give me 2 minutes' + (most ? ' (' + (3 - most) + ' left)' : '') + '</button>' : '') + '</div>' : '';
-    return '<section class="closeprog"><h2>🛡️ ' + esc(g.mode) + ' Mode is on</h2><p class="muted">These programs are blocked now. Save your work, then choose.</p>' + all +
+    return '<section class="closeprog"><h2>🛡️ ' + esc(S.act ? S.act.mode.name : g.mode) + ' Mode is on</h2>' + whyBlock() + '<p class="muted">These programs are blocked now. Save your work, then choose.</p>' + all +
       list.map(function (p) {
         return '<div class="cp-row"><b>' + esc(p.name) + '</b><div class="row-btns"><button class="btn primary sm" data-a="guardAct" data-id="close" data-k="' + esc(p.id) + '">Close Now</button>' +
           (p.waits < 3 ? '<button class="btn sm" data-a="guardAct" data-id="wait" data-k="' + esc(p.id) + '">Give me 2 minutes' + (p.waits ? ' (' + (3 - p.waits) + ' left)' : '') + '</button>' : '') +

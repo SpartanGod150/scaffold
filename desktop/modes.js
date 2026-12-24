@@ -152,6 +152,8 @@ function Guard(o) {
   o.local.frozen = {};
 
   function act() { const s = o.getState(); return o.Engine.activeMode(s, sys.now()); }
+  // What triggers the mode, for the pop-ups. It only explains: nothing here may stop the guard.
+  function why() { try { return o.Engine.whyMode(o.getState(), sys.now(), null, o.deviceId); } catch (e) { console.error('why', e); return null; } }
   function blocked(a, id) { return !ALWAYS.includes(id) && o.Engine.appBlocked(o.getState(), a, o.deviceId, id, PRESET); }
   function askList() { return Object.keys(g.pend).filter((id) => g.pend[id].state === 'ask').map((id) => ({ id, name: g.pend[id].name, waits: g.pend[id].waits })); }
   function release() {
@@ -182,7 +184,7 @@ function Guard(o) {
         if (!byId[id]) { delete g.pend[id]; return; }   // closed by the user
         e.pids = byId[id].map((p) => p.pid);
         if (e.state === 'wait' && now >= e.next) {
-          if (e.waits >= MAX_WAITS) { e.pids.forEach((pid) => { sys.closeHard(pid); gone[pid] = 1; }); delete g.pend[id]; o.ui.blocked(e.name, mode, true); return; }
+          if (e.waits >= MAX_WAITS) { e.pids.forEach((pid) => { sys.closeHard(pid); gone[pid] = 1; }); delete g.pend[id]; o.ui.blocked(e.name, mode, true, why()); return; }
           else e.state = 'ask';
         }
         if (e.state === 'closing' && now >= e.next) { e.pids.forEach((pid) => { sys.closeHard(pid); gone[pid] = 1; }); delete g.pend[id]; }
@@ -190,11 +192,11 @@ function Guard(o) {
       open.forEach((p) => {   // opened during the mode: it doesn't get to open
         if (gone[p.pid] || g.pend[p.id] || o.local.frozen[p.pid] || !blocked(a, p.id)) return;
         if (now < g.hold) { g.pend[p.id] = { name: p.name, pids: [p.pid], waits: 0, state: 'wait', next: g.hold }; return; }   // the whole block waits
-        sys.closeHard(p.pid); o.ui.blocked(p.name, mode, false);
+        sys.closeHard(p.pid); o.ui.blocked(p.name, mode, false, why());
       });
       const ask = askList();
       o.local.guard = { mode, list: ask };
-      if (ask.length) o.ui.ask(ask, mode); else o.ui.hideAsk();
+      if (ask.length) o.ui.ask(ask, mode, why()); else o.ui.hideAsk();
     } catch (e) { console.error('guard', e); }
     finally { g.busy = false; }
   };
@@ -215,7 +217,7 @@ function Guard(o) {
     else if (what === 'freeze') { e.pids.forEach((pid) => { sys.freeze(pid, true); o.local.frozen[pid] = { id, name: e.name }; }); delete g.pend[id]; o.saveLocal(); }
     const ask = askList();
     o.local.guard = { mode: a.mode.name, list: ask };
-    if (ask.length) o.ui.ask(ask, a.mode.name); else o.ui.hideAsk();
+    if (ask.length) o.ui.ask(ask, a.mode.name, why()); else o.ui.hideAsk();
   };
 
   // Websites: every second while a mode runs, check the page in front.
@@ -226,7 +228,7 @@ function Guard(o) {
       if (!a) { stopWinWatch(); o.ui.cover(null); return; }
       startWinWatch(toDip);
       const b = await frontBrowser();
-      if (b && b.rect && o.Engine.siteBlocked(o.getState(), a, o.deviceId, b.url, PRESET)) o.ui.cover(b.rect, a.mode.name || 'this', o.Engine.parseUrl(b.url).host);
+      if (b && b.rect && o.Engine.siteBlocked(o.getState(), a, o.deviceId, b.url, PRESET)) o.ui.cover(b.rect, a.mode.name || 'this', o.Engine.parseUrl(b.url).host, why());
       else o.ui.cover(null);
     } catch (e) { console.error('sites', e); }
     finally { g.coverBusy = false; }

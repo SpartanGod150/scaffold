@@ -565,6 +565,13 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .cp-row { background: var(--card); border-radius: 14px; padding: 10px 12px; margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .cp-row .row-btns { flex-wrap: wrap; gap: 6px; }
 .mode-hero .btn { margin-top: 8px; }
+/* What triggers a mode or a lock: the same block on every screen that shows one */
+.why { width: 100%; max-width: 460px; box-sizing: border-box; margin: 12px 0 16px; padding: 12px 14px; border-radius: 14px; text-align: left; background: color-mix(in srgb, var(--c) 14%, var(--card)); border-left: 5px solid var(--c); font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.why-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-weight: 700; font-size: 13px; } .why-k { color: color-mix(in srgb, var(--c) 55%, #fff); text-transform: uppercase; letter-spacing: .5px; }
+.why-t { display: flex; align-items: center; gap: 10px; margin: 6px 0; } .why-t > span { font-size: 28px; line-height: 1; } .why-t b { font-size: 21px; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.why-l { margin-top: 4px; } .why-e { color: #b9c0d6; } .why em { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 8px; background: rgba(255,255,255,.14); color: var(--txt); text-transform: none; letter-spacing: 0; }
+.why-also { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12); } .why-also small { display: block; color: #b9c0d6; } .why-o { display: flex; gap: 8px; margin-top: 6px; padding-left: 8px; border-left: 3px solid var(--c); }
+.block .why { flex-shrink: 0; }
 .pill { white-space: nowrap; }
 @media (max-width: 560px) { .pill.mode-chip small { display: none; } .brand { font-size: 0; gap: 0; } .brand .logo { width: 34px; height: 34px; } }
 
