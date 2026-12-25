@@ -861,11 +861,12 @@
   };
   var QB = [['modes', -1, -1, '#ffb86b', 'New restriction mode', 'Modes'], ['calendar', 1, -1, '#7c9cff', 'New event', 'Calendar'], ['notes', -1, 1, '#c58cff', 'New note', 'Notes'], ['tasks', 1, 1, '#5ed3a8', 'New task', 'Tasks']];
   function quickView() {
-    return '<section class="qa' + (isPhone() ? ' ph' : '') + (S.qaAway ? ' away' : '') + '"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
+    return '<section class="qa' + (isMobile() ? ' ph' : '') + (S.qaAway ? ' away' : '') + '"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
       '<button type="button" class="qa-today" data-a="nav" data-id="today" data-tip="Today" aria-label="Today">' + QI.sun + '</button>' +
       QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" data-tip="' + b[4] + '" aria-label="' + b[4] + '" aria-description="Drag outwards to open ' + b[5] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
   }
-  function isPhone() { return PLATFORM !== 'desktop' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; }   // not a tablet, not a computer
+  // Two kinds of device: mobile (phone and tablet) and computers. What is made for the phone is for the tablet too (user, 2026-12-25).
+  function isMobile() { return PLATFORM === 'android' || (PLATFORM !== 'desktop' && matchMedia('(pointer: coarse)').matches); }
   function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   // Quick Access zooms out when it is left and zooms in when it comes back (styles.css, .qa-ghost and .qa-zin). The page being left is a
   // copy that fades on top, so the new one works right away. A "New…" window opened from it covers it: it zooms out behind the window
@@ -889,7 +890,7 @@
       return;
     }
     if (!z.qa) return;
-    if (+z.op) { z.qa.className = 'qa' + (isPhone() ? ' ph' : ''); z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op); }   // else it was already away behind a window
+    if (+z.op) { z.qa.className = 'qa' + (isMobile() ? ' ph' : ''); z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op); }   // else it was already away behind a window
     main.classList.add('qa-next'); setTimeout(function () { main.classList.remove('qa-next'); }, 900);
   }
   function qaGhost(el, box, kind) {
@@ -914,7 +915,7 @@
   }
   function wireQuick() {
     var box = $app.querySelector('.qa-in'); if (!box) return;
-    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0, back = null, desk = PLATFORM !== 'android' && !matchMedia('(pointer: coarse)').matches;   // back: ends a slide back at once
+    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0, back = null, desk = !isMobile();   // back: ends a slide back at once
     box.querySelectorAll('.qa-b').forEach(function (b) {
       var q = QB.filter(function (x) { return x[0] === b.getAttribute('data-q'); })[0], d = null;
       // p = how far along the line it is, in px (0 = its place, d.L = the eye).
@@ -1842,13 +1843,13 @@
     if (mod && e.code === 'KeyV' && S.calClip && S.calClip.length) { e.preventDefault(); pasteClip(); }
   });
 
-  // Phones: a swipe to the left opens the next day, week or month (the view shown), to the right the previous one (user, 2026-12-25).
+  // Phone and tablet: a swipe to the left opens the next day, week or month (the view shown), to the right the previous one (user, 2026-12-25).
   // Not from the screen's edges (Android's back gesture), not while an event is held, not on what scrolls sideways by itself.
   var SWIPE_EDGE = 32;
   function swipeAxis(dx, dy) { return Math.abs(dx) + Math.abs(dy) < 10 ? '' : Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y'; }
-  function swipeDir(dx, ms, w) { var a = Math.abs(dx); return a > w * .22 || (a > 36 && a / Math.max(1, ms) > .45) ? (dx < 0 ? 1 : -1) : 0; }
+  function swipeDir(dx, ms, w) { var a = Math.abs(dx); return a > Math.min(110, w * .22) || (a > 36 && a / Math.max(1, ms) > .45) ? (dx < 0 ? 1 : -1) : 0; }
   function wireSwipe() {
-    var main = $app.querySelector('.cal-main'); if (!main || S.view !== 'calendar' || S.tpl || !isPhone()) return;
+    var main = $app.querySelector('.cal-main'); if (!main || S.view !== 'calendar' || S.tpl || !isMobile()) return;
     main.classList.add('swipe');
     var d = null, parts = function (m) { return Array.prototype.filter.call(m.children, function (x) { return !x.matches('.cal-top, .cal-bar, .cal-legend, .hi-bar'); }); };
     function sideways(el) { for (; el && el !== main; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; }
