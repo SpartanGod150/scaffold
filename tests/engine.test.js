@@ -805,7 +805,8 @@ const stp = [];
 const fs1 = jc(fs0); stp.forEach((p) => E.merge(fs1, jc(p)));
 const stepsOut = { state: fs0, patches: stp, exp: ['s1', 's2', 's3', 's4', 's5'].map((id) => { const c = fs1.comps[id + '@once'], d = !!(c && !c.undone); return id + '|' + d + '|' + (c ? c.ts + c.by : '') + '|' + E.taskText(fs1, id, at('10:00')); }) };
 assert.deepStrictEqual(stepsOut.exp.map((x) => x.split('|')[1]), ['true', 'false', 'false', 'false', 'false']);
-fs.writeFileSync(path.join(__dirname, 'fixture-out.json'), JSON.stringify({ state: fx, modeState: fxm, cases: out, steps: stepsOut }, null, 1));
+const nagOut = require('./startnag.fixture.js')(E);   // "All events start with a nag": the same cases on Android
+fs.writeFileSync(path.join(__dirname, 'fixture-out.json'), JSON.stringify({ state: fx, modeState: fxm, cases: out, steps: stepsOut, nag: nagOut }, null, 1));
 
 t('a change pushed to Google: its own copies show only once this device read Google after the push', () => {
   const day = (d, h) => new Date(2026, 10, d, h).getTime(), st = E.emptyState(), T = day(16, 10);

@@ -3356,5 +3356,667 @@
    "s4|false|1794226200000A|☐ A\n☐ B: x",
    "s5|false||☑ q"
   ]
+ },
+ "nag": {
+  "state": {
+   "v": 2,
+   "pause": {
+    "on": false,
+    "ts": 0,
+    "by": ""
+   },
+   "tasks": {},
+   "todos": {
+    "t1": {
+     "id": "t1",
+     "title": "T1",
+     "repeat": "none",
+     "date": "2026-12-26",
+     "due": "23:00",
+     "dueOn": true,
+     "push": "nag",
+     "remind": 60,
+     "rfrom": "20:00",
+     "rto": "22:00",
+     "level": 2,
+     "kind": "todo",
+     "ts": 1,
+     "by": "A",
+     "from": "2026-12-01"
+    },
+    "t2": {
+     "id": "t2",
+     "title": "T2",
+     "repeat": "none",
+     "date": "2026-12-26",
+     "push": "off",
+     "ts": 1,
+     "by": "A",
+     "from": "2026-12-01"
+    }
+   },
+   "projects": {},
+   "events": {
+    "own": {
+     "id": "own",
+     "title": "own",
+     "start": 1798304400000,
+     "end": 1798308000000,
+     "allDay": false,
+     "ts": 5,
+     "by": "A",
+     "rem": [
+      {
+       "m": 0,
+       "push": "nudge"
+      }
+     ]
+    },
+    "lead": {
+     "id": "lead",
+     "title": "lead",
+     "start": 1798308000000,
+     "end": 1798311600000,
+     "allDay": false,
+     "ts": 5,
+     "by": "A",
+     "rem": [
+      {
+       "m": 15,
+       "push": "nag"
+      }
+     ]
+    },
+    "none": {
+     "id": "none",
+     "title": "none",
+     "start": 1798311600000,
+     "end": 1798315200000,
+     "allDay": false,
+     "ts": 5,
+     "by": "A",
+     "rem": []
+    },
+    "rep": {
+     "id": "rep",
+     "title": "rep",
+     "start": 1798318800000,
+     "end": 1798322400000,
+     "allDay": false,
+     "ts": 5,
+     "by": "A",
+     "rrule": "RRULE:FREQ=DAILY;COUNT=4"
+    },
+    "lk": {
+     "id": "lk",
+     "title": "lk",
+     "start": 1798326000000,
+     "end": 1798329600000,
+     "allDay": false,
+     "ts": 5,
+     "by": "A",
+     "link": {
+      "k": "todo",
+      "id": "t1",
+      "o": "lk"
+     }
+    },
+    "dn": {
+     "id": "dn",
+     "title": "dn",
+     "start": 1798329600000,
+     "end": 1798333200000,
+     "allDay": false,
+     "ts": 5,
+     "by": "A",
+     "link": {
+      "k": "todo",
+      "id": "t2",
+      "o": "dn"
+     }
+    }
+   },
+   "notes": {},
+   "acks": {},
+   "vault": {},
+   "comps": {},
+   "snoozes": {},
+   "log": {},
+   "cfg": {
+    "strict": {
+     "id": "strict",
+     "on": true,
+     "ts": 1,
+     "by": "T"
+    }
+   },
+   "marks": {
+    "cal:c2": {
+     "id": "cal:c2",
+     "hidden": true,
+     "ts": 1,
+     "by": "A"
+    }
+   },
+   "sess": {},
+   "modes": {},
+   "devs": {},
+   "offs": {},
+   "steps": {},
+   "gev": {
+    "_meta": {
+     "v": 2,
+     "at": 1798084800000
+    },
+    "old": {
+     "id": "old",
+     "v": 2,
+     "gid": "Gold",
+     "cal": "c1",
+     "title": "old",
+     "start": 1798117200000,
+     "end": 1798120800000,
+     "allDay": false,
+     "series": "",
+     "ostart": 0,
+     "rrule": ""
+    },
+    "a": {
+     "id": "a",
+     "v": 2,
+     "gid": "Ga",
+     "cal": "c1",
+     "title": "a",
+     "start": 1798290000000,
+     "end": 1798293600000,
+     "allDay": false,
+     "series": "",
+     "ostart": 0,
+     "rrule": ""
+    },
+    "day": {
+     "id": "day",
+     "v": 2,
+     "gid": "Gday",
+     "cal": "c1",
+     "title": "day",
+     "start": 1798254000000,
+     "end": 1798340400000,
+     "allDay": true,
+     "series": "",
+     "ostart": 0,
+     "rrule": ""
+    },
+    "hid": {
+     "id": "hid",
+     "v": 2,
+     "gid": "Ghid",
+     "cal": "c2",
+     "title": "hid",
+     "start": 1798290000000,
+     "end": 1798293600000,
+     "allDay": false,
+     "series": "",
+     "ostart": 0,
+     "rrule": ""
+    },
+    "s26": {
+     "id": "s26",
+     "v": 2,
+     "gid": "SER_26",
+     "cal": "c1",
+     "title": "s26",
+     "start": 1798297200000,
+     "end": 1798300800000,
+     "allDay": false,
+     "series": "SER",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    },
+    "s27": {
+     "id": "s27",
+     "v": 2,
+     "gid": "SER_27",
+     "cal": "c1",
+     "title": "s27",
+     "start": 1798383600000,
+     "end": 1798387200000,
+     "allDay": false,
+     "series": "SER",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    },
+    "s28": {
+     "id": "s28",
+     "v": 2,
+     "gid": "SER_28",
+     "cal": "c1",
+     "title": "s28",
+     "start": 1798470000000,
+     "end": 1798473600000,
+     "allDay": false,
+     "series": "SER",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    },
+    "s29": {
+     "id": "s29",
+     "v": 2,
+     "gid": "SER_29",
+     "cal": "c1",
+     "title": "s29",
+     "start": 1798556400000,
+     "end": 1798560000000,
+     "allDay": false,
+     "series": "SER",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    },
+    "p30": {
+     "id": "p30",
+     "v": 2,
+     "gid": "SERP_30",
+     "cal": "c1",
+     "title": "p30",
+     "start": 1798642800000,
+     "end": 1798646400000,
+     "allDay": false,
+     "series": "SER_R20261230T150000",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    },
+    "p31": {
+     "id": "p31",
+     "v": 2,
+     "gid": "SERP_31",
+     "cal": "c1",
+     "title": "p31",
+     "start": 1798729200000,
+     "end": 1798732800000,
+     "allDay": false,
+     "series": "SER_R20261230T150000",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    },
+    "r28": {
+     "id": "r28",
+     "v": 2,
+     "gid": "NEW_28",
+     "cal": "c1",
+     "title": "r28",
+     "start": 1798491600000,
+     "end": 1798495200000,
+     "allDay": false,
+     "series": "NEW",
+     "ostart": 0,
+     "rrule": "RRULE:FREQ=DAILY"
+    }
+   }
+  },
+  "cases": [
+   {
+    "now": 1798117200000,
+    "patch": {},
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798254000000,
+    "patch": {},
+    "erem": [],
+    "enext": 1798290000000
+   },
+   {
+    "now": 1798290000000,
+    "patch": {},
+    "erem": [
+     "a@1798290000000:true:0"
+    ],
+    "enext": 1798297200000
+   },
+   {
+    "now": 1798290060000,
+    "patch": {},
+    "erem": [],
+    "enext": 1798297200000
+   },
+   {
+    "now": 1798304400000,
+    "patch": {},
+    "erem": [
+     "own@1798304400000:false:0"
+    ],
+    "enext": 1798307100000
+   },
+   {
+    "now": 1798307100000,
+    "patch": {},
+    "erem": [
+     "lead@1798308000000:true:15"
+    ],
+    "enext": 1798308000000
+   },
+   {
+    "now": 1798308000000,
+    "patch": {},
+    "erem": [
+     "lead@1798308000000:true:0"
+    ],
+    "enext": 1798311600000
+   },
+   {
+    "now": 1798311600000,
+    "patch": {},
+    "erem": [
+     "none@1798311600000:true:0"
+    ],
+    "enext": 1798318800000
+   },
+   {
+    "now": 1798405200000,
+    "patch": {},
+    "erem": [
+     "rep@1798405200000:true:0"
+    ],
+    "enext": 1798470000000
+   },
+   {
+    "now": 1798326000000,
+    "patch": {},
+    "erem": [],
+    "enext": 1798329600000
+   },
+   {
+    "now": 1798329600000,
+    "patch": {},
+    "erem": [
+     "dn@1798329600000:true:0"
+    ],
+    "enext": 1798383600000
+   },
+   {
+    "now": 1798329600000,
+    "patch": {
+     "comps": {
+      "t2@once": {
+       "kind": "full",
+       "ts": 1798327800000,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 1798383600000
+   },
+   {
+    "now": 1798290000000,
+    "patch": {
+     "marks": {
+      "nst:i:a": {
+       "id": "nst:i:a",
+       "off": true,
+       "at": 1798257600000,
+       "ts": 1798257600000,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 1798297200000
+   },
+   {
+    "now": 1798290000000,
+    "patch": {
+     "events": {
+      "a": {
+       "id": "a",
+       "v": 2,
+       "gid": "Ga",
+       "cal": "c1",
+       "title": "renamed",
+       "start": 1798290000000,
+       "end": 1798293600000,
+       "allDay": false,
+       "series": "",
+       "ostart": 0,
+       "rrule": "",
+       "ts": 1798257600005,
+       "by": "B"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 1798297200000
+   },
+   {
+    "now": 1798383600000,
+    "patch": {
+     "marks": {
+      "nst:i:s27": {
+       "id": "nst:i:s27",
+       "off": true,
+       "at": 1798257600000,
+       "ts": 1798257600000,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 1798405200000
+   },
+   {
+    "now": 1798470000000,
+    "patch": {},
+    "erem": [
+     "s28@1798470000000:true:0"
+    ],
+    "enext": 1798491600000
+   },
+   {
+    "now": 1798470000000,
+    "patch": {
+     "marks": {
+      "nst:g:SER": {
+       "id": "nst:g:SER",
+       "rules": [
+        {
+         "from": 1798470000000,
+         "off": true,
+         "at": 1798257600001
+        }
+       ],
+       "ts": 1798257600001,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 1798491600000
+   },
+   {
+    "now": 1798556400000,
+    "patch": {},
+    "erem": [],
+    "enext": 1798578000000
+   },
+   {
+    "now": 1798297200000,
+    "patch": {},
+    "erem": [
+     "s26@1798297200000:true:0"
+    ],
+    "enext": 1798304400000
+   },
+   {
+    "now": 1798642800000,
+    "patch": {},
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798383600000,
+    "patch": {
+     "marks": {
+      "nst:g:SER": {
+       "id": "nst:g:SER",
+       "rules": [
+        {
+         "from": 0,
+         "off": false,
+         "at": 1798257600002
+        }
+       ],
+       "ts": 1798257600002,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [
+     "s27@1798383600000:true:0"
+    ],
+    "enext": 1798405200000
+   },
+   {
+    "now": 1798642800000,
+    "patch": {},
+    "erem": [
+     "p30@1798642800000:true:0"
+    ],
+    "enext": 1798729200000
+   },
+   {
+    "now": 1798297200000,
+    "patch": {
+     "marks": {
+      "nst:g:SER": {
+       "id": "nst:g:SER",
+       "rules": [
+        {
+         "from": 0,
+         "off": true,
+         "at": 1798257600003
+        }
+       ],
+       "ts": 1798257600003,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 1798304400000
+   },
+   {
+    "now": 1798729200000,
+    "patch": {},
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798578000000,
+    "patch": {
+     "marks": {
+      "nst:i:rep": {
+       "id": "nst:i:rep",
+       "off": true,
+       "at": 1798257600000,
+       "ts": 1798257600000,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798491600000,
+    "patch": {
+     "events": {
+      "rep": {
+       "id": "rep",
+       "title": "rep",
+       "start": 1798318800000,
+       "end": 1798322400000,
+       "allDay": false,
+       "ts": 1798257600009,
+       "by": "A",
+       "rrule": "RRULE:FREQ=DAILY;COUNT=4",
+       "gid": "NEW",
+       "synced": 1798257600010
+      }
+     }
+    },
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798491600000,
+    "patch": {
+     "marks": {
+      "nst:g:NEW": {
+       "id": "nst:g:NEW",
+       "rules": [
+        {
+         "from": 0,
+         "off": true,
+         "at": 1798257600000
+        }
+       ],
+       "ts": 1798257600020,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798311600000,
+    "patch": {
+     "cfg": {
+      "evstart": {
+       "id": "evstart",
+       "on": false,
+       "ts": 1798257600000,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [],
+    "enext": 0
+   },
+   {
+    "now": 1798307100000,
+    "patch": {},
+    "erem": [
+     "lead@1798308000000:true:15"
+    ],
+    "enext": 0
+   },
+   {
+    "now": 1798304400000,
+    "patch": {},
+    "erem": [
+     "own@1798304400000:false:0"
+    ],
+    "enext": 1798307100000
+   },
+   {
+    "now": 1798311600000,
+    "patch": {
+     "cfg": {
+      "evstart": {
+       "id": "evstart",
+       "on": true,
+       "ts": 1798257600001,
+       "by": "A"
+      }
+     }
+    },
+    "erem": [
+     "none@1798311600000:true:0"
+    ],
+    "enext": 1798326000000
+   }
+  ]
  }
 }

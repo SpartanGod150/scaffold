@@ -961,7 +961,7 @@ public final class Engine {
         return out;
     }
     // ---------- event reminders (mirror of engine.js) ----------
-    static final class EvRem { String id, key, title, kind = "", ref = "", icon = "📅"; long start, end, at; int m; boolean popup, allDay; }
+    static final class EvRem { String id, key, title, kind = "", ref = "", icon = "📅", auto = ""; long start, end, at; int m; boolean popup, allDay; }
     private static Map<String, JSONObject> remIndex(JSONObject state) {
         Map<String, JSONObject> ix = new HashMap<>();
         JSONObject ev = map(state, "events");
@@ -1003,11 +1003,58 @@ public final class Engine {
         if (L != null) return L.optJSONArray("rem");
         return e.optJSONArray("grem");   // stored on the Google event itself
     }
+    /** Mirror of engine.js startNag: "All events start with a nag" (cfg.evstart), with what was removed from single events in marks. */
+    static final String NAG_FROM = "2026-12-25";
+    static boolean startNagOn(JSONObject state) { JSONObject c = map(state, "cfg").optJSONObject("evstart"); return c == null || c.optBoolean("del", false) || c.optBoolean("on", true); }
+    private static JSONObject mark(JSONObject state, String id) { JSONObject r = map(state, "marks").optJSONObject(id); return r == null || r.optBoolean("del", false) ? null : r; }
+    private static JSONArray nstOk(JSONObject state, String series) { JSONObject r = mark(state, "nst:g:" + series); return r == null ? null : r.optJSONArray("rules"); }
+    private static JSONArray nstRules(JSONObject state, String series) {
+        JSONArray r = nstOk(state, series); JSONObject ev = map(state, "events"); String s = series;
+        for (int n = 0; r == null && n < 10; n++) {
+            String up = s.replaceAll("_R\\d{8}(T\\d{6}Z?)?$", ""), from = "";
+            if (up.equals(s)) {
+                Iterator<String> k = ev.keys();
+                while (k.hasNext()) {
+                    String id = k.next(); JSONObject e = ev.optJSONObject(id);
+                    if (e == null || e.optBoolean("del", false) || !s.equals(e.optString("gid"))) continue;
+                    if (!e.optString("rrule").isEmpty() && e.optString("series").isEmpty()) {
+                        JSONObject o = mark(state, "nst:i:" + id); if (o == null) continue;
+                        try { return new JSONArray().put(new JSONObject().put("from", 0).put("off", o.optBoolean("off", false)).put("at", o.optLong("at", 0))); } catch (Exception x) { return null; }
+                    }
+                    if ("following".equals(e.optString("scope")) && !e.optString("series").isEmpty() && !e.optString("series").equals(s)) { from = e.optString("series"); break; }
+                }
+            }
+            s = !up.equals(s) ? up : from; if (s.isEmpty()) return null;
+            r = nstOk(state, s);
+        }
+        return r;
+    }
+    private static boolean startNagOff(JSONObject state, JSONObject e, String id, long st) {
+        JSONObject o = mark(state, "nst:i:" + (e.optString("virt").isEmpty() ? id : e.optString("virt"))), best = null;
+        JSONArray rs = e.optString("series").isEmpty() ? null : nstRules(state, e.optString("series"));
+        for (int i = 0; rs != null && i < rs.length(); i++) { JSONObject r = rs.optJSONObject(i); if (r != null && r.optLong("from", 0) <= st && (best == null || r.optLong("from", 0) >= best.optLong("from", 0))) best = r; }
+        return best != null && best.optLong("at", 0) > (o == null ? -1 : o.optLong("at", 0)) ? best.optBoolean("off", false) : o != null && o.optBoolean("off", false);
+    }
+    private static boolean linkDone(JSONObject state, JSONObject lk, long t) {
+        if ("todo".equals(lk.optString("k")) && isPast(map(state, "todos").optJSONObject(lk.optString("id")), lk.optString("o"))) return true;
+        return doneAt(state, lk.optString("k"), lk.optString("id"), t);
+    }
+    static boolean startNag(JSONObject state, JSONObject e, String id, long st, JSONArray rs, boolean group) {
+        if (e.optBoolean("allDay", false) || !startNagOn(state) || dateKey(st).compareTo(NAG_FROM) < 0) return false;
+        for (int i = 0; rs != null && i < rs.length(); i++) { JSONObject r = rs.optJSONObject(i); if (r != null && (!group || "start".equals(r.optString("at"))) && r.optInt("m", 0) <= 0) return false; }
+        JSONObject c = e.optString("cal").isEmpty() ? null : mark(state, "cal:" + e.optString("cal")); if (c != null && c.optBoolean("hidden", false)) return false;
+        return !startNagOff(state, e, id, st);
+    }
     private static void remAdd(List<EvRem> out, JSONObject state, Map<String, JSONObject> lx, Map<String, JSONObject> ix, String id, JSONObject e, List<Long> starts, long lo, long hi) {
         JSONObject lk = linkOfRec(lx, e, id), g = groupOf(state, lk);
         JSONArray rs = g != null ? g.optJSONArray("rem") : remOf(ix, e, id);   // linked: the task's reminders that count from the event's start
-        if (rs == null || rs.length() == 0) return;
         long st0 = e.optLong("start", 0), len = (e.has("end") ? e.optLong("end", st0) : st0) - st0;
+        for (long st : starts) if (st > lo && st <= hi && startNag(state, e, id, st, rs, g != null)) {   // the automatic one
+            String lk0 = lk == null ? "" : lk.optString("k"); boolean task = lk0.equals("todo") || lk0.equals("habit");
+            if (task && linkDone(state, lk, st)) continue;
+            EvRem h = new EvRem(); h.id = id; h.start = st; h.end = st + len; h.at = st; h.popup = true; h.title = e.optString("title"); h.auto = task ? lk0 + ":" + lk.optString("id") : "event"; out.add(h);
+        }
+        if (rs == null) return;
         for (long st : starts) for (int i = 0; i < rs.length(); i++) {
             JSONObject r = rs.optJSONObject(i); if (r == null || (g != null && !"start".equals(r.optString("at")))) continue;
             int m = Math.max(0, r.optInt("m", 0)); long t = st - m * MIN;
@@ -1080,8 +1127,10 @@ public final class Engine {
         from = Math.max(from, to - 30 * MIN);
         List<EvRem> hits = remHits(state, gev, from, to), dh = dueHits(state, from, to);
         Map<String, Integer> rec = new HashMap<>();
-        if (!dh.isEmpty()) for (Reminder x : dueReminders(state, from, to)) rec.put(x.item.type + ":" + x.item.id, x.popup ? 2 : 1);
+        boolean autos = false; for (EvRem h : hits) if (h.auto.indexOf(':') > 0) autos = true;
+        if (!dh.isEmpty() || autos) for (Reminder x : dueReminders(state, from, to)) rec.put(x.item.type + ":" + x.item.id, x.popup ? 2 : 1);
         for (EvRem h : dh) { Integer v = rec.get(h.id); if ((v == null ? 0 : v) < (h.popup ? 2 : 1)) hits.add(h); }   // the item's Recurrent reminder goes off right now too: one is enough
+        if (autos) hits.removeIf(h -> { if (h.auto.indexOf(':') < 0) return false; Integer v = rec.get(h.auto); if (v != null && v == 2) return true; for (EvRem d : dh) if (d.id.equals(h.auto) && d.popup) return true; return false; });   // its task pops up by itself right now
         for (EvRem h : hits) {
             String key = h.id + "@" + h.start; EvRem o = by.get(key);
             if (o == null) { h.key = key; by.put(key, h); out.add(h); continue; }
@@ -1355,6 +1404,16 @@ public final class Engine {
                             .append(" rem ").append(rem).append('/').append(exp)
                             .append(" notes ").append(notes).append('/').append(expNotes)
                             .append(" items ").append(itemKeys).append('/').append(expKeys).append('\n');
+            }
+            JSONObject nf = fx.optJSONObject("nag");   // "All events start with a nag"
+            if (nf != null) {
+                JSONObject st = nf.getJSONObject("state"); JSONArray cs = nf.getJSONArray("cases");
+                for (int i = 0; i < cs.length(); i++) {
+                    JSONObject c = cs.getJSONObject(i); long now = c.getLong("now"); merge(st, c.getJSONObject("patch")); JSONObject gv = st.optJSONObject("gev");
+                    List<String> er = new ArrayList<>(); for (EvRem h : eventReminders(st, gv, now - 60000, now)) er.add(h.key + ":" + h.popup + ":" + h.m);
+                    String got = join(er), want = join(c.getJSONArray("erem")); if (!got.equals(want)) bad.append("nag ").append(i).append(' ').append(got).append(" / ").append(want).append('\n');
+                    if (nextEventReminder(st, gv, now) != c.getLong("enext")) bad.append("nag ").append(i).append(" next ").append(nextEventReminder(st, gv, now)).append(" / ").append(c.getLong("enext")).append('\n');
+                }
             }
             JSONObject sf = fx.optJSONObject("steps");
             if (sf != null) {

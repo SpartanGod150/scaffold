@@ -66,10 +66,22 @@ public class MainActivity extends Activity {
         if (overLock) { setShowWhenLocked(true); setTurnScreenOn(true); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }
     }
 
+    // One screen: a new pop-up covers the one there, which comes back when the new one closes (two events can start together).
+    private final java.util.ArrayDeque<String> waiting = new java.util.ArrayDeque<>();
+    private static boolean isPop(String m) { return "remind".equals(m) || "evremind".equals(m); }
+    void closePop() {
+        if (!isPop(mode) || waiting.isEmpty()) { finish(); return; }
+        String[] p = waiting.pop().split("\n", 2); mode = p[0]; task = p[1];   // it closes itself if it was answered meanwhile
+        if (web != null) web.evaluateJavascript("window.setMode && window.setMode('" + mode + "','" + task.replace("'", "") + "')", null);
+    }
+
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        String m0 = mode, t0 = task;
         readIntent(i);
+        if (!isPop(mode)) waiting.clear();   // Scaffold itself was opened
+        else { String now = mode + "\n" + task; waiting.remove(now); if (isPop(m0) && !now.equals(m0 + "\n" + t0)) waiting.push(m0 + "\n" + t0); }
         if (web != null) web.evaluateJavascript("window.setMode && window.setMode('" + mode + "','" + task.replace("'", "") + "')", null);
     }
 
@@ -80,7 +92,7 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (Store.now(this).lock != null) return; // stay on the lock screen
         if (!Store.now(this).notes.isEmpty()) return; // stay on the note until it is dismissed
-        if ("remind".equals(mode) || "evremind".equals(mode)) { finish(); return; }
+        if (isPop(mode)) { closePop(); return; }
         super.onBackPressed();
     }
 

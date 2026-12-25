@@ -128,7 +128,7 @@ public class Bridge {
     }
 
     @JavascriptInterface public void closeWindow() {
-        a.runOnUiThread(() -> { if ("remind".equals(a.mode) || "evremind".equals(a.mode) || "block".equals(a.mode) || "note".equals(a.mode)) a.finish(); else a.moveTaskToBack(true); });
+        a.runOnUiThread(() -> { if ("remind".equals(a.mode) || "evremind".equals(a.mode)) a.closePop(); else if ("block".equals(a.mode) || "note".equals(a.mode)) a.finish(); else a.moveTaskToBack(true); });
     }
 
     /** A pop-up or note was left alone for a minute: it closes (the screen can turn off) and its notification stays.

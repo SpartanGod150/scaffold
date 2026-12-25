@@ -715,6 +715,7 @@
     setupFirst: function () { A.newCode(); setupNext(2); },
     setupGo: function (v) { if (+v === 2 && !S.local.syncCode) return; setupNext(+v); },
     setupStrict: function () { apply(E.opPut('cfg', { id: 'strict', on: true }, by(), now())); toast('🔒 Presence features on'); setupNext(5); },
+    startNag: function () { var on = !E.startNagOn(S.state); apply(E.opPut('cfg', { id: 'evstart', on: on }, by(), now())); toast(on ? '📣 Every event starts with a nag' : 'Automatic event nags off'); },
     toggleStrict: function () {
       if (!strict()) return confirmBox('Turn on presence features?', 'Scaffold will be able to lock your devices and block apps. You can always use ⛔ Stop all.', 'Turn on', function () { apply(E.opPut('cfg', { id: 'strict', on: true }, by(), now())); toast('🔒 Presence features on'); });
       if ((S.r.lock && !S.r.paused) || E.activeMode(S.state, now(), S.r)) return toast('Can’t turn off while a lock or mode is running');
@@ -791,7 +792,7 @@
     if (lockHere) return paint(blockView(S.r.lock));
     if (S.mode === 'closeprog') return paint(closeProgView());
     if (S.mode === 'block') { S.mode = 'main'; if (PLATFORM === 'desktop') return B.closeWindow(); }
-    if (S.mode === 'evremind') { var evp = !S.r.paused && !(S.state.acks || {})['evpop:' + S.modeTask] && (/^(habit|todo):/.test(S.modeTask) ? advRemindView(S.modeTask) : evRemindView(S.modeTask)); return evp ? paint(evp) : B.closeWindow(); }
+    if (S.mode === 'evremind') { var evk = (S.state.acks || {})['evpop:' + S.modeTask], evp = !S.r.paused && !(evk && evk.at >= E.lastEventReminder(S.state, S.modeTask, now())) && (/^(habit|todo):/.test(S.modeTask) ? advRemindView(S.modeTask) : evRemindView(S.modeTask)); return evp ? paint(evp) : B.closeWindow(); }
     if (S.mode === 'remind') {
       var it = item(S.modeTask), ak = (S.state.acks || {})['pop:' + S.modeTask];
       if (!S.popAt) S.popAt = now();
@@ -1398,6 +1399,7 @@
       var e = m[k] && !m[k].del && (S.state.events || {})[k], to = e && !e.del && e.gid && e.rrule && !e.series ? 'gid:' + e.gid : ''; if (!to || m[to]) return;
       var r = Object.assign({}, m[k], { id: to }); p = mergePatch(p || {}, E.opPut('marks', r, by(), now()));
     });
+    var q = E.moveStartNags(S.state, by(), now()); if (q) p = mergePatch(p || {}, q);
     if (p) { S.undoing = true; try { apply(p); } finally { S.undoing = false; } }
   }
 
@@ -2378,6 +2380,11 @@
       '<label class="check"><button type="button" class="switch' + (stOn ? ' on' : '') + '" data-a="toggleStrict"' + (stOn && running ? ' disabled' : '') + '><i></i></button> ' + (stOn ? 'On' : 'Off') + '</label>' +
       (stOn && running ? '<p class="muted">Can’t be turned off while a lock or mode is running. ⛔ Stop all still works.</p>' : '') + '</section>';
     setGroup('setup', '🔗', 'Setup', setupSum(L), setup);
+    // ---- Events: a Nag when each one starts (user, 2026-12-25), the same on every device
+    var sn = E.startNagOn(S.state);
+    setGroup('events', '📣', 'Events', 'Start with a nag: ' + (sn ? 'on' : 'off'), '<section class="panel"><h3>📣 All events start with a nag</h3><p>A pop-up shows on every device when an event starts. All-day events don’t get one.</p>' +
+      '<label class="check"><button type="button" class="switch' + (sn ? ' on' : '') + '" data-a="startNag" aria-label="All events start with a nag"><i></i></button> ' + (sn ? 'On' : 'Off') + '</label>' +
+      '<p class="muted">To turn it off for one event, open the event and delete the reminder. Reminders you added yourself always stay.</p></section>');
     // ---- This device: start with the computer, permissions
     var dev = '';
     if (L.perms) dev += permsPanel(L);
@@ -3852,6 +3859,12 @@
       '<select class="erem-p"><option value="nudge"' + (r.push !== 'nag' ? ' selected' : '') + '>🔔 Nudge</option><option value="nag"' + (r.push === 'nag' ? ' selected' : '') + '>📣 Nag</option></select>' +
       '<span class="erem-b"><button type="button" class="x erem-dup" data-tip="Duplicate" aria-label="Duplicate reminder">' + DUP + '</button><button type="button" class="x erem-x" data-tip="Remove" aria-label="Remove reminder">✕</button></span></div>';
   }
+  // "All events start with a nag": a row like the others. Left as it is, nothing is kept; changed, it becomes the event's own reminder.
+  function autoRem(adv, ro) {
+    var h = remRow({ m: 0, push: 'nag', at: 'start' }, adv).replace('class="erem"', 'class="erem" data-auto');
+    return ro ? h.replace(/<select /g, '<select disabled ').replace(/<button type="button" class="x erem-dup".*?<\/button>/, '') : h;
+  }
+  function autoRow(row) { var a = row.querySelector('.erem-a'); return row.hasAttribute('data-auto') && row.querySelector('.erem-w').value === '0' && row.querySelector('.erem-p').value === 'nag' && (!a || a.value === 'start'); }
   // The reminder rows of an editor: add, remove, "Custom…". Read them with readRem(f).
   function wireRem(f, adv) {
     f.addEventListener('change', function (e) { if (e.target.classList.contains('erem-w')) e.target.closest('.erem').querySelector('.erem-c').style.display = e.target.value === 'custom' ? '' : 'none'; });
@@ -3871,6 +3884,7 @@
   function readRem(f) {
     var out = [];
     f.querySelectorAll('.erem').forEach(function (row) {
+      if (autoRow(row)) return;   // the automatic one isn't kept on the event
       var w = row.querySelector('.erem-w').value, m = w === 'custom' ? Math.max(1, Math.round(+row.querySelector('.u-n').value || 1)) * (+row.querySelector('.u-u').value || 1) : +w;
       var a = row.querySelector('.erem-a'), x = { m: Math.min(m, 365 * 1440), push: row.querySelector('.erem-p').value }; if (a && a.value === 'start') x.at = 'start'; out.push(x);
     });
@@ -4714,6 +4728,10 @@
     };
     var G = grpAt(link0);
     if (G && L0) { ownIs = false; own = { desc: E.stepsOf(G) ? descMd(groupHtml(G, L0.link.id, t.start)) : descOf(G), mode: G.mode || '', rem: startRem(G.rem) }; }   // what it keeps if it is unlinked
+    // The automatic Nag at the start: shown unless it was removed from this event, or the event has a reminder there already.
+    var atStart = function (list, g) { return (list || []).filter(function (r) { return !g || r.at === 'start'; }); }, has0 = function (list, g) { return atStart(list, g).some(function (r) { return !(+r.m > 0); }); };
+    var had0 = has0(G ? G.rem : rem0, !!G), auto0 = !tp && E.startNag(S.state, { id: t.id, virt: t.virt, series: isNew ? '' : t.series, cal: myCal, allDay: false }, t.id || '', isNew ? now() : t.start, atStart(G ? G.rem : rem0, !!G)), autoOn = auto0;
+    var remRows = function (list, g) { return (autoOn && !has0(list, g) ? autoRem(g, ro) : '') + list.map(function (x) { return remRow(x, g); }).join(''); };
     var orig = JSON.stringify([t.title, t.allDay, t.start, t.end, myCal, t.color || '', desc0, t.rrule || '', link0, mode0, rem0]);
     var sessBox = L0 && !ro && t.start <= now() && linkRec(L0.link) ? '<div class="sess-box"><b>Session</b>' + sessionControls({ e: t, link: L0.link, key: sk0, done: !!(ss0 && ss0.done) || E.linkDone(S.state, L0.link, t.start), tasks: (ss0 && ss0.tasks) || [] }) + '</div>' : '';
     var linkSel = function () {
@@ -4735,7 +4753,7 @@
         '<div class="field f-rdays">On <div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp rdp' + (rdays.indexOf(i) >= 0 ? ' on' : '') + '" data-rday="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
         '<div class="two f-rend"><label class="field">Ends<select name="rend"><option value="never"' + sel('never', rend) + '>Never</option><option value="until"' + sel('until', rend) + '>On a date</option><option value="count"' + sel('count', rend) + '>After…</option></select></label>' +
         '<label class="field f-runtil">Last day<input type="date" name="runtil" value="' + esc(rule && rule.until || E.dateKey(E.addDays(t.start, 30))) + '"></label><label class="field f-rcount">Times<input type="number" name="rcount" min="1" max="999" value="' + esc(rule && rule.count || 10) + '"></label></div>',
-      evRem = ro ? '' : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + (G ? normRem(G.rem) : rem0).map(function (x) { return remRow(x, !!G); }).join('') + '</div>' +
+      evRem = ro ? (auto0 && !t.allDay ? '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + remRows([], false) + '</div></div>' : '') : '<div class="field">🔔 Reminders <small>(Scaffold only: every device, not Google)</small><div class="erems">' + remRows(G ? normRem(G.rem) : rem0, !!G) + '</div>' +
         '<button type="button" class="btn sm" data-erem-add>＋ Add Event Reminder</button></div>',
       evColor = ro ? '' : '<div class="field">Color<div data-ecolor-grid></div><div class="cg-foot"><button type="button" class="btn sm cg-cal" data-ecolor-cal><i style="background:' + esc(gcal(myCal) ? calColor(gcal(myCal)) : EV_COLOR) + '"></i>Calendar color</button>' +
         '<button type="button" class="btn sm" data-ecolor-more>＋ New</button><button type="button" class="btn sm" data-ecolor-edit>Edit colors</button></div></div>',
@@ -4746,7 +4764,7 @@
       evSync = ro ? '' : t.gid ? '<p class="muted">Synced with Google Calendar.</p>' : (S.local.calUrl || (S.local.cal || {}).status ? '' : '<p class="muted">Connect Google Calendar on a computer to sync it there too.</p>');
     if (tp) { evRepeat = evMonthly = evSub = evSync = ''; if (tp.tpl.kind === 'chain') evAllDay = ''; evTimes = tplWhen(tp); }
     // Tabs (0.7.22, the user's pick; When first since 0.8.7): When · Basics · Links · Reminders · Environment (called Focus until 0.9.13; only when presence is on). A read-only event has no tabs.
-    var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view.</p>' + evTitle + evAllDay + evTimes + evDesc + evMonthly
+    var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view' + (evRem ? ', and delete its reminder' : '') + '.</p>' + evTitle + evAllDay + evTimes + evDesc + evRem + evMonthly
       : sessBox + etabs([['when', 'When'], ['basics', 'Basics'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['env', 'Environment']] : [])) +
         epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
         epane('links', linkSel()) + epane('remind', evRem) + epane('env', evMode);
@@ -4810,15 +4828,21 @@
       paintG();
       f.link.addEventListener('change', function () {
         if (!G) own = { desc: drte.value().replace(/\s+$/, ''), mode: f.emode.value, rem: readRem(f) };
+        autoOn = auto0 && (!!f.querySelector('.erem[data-auto]') || has0(readRem(f), !!G));   // deleted here: stays deleted
         G = grpAt(f.link.value);
         drte.set(G ? descOf(G) : own.desc); f.emode.value = G ? G.mode || '' : own.mode;
-        f.querySelector('.erems').innerHTML = (G ? normRem(G.rem) : own.rem).map(function (x) { return remRow(x, !!G); }).join('');
+        f.querySelector('.erems').innerHTML = remRows(G ? normRem(G.rem) : own.rem, !!G); noNag();
         paintG();
       });
     } else if (f.link && drte) f.link.addEventListener('change', function () {   // a template's event: its own copy
       var cur = drte.value().trim(); if (cur && cur !== autoDesc.trim()) return;
       autoDesc = linkDesc(f.link.value); drte.set(autoDesc);
     });
+    // All-day events don't get the automatic one: its row hides while "All day" is on.
+    var noNag = function () { var r = f.querySelector('.erem[data-auto]'); if (r) r.style.display = f.allDay && f.allDay.checked ? 'none' : ''; };
+    noNag(); if (f.allDay) f.allDay.addEventListener('change', noNag);
+    // At saving: was the one at the start (the automatic one, or one of its own) deleted? Then this event doesn't get it any more.
+    var nagGone = function () { var l = readRem(f), r = f.querySelector('.erem[data-auto]'); return !tp && E.startNagOn(S.state) && !(f.allDay && f.allDay.checked) && (auto0 || had0) && !(r && autoRow(r)) && !has0(l, !!G); };
     wireRem(f, function () { return !!G; });
     // A color changed or deleted for every event while this editor is open: this event follows too.
     var recolored = function (hex, to) {
@@ -4892,18 +4916,25 @@
         if (lv !== link0) chg.push('link');
         if (mv !== mode0) chg.push('mode');
         if (JSON.stringify(rv) !== JSON.stringify(rem0)) chg.push('rem');
+        var gone = nagGone() && !E.startNagOff(S.state, t, t.id || '', t.start), noNagOn = function (e, scope) { if (gone) apply(E.opStartNag(S.state, e, true, scope, by(), now())); };
         var save = function (scope) {
           delete c.chg;
           if (scope) { c.scope = scope; if (scope !== 'one' && t.series && !isNew) c.chg = chg; }
           if (!c.series) { if (!c.rrule) delete c.rrule; delete c.keepRule; }
-          saveG(); var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks();
+          saveG(); var patch = E.opPut('events', c, by(), now()); t.id = Object.keys(patch.events)[0]; apply(patch); saveTasks(); noNagOn({ id: t.id, virt: t.virt, series: isNew ? '' : t.series, start: t.start }, scope || 'all');
           saveMarks(c);
           S.calDay = fd.get('sdate'); if (isNew) made('calendar', t.id, S.calDay, c.link && c.link.id); else closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
         };
         var saveG = function () { var pk = function (x) { return JSON.stringify([descOf(x), x.mode || '', normRem(x.rem), x.grp || 0, x.solo || []]); }; if (ng && pk(ng) !== pk(grec)) applyNow(E.opPut(c.link.k === 'todo' ? 'todos' : 'tasks', ng, by(), now())); };
         if (changed && t.series) return scopeBox('Edit repeating event', ruleChanged || (c.cal !== myCal), save);
         if (changed) return save();
-        saveG(); saveTasks();
+        // Only the automatic reminder was deleted: the event itself isn't written, so nothing goes to Google.
+        if (gone && t.series) return scopeBox('Edit repeating event', false, function (scope) { saveG(); saveTasks(); noNagOn(t, scope); saveMarks(t); closeModal(); toast('Saved'); });
+        saveG(); saveTasks(); noNagOn(t, 'all');
+      }
+      if (ro && nagGone()) {
+        var offRo = function (scope) { apply(E.opStartNag(S.state, t, true, scope, by(), now())); saveMarks(t); closeModal(); toast('Saved'); };
+        return t.series ? scopeBox('Edit repeating event', false, offRo) : offRo('all');
       }
       saveMarks(t);
       closeModal(); toast(isNew ? '📅 Event added' : 'Saved');
@@ -4972,7 +5003,7 @@
     var c = patch.cfg || {}, nag = false, nudge = false;
     if (c.strict && c.strict.on) askPerms('presence', ['usage', 'overlay'], 'To lock your devices and block apps, Scaffold needs:');
     ['tasks', 'todos'].forEach(function (m) { Object.keys(patch[m] || {}).forEach(function (id) { var t = patch[m][id]; if (!t || t.del) return; var pu = E.pushOf(t, m === 'tasks' ? 'habit' : 'todo'); if (pu === 'nag') nag = true; else if (pu === 'nudge') nudge = true; (t.rem || []).forEach(function (r) { if (r.push === 'nag') nag = true; else nudge = true; }); }); });
-    Object.keys(patch.events || {}).forEach(function (id) { var e = patch.events[id]; if (!e || e.del || !e.rem) return; e.rem.forEach(function (r) { if (r.push === 'nag') nag = true; else nudge = true; }); });
+    Object.keys(patch.events || {}).forEach(function (id) { var e = patch.events[id]; if (!e || e.del) return; if (!e.allDay && E.startNagOn(S.state)) nag = true; (e.rem || []).forEach(function (r) { if (r.push === 'nag') nag = true; else nudge = true; }); });
     if (Object.keys(patch.notes || {}).some(function (id) { var n = patch.notes[id]; return n && !n.del; })) askPerms('notes', ['overlay', 'fullScreen', 'notifications'], 'For notes that pop up over other apps, Scaffold needs:');
     if (nag) askPerms('nag', ['fullScreen', 'overlay', 'notifications', 'exactAlarm'], 'For pop-ups that take over the screen, Scaffold needs:');
     else if (nudge) askPerms('remind', ['notifications', 'exactAlarm'], 'For reminders on time, Scaffold needs:');

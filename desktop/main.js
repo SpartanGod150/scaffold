@@ -328,8 +328,13 @@ function watchLoad(win, mode) {
   arm();
 }
 
+let popNow = null, popWait = [];
 function showPopup(taskId, mode) {
   mode = mode || 'remind';
+  // One window: a new pop-up covers the one on screen, which comes back when the new one closes (two events can start together).
+  popWait = popWait.filter((p) => p.id !== taskId || p.mode !== mode);
+  if (popupWin && !popupWin.isDestroyed() && popNow && (popNow.id !== taskId || popNow.mode !== mode)) popWait.push(popNow);
+  popNow = { id: taskId, mode, at: Date.now() };
   if (popupWin && !popupWin.isDestroyed()) { loadUI(popupWin, mode, taskId); popupWin.show(); popupWin.focus(); return; }
   const d = screen.getPrimaryDisplay().workArea;
   popupWin = new BrowserWindow({ width: 440, height: 460, x: Math.round(d.x + (d.width - 440) / 2), y: Math.round(d.y + (d.height - 460) / 2), frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: true, backgroundColor: '#0f1117', show: false, webPreferences: webPrefs() });
@@ -337,7 +342,16 @@ function showPopup(taskId, mode) {
   popupWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   loadUI(popupWin, mode, taskId);
   popupWin.once('ready-to-show', () => { popupWin.show(); popupWin.focus(); });
-  popupWin.on('closed', () => { popupWin = null; });
+  popupWin.on('closed', () => { popupWin = null; popNow = null; if (!quitting) setTimeout(nextPopup, 150); });
+}
+// The one that was covered, unless it was answered meanwhile (here or on another device).
+function nextPopup() {
+  if (popupWin || !popWait.length) return;
+  const p = popWait.pop(), full = Object.assign({}, state, { gev }), r = Engine.compute(full, Date.now());
+  if (r.paused || r.lock) { popWait = []; return; }
+  const ack = (state.acks || {})[(p.mode === 'evremind' ? 'evpop:' : 'pop:') + p.id], it = p.mode === 'remind' && r.items.find((i) => i.id === p.id);
+  if ((ack && ack.at >= p.at - 60000) || (p.mode === 'remind' && (!it || it.done))) return nextPopup();
+  showPopup(p.id, p.mode);
 }
 
 function showNoteWin(notes) {

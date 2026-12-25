@@ -1026,6 +1026,55 @@
     var L = ix['i:' + (e.virt || id)] || (e.gid && ix['g:' + e.gid]) || (e.series && ix['g:' + e.series]);
     return L ? L.rem : (e.grem || []);   // grem: stored on the Google event itself
   }
+  // "All events start with a nag" (user, 2026-12-25; cfg.evstart, on unless switched off): an event has a Nag at its start without anything
+  // being kept on it. Not all-day events, nothing before the day this came, not calendars that are hidden. Removing it from an event is kept
+  // in marks, never on the event (so nothing goes to Google): 'nst:i:'+id for one event, 'nst:g:'+series for a repeating one, with rules
+  // [{ from, off, at }]: the last rule from <= start counts. Of the two, the one set last wins.
+  var NAG_FROM = '2026-12-25';
+  function startNagOn(state) { var c = (state.cfg || {}).evstart; return !(c && !c.del && c.on === false); }
+  function nstRules(state, series) {
+    var m = state.marks || {}, ok = function (k) { var r = m['nst:g:' + k]; return r && !r.del && r.rules ? r.rules : null; }, r = ok(series), ev = state.events || {};
+    // Google calls the new part of a split series <old id>_R<date>; one made here before Google had it is known by its own record.
+    for (var s = series, n = 0; !r && n < 10; n++) {
+      var up = s.replace(/_R\d{8}(T\d{6}Z?)?$/, ''), from = '';
+      if (up === s) Object.keys(ev).some(function (id) {
+        var e = ev[id]; if (!e || e.del || e.gid !== s) return false;
+        if (e.rrule && !e.series) { var o = m['nst:i:' + id]; if (o && !o.del) r = [{ from: 0, off: !!o.off, at: o.at || 0 }]; return !!r; }
+        if (e.scope === 'following' && e.series && e.series !== s) { from = e.series; return true; }
+        return false;
+      });
+      if (r) return r;
+      s = up !== s ? up : from; if (!s) return null;
+      r = ok(s);
+    }
+    return r;
+  }
+  function startNagOff(state, e, id, st) {
+    var o = (state.marks || {})['nst:i:' + (e.virt || id)], off = !!(o && !o.del && o.off), at0 = o && !o.del ? o.at || 0 : -1;
+    var best = null; if (e.series) (nstRules(state, e.series) || []).forEach(function (r) { if (r.from <= st && (!best || r.from >= best.from)) best = r; });
+    return best && (best.at || 0) > at0 ? !!best.off : off;
+  }
+  // rs: the event's own reminders that count from its start. One at the start already: that one is enough.
+  function startNag(state, e, id, st, rs) {
+    if (e.allDay || !startNagOn(state) || dateKey(st) < NAG_FROM || (rs || []).some(function (r) { return !(+r.m > 0); })) return false;
+    var c = e.cal && (state.marks || {})['cal:' + e.cal]; if (c && !c.del && c.hidden) return false;
+    return !startNagOff(state, e, id, st);
+  }
+  // Removes the automatic Nag from an event, or gives it back. scope (repeating events): 'one' | 'following' | 'all'.
+  function opStartNag(state, e, off, scope, by, now) {
+    if (!e.series || scope === 'one') return opPut('marks', { id: 'nst:i:' + (e.virt || e.id), off: !!off, at: now }, by, now);
+    var from = scope === 'following' ? e.start : 0, rules = (from && nstRules(state, e.series) || []).filter(function (r) { return r.from < from; });
+    return opPut('marks', { id: 'nst:g:' + e.series, rules: rules.concat([{ from: from, off: !!off, at: now }]) }, by, now);
+  }
+  // Marks that hang on a record Scaffold may clean up later get one under the series' own name.
+  function moveStartNags(state, by, now) {
+    var ev = state.events || {}, m = state.marks || {}, p = null, some = Object.keys(m).some(function (k) { return k.indexOf('nst:') === 0; });
+    if (some) Object.keys(ev).forEach(function (id) {
+      var e = ev[id]; if (!e || e.del || !e.gid || m['nst:g:' + e.gid] || !((e.rrule && !e.series) || (e.scope === 'following' && e.series && e.series !== e.gid))) return;
+      var r = nstRules(state, e.gid); if (r) (p = p || { marks: {} }).marks['nst:g:' + e.gid] = opPut('marks', { id: 'nst:g:' + e.gid, rules: r }, by, now).marks['nst:g:' + e.gid];
+    });
+    return p;
+  }
   // Every reminder moment in (lo, hi]: { id, start, end, at, m, popup, title, allDay }. Scaffold's records count until this
   // device has read Google after they were pushed; Google's copies count otherwise.
   function remHits(state, lo, hi) {
@@ -1034,8 +1083,12 @@
     function add(id, e, starts) {
       var L = linkOf(lx, e), g = L && groupOf(state, L.link), len = (e.end || e.start) - e.start;
       var rs = g ? (g.rem || []).filter(function (r) { return r.at === 'start'; }) : remOf(ix, e, id);   // linked: the task's reminders that count from the event's start
-      if (!rs || !rs.length) return;
       starts.forEach(function (st) {
+        if (st > lo && st <= hi && startNag(state, e, id, st, rs)) {   // the automatic one
+          var lk = L && (L.link.k === 'todo' || L.link.k === 'habit') ? L.link : null;
+          if (!(lk && linkDone(state, lk, st))) out.push({ id: id, start: st, end: st + len, at: st, m: 0, popup: true, title: e.title || '', allDay: false, auto: lk ? lk.k + ':' + lk.id : 'event' });
+        }
+        if (!rs) return;
         rs.forEach(function (r) {
           var m = Math.max(0, +r.m || 0), t = st - m * MIN;
           if (t > lo && t <= hi && !(g && doneAt(state, L.link.id, st))) out.push({ id: id, start: st, end: st + len, at: t, m: m, popup: r.push === 'nag', title: e.title || '', allDay: !!e.allDay });
@@ -1094,9 +1147,12 @@
     var by = {}, out = [];
     from = Math.max(from, to - 30 * MIN);
     var dh = dueHits(state, from, to), rec = {};
-    if (dh.length) dueReminders(state, from, to).forEach(function (x) { rec[x.item.type + ':' + x.id] = x.popup ? 2 : 1; });
+    var hits = remHits(state, from, to), autos = hits.some(function (h) { return h.auto && h.auto !== 'event'; });
+    if (dh.length || autos) dueReminders(state, from, to).forEach(function (x) { rec[x.item.type + ':' + x.id] = x.popup ? 2 : 1; });
     dh = dh.filter(function (h) { return (rec[h.id] || 0) < (h.popup ? 2 : 1); });   // the item's Recurrent reminder goes off right now too: one is enough
-    remHits(state, from, to).concat(dh).forEach(function (h) {
+    // the event's task pops up by itself right now: no second one for its event
+    if (autos) hits = hits.filter(function (h) { return !h.auto || h.auto === 'event' || !(rec[h.auto] === 2 || dh.some(function (d) { return d.id === h.auto && d.popup; })); });
+    hits.concat(dh).forEach(function (h) {
       var k = h.id + '@' + h.start, o = by[k];
       if (!o) { h.key = k; by[k] = h; out.push(h); return; }
       if (h.popup) o.popup = true;
@@ -1110,6 +1166,12 @@
     if (state.pause && state.pause.on) return 0;
     var best = 0;
     remHits(state, now, now + DAY).concat(dueHits(state, now, now + DAY)).forEach(function (h) { if (!best || h.at < best) best = h.at; });
+    return best;
+  }
+  // When the pop-up `key` (id@start) last had a reason to show: closing an earlier one ("in 15 min") doesn't close the one at the start.
+  function lastEventReminder(state, key, now) {
+    var best = 0, kind = /^(habit|todo):/.test(key), from = now - 8 * DAY;
+    (kind ? dueHits(state, from, now) : remHits(state, from, now)).forEach(function (h) { if (h.id + '@' + h.start === key && h.popup && h.at > best) best = h.at; });
     return best;
   }
   function remLead(m) {
@@ -1447,7 +1509,7 @@
     MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
     fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
-    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
+    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, startNagOn: startNagOn, startNag: startNag, startNagOff: startNagOff, opStartNag: opStartNag, moveStartNags: moveStartNags, lastEventReminder: lastEventReminder, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     noteTitle: noteTitle, stepText: stepText, startOf: startOf, newStarts: newStarts, nextStart: nextStart, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, wholeDay: wholeDay, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,
