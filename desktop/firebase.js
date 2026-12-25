@@ -9,7 +9,7 @@ const KEEP = 24 * 3600e3;
 // Some networks (school / office Wi-Fi, often the ones that block ntfy) hold back streaming answers: the connection opens
 // but nothing comes through, so it times out and starts over, again and again. When that happens Scaffold asks Firebase
 // every few seconds instead (polling) for a while, then tries the stream again.
-const FIRST_EVENT_MS = 15000, POLL_MS = 4000, POLL_FOR = 15 * 60000, IDLE_MS = 70000;
+const FIRST_EVENT_MS = 15000, POLL_MS = 4000, POLL_FOR = 15 * 60000, IDLE_MS = 45000;
 
 function req(method, url, body) {
   return new Promise((resolve, reject) => {
@@ -31,12 +31,20 @@ class FirebaseChannel {
   start() { this._listen(); this.cleanT = setInterval(() => this._clean(), 3600e3); setTimeout(() => this._clean(), 60000); }
   stop() { this.alive = false; if (this.req) this.req.destroy(); clearTimeout(this.reconT); clearInterval(this.cleanT); clearTimeout(this.flushT); clearTimeout(this.firstT); clearTimeout(this.pollT); }
 
+  reconnect() {
+    if (!this.alive) return;
+    this.pollUntil = 0; this.drops = []; this.backoff = 0; clearTimeout(this.pollT); clearTimeout(this.firstT); clearTimeout(this.reconT);
+    const old = this.req; this.req = null; if (old) { old.removeAllListeners('error'); old.on('error', () => {}); old.destroy(); }
+    this.ok = false; this.reconT = setTimeout(() => this._listen(), 300);
+  }
+
   _listen() {
     if (!this.alive) return;
     if (Date.now() < this.pollUntil) return this._poll();
     const since = Math.max(this.o.since || 0, Date.now() - 12 * 3600e3) - 60000;   // a minute of overlap; duplicates are skipped
     const u = new URL(this.path('?orderBy=' + encodeURIComponent('"t"') + '&startAt=' + since));
-    this.req = https.get({ hostname: u.hostname, path: u.pathname + u.search, headers: { Accept: 'text/event-stream', 'User-Agent': 'Scaffold' } }, (res) => {
+    const mine = this.req = https.get({ hostname: u.hostname, path: u.pathname + u.search, headers: { Accept: 'text/event-stream', 'User-Agent': 'Scaffold' } }, (res) => {
+      if (mine !== this.req) { res.destroy(); return; }   // replaced by reconnect()
       if (res.statusCode === 307 && res.headers.location) { res.resume(); this.o.base = new URL(res.headers.location).origin; return this._retry('redirect', 0); }
       if (res.statusCode !== 200) { res.resume(); return this._retry('Firebase ' + res.statusCode); }
       // Connected only once the first event arrives (Firebase sends one right away); silence means the network holds it back.
@@ -47,16 +55,17 @@ class FirebaseChannel {
       let buf = '';
       res.setEncoding('utf8');
       res.on('data', (c) => {
+        if (mine !== this.req) return;
         if (!got) { got = true; clearTimeout(this.firstT); this.ok = true; this.backoff = 2000; this.o.onStatus('connected'); }
         buf += c; let i;
         while ((i = buf.indexOf('\n\n')) >= 0) { const block = buf.slice(0, i); buf = buf.slice(i + 2); this._event(block); }
       });
-      const dropped = (why) => { clearTimeout(this.firstT); if (got) this._dropped(Date.now() - opened); this._retry(why); };
+      const dropped = (why) => { if (mine !== this.req) return; clearTimeout(this.firstT); if (got) this._dropped(Date.now() - opened); this._retry(why); };
       res.on('end', () => dropped('reconnecting'));
       res.on('error', (e) => dropped(e.message));
     });
-    this.req.setTimeout(IDLE_MS, () => this.req.destroy(new Error('timeout')));   // Firebase sends keep-alives every ~30 s
-    this.req.on('error', (e) => this._retry(e.message));
+    mine.setTimeout(this.o.idleMs || IDLE_MS, () => mine.destroy(new Error('timeout')));   // Firebase sends keep-alives every ~30 s
+    mine.on('error', (e) => { if (mine === this.req) this._retry(e.message); });
   }
   // A stream that keeps dying young (3 times within 10 min, each under 2 min) gets the polling treatment too.
   _dropped(lived) {
@@ -84,7 +93,7 @@ class FirebaseChannel {
     this.ok = false; this.o.onStatus('offline (' + why + ')');
     clearTimeout(this.reconT);
     this.reconT = setTimeout(() => this._listen(), wait === undefined ? this.backoff : wait);
-    this.backoff = Math.min(30000, this.backoff * 2);
+    this.backoff = Math.min(30000, Math.max(1000, this.backoff * 2));
   }
   _event(block) {
     let ev = '', data = '';

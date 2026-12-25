@@ -25,6 +25,7 @@
       "updater.js",
       "keepalive.js",
       "main.js",
+      "disk.js",
       "preload.js",
       "toast.js",
       "toast-preload.js",

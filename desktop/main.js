@@ -1,6 +1,7 @@
 /* Scaffold desktop (Mac + Windows): tray app that reminds, pops up, locks the screen and syncs with every other device. */
-const { app, session, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, globalShortcut, nativeImage, dialog, shell, powerMonitor } = require('electron');
+const { app, session, BrowserWindow, Tray, Menu, Notification, ipcMain, screen, globalShortcut, nativeImage, dialog, shell, powerMonitor, net } = require('electron');
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const crypto = require('crypto');
 const Engine = require('./ui/engine.js');
@@ -13,6 +14,7 @@ const WebPush = require('./webpush.js');
 let GBridge; try { GBridge = require('../shared/gbridge.js'); } catch (e) { GBridge = require('./ui/gbridge.js'); }   // packaged app: copied into ui/
 const Toast = require('./toast.js');
 const Updater = require('./updater.js');
+const Disk = require('./disk.js');
 const KeepAlive = require('./keepalive.js');
 const UPDATE_CFG = (() => { try { return require('./ui/update.json'); } catch (e) { return {}; } })();
 
@@ -37,7 +39,7 @@ if (GOT_LOCK && process.platform === 'win32' && !process.env.SCAFFOLD_DATA) {
   ['GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'Code Cache'].forEach((n) => { try { fs.rmSync(path.join(DATA, n), { recursive: true, force: true }); } catch (e) {} });
 }
 const STATE_F = path.join(DATA, 'state.json');
-const LOCAL_F = path.join(DATA, 'local.json');
+const LOCAL_F = path.join(DATA, 'local.json'), LINK_F = path.join(DATA, 'link.json');
 const STOP_F = path.join(DATA, 'STOP');           // creating this file triggers an emergency stop (escape hatch)
 // Always on: after "Quit Scaffold" it stays off until opened by hand; automatic starts (login, keep-alive) see quit.flag and leave.
 const KA = KeepAlive.flags(DATA);
@@ -54,13 +56,13 @@ const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 
 
 let state, local, tray, mainWin, popupWin, noteWin, waWin, lockWin, closeWin, coverWin, blockedWin, guard = null, sync = null;
 
-function readJSON(f, d) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return d; } }
-function writeJSON(f, v) { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(v)); fs.renameSync(f + '.tmp', f); } catch (e) { console.error(e); } }
-function saveState() { writeJSON(STATE_F, state); }
+function readJSON(f, d) { return Disk.read(f) || d; }
+function writeJSON(f, v, bakMs) { Disk.write(f, v, bakMs !== undefined, bakMs); }   // bakMs: how often its spare copy is refreshed
+function saveState() { writeJSON(STATE_F, state, 10 * 60000); }
 // This device's own copy of Google Calendar (never synced; every device pulls it).
 const GEV_F = path.join(DATA, 'gcal.json');
 let gev = {};
-function saveLocal() { writeJSON(LOCAL_F, local); }
+function saveLocal() { writeJSON(LOCAL_F, local, 10 * 60000); Disk.saveLink(LINK_F, local); }
 function E_MAPS_FIX() { Engine.MAPS.forEach((m) => { state[m] = state[m] || {}; }); }
 function rec(id) { return (state.tasks || {})[id] || (state.todos || {})[id] || {}; }
 
@@ -86,8 +88,9 @@ function loadAll() {
     syncCode: '', since: '', autostart: true, frozen: {},
     lastCheck: Date.now(), lastSnapSeen: 0, firstRun: true,
     vaultPath: '', vaultSig: '', ticked: {}, calUrl: '', calSecret: crypto.randomBytes(18).toString('hex'), calMap: {}
-  }, readJSON(LOCAL_F, {}));
+  }, Disk.readLocal(LOCAL_F, LINK_F));
   local.hw = hw;
+  if (Disk.restored.has(STATE_F)) { local.since = ''; local.fbSince = 0; }   // an older copy: ask the other devices for everything again
   E_MAPS_FIX();
   saveLocal();
 }
@@ -135,6 +138,26 @@ function startSync() {
   });
   sync.start();
   setTimeout(() => { shareRelay(); maybeSnapshot(true); }, 4000);
+}
+// Another network (Wi-Fi changed, cable in or out, back from no network): the old connections are dead but look open for a
+// minute or more, so open new ones right away.
+let netSig = null;
+function netWatch() {
+  const nets = os.networkInterfaces(), sig = Object.keys(nets).sort().map((n) => (nets[n] || []).filter((a) => !a.internal && (a.family === 'IPv4' || a.family === 4)).map((a) => n + a.address).join()).filter(Boolean).join('|');
+  if (netSig !== null && sig !== netSig && sig && sync) sync.reconnect();
+  netSig = sig;
+}
+// Never disconnected in silence: a computer that used to sync and has no code any more (not by the Disconnect button), or that
+// has reached no other device for 30 min with the network on, says so. Again every 3 h while it lasts.
+let linkSaid = 0, linkOkAt = Date.now();
+function linkWatch() {
+  const now = Date.now(), up = /^connected/.test((local.sync && local.sync.status) || '');
+  if (up || !net.isOnline()) { linkOkAt = now; if (up) linkSaid = 0; return; }
+  const others = Object.values(state.devs || {}).some((d) => d && !d.del && d.id && String(d.id).split('#')[0] !== local.deviceId && d.ts > now - 14 * 864e5);
+  const lost = !local.syncCode && !local.syncOff && others, stuck = !!local.syncCode && now - linkOkAt > 30 * 60000;
+  if ((!lost && !stuck) || now - linkSaid < 3 * 3600e3) return;
+  linkSaid = now;
+  notify('⚠️ This computer is not connected to your other devices', lost ? 'To connect it again: on another device, Settings → Setup → Add a device. Then type its code here, in Settings → Setup.' : 'Changes made here and on your other devices don\u2019t reach each other. Scaffold keeps trying.');
 }
 // Google backup mailbox (the calendar script): this computer's own link, else the one another device shared.
 function relayCfg() {
@@ -588,7 +611,7 @@ ipcMain.on('set-local', (e, k, v) => {
   local[k] = JSON.parse(v); saveLocal();
   if (k === 'vaultPath') { local.vaultSig = ''; vaultFiles = null; scanVault(); }
   if (k === 'calUrl') { local.cal = { status: local.calUrl ? 'connecting…' : '' }; local.calMap = {}; runCal(); shareRelay(); }
-  if (k === 'syncCode') { local.since = ''; startSync(); }
+  if (k === 'syncCode') { local.since = ''; local.fbSince = 0; local.syncOff = !local.syncCode; saveLocal(); startSync(); }   // syncOff: disconnected on purpose
   if (k === 'deviceId') { local.catSig = ''; startSync(); setTimeout(publishCatalog, 5000); setTimeout(heartbeat, 6000); }
   if (k === 'autostart') setAutostart(local.autostart);
   notifyUI();
@@ -777,6 +800,8 @@ app.whenReady().then(() => {
     setTimeout(heartbeat, 30000); setInterval(heartbeat, 6 * 3600e3);
   });
   setInterval(() => safe('evaluate', evaluate), 5000);
+  setInterval(() => safe('net', netWatch), 5000);
+  setTimeout(() => safe('link', linkWatch), 25000); setInterval(() => safe('link', linkWatch), 60000);
   safe('evaluate', () => { evaluate(); updateTray(); });
   setInterval(() => safe('snapshot', () => maybeSnapshot(false)), 15 * 60000);
   setTimeout(scanVault, 3000);

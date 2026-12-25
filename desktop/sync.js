@@ -40,6 +40,8 @@ class Sync {
     const fb = () => { try { this._fbStart(); } catch (e) { console.error('firebase', e); } };
     fb(); this.fbT = setInterval(fb, 30000);
   }
+  /** The network changed: drop the old connections now instead of waiting for them to time out. */
+  reconnect() { if (!this.alive) return; this.backoff = 0; if (this.req) this.req.destroy(); clearTimeout(this.reconT); this.reconT = setTimeout(() => this._connect(), 300); if (this.fb) this.fb.reconnect(); }
   stop() { this.alive = false; if (this.req) this.req.destroy(); clearTimeout(this.retryT); clearTimeout(this.reconT); clearInterval(this.gT); clearInterval(this.fbT); if (this.fb) this.fb.stop(); }
 
   // ---- Firebase: the main channel once its address is known (opts.firebase() -> base URL). ntfy and the Google
@@ -120,7 +122,7 @@ class Sync {
     this.status('offline (' + why + ')');
     clearTimeout(this.reconT);
     this.reconT = setTimeout(() => this._connect(), this.backoff);
-    this.backoff = Math.min(60000, this.backoff * 2);
+    this.backoff = Math.min(60000, Math.max(1000, this.backoff * 2));
   }
   _line(line) {
     if (!line.trim()) return;
