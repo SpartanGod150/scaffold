@@ -4769,7 +4769,7 @@
     // Tabs (0.7.22, the user's pick; When first since 0.8.7): When · Basics · Links · Reminders · Environment (called Focus until 0.9.13; only when presence is on). A read-only event has no tabs.
     var evBody = ro ? '<p class="muted">This calendar is read-only. Here you can only choose whether it shows in the month view' + (evRem ? ', and delete its reminder' : '') + '.</p>' + evTitle + evAllDay + evTimes + evDesc + evRem + evMonthly
       : sessBox + etabs([['when', 'When'], ['basics', 'Basics'], ['links', 'Links'], ['remind', 'Reminders']].concat(strict() ? [['env', 'Environment']] : [])) +
-        epane('basics', evTitle + evCal + evColor + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
+        epane('basics', '<div class="ev-tcc"><div>' + evTitle + evCal + '</div>' + evColor + '</div>' + evDesc + evMonthly + evSub + evSync, true) + epane('when', evAllDay + evTimes + evRepeat) +
         epane('links', linkSel()) + epane('remind', evRem) + epane('env', evMode);
     // The event page (user, 2026-12-23): a preview of the day, with Reminders under it, on the left; the tabs on the right. Not for a template's event: it has no date.
     if (!tp) evBody = (ro ? '<div class="etab">' + evBody + '</div>' : evBody) + '<div class="ev-side"><div class="ev-day"></div><div class="ev-rem"></div></div>';
@@ -4853,7 +4853,7 @@
       if (!isNew && colorHex(t.color) === hex) { t.color = to; var o = JSON.parse(orig); o[5] = to; orig = JSON.stringify(o); }
     };
     var gridBox = f.querySelector('[data-ecolor-grid]'), calBtn = f.querySelector('[data-ecolor-cal]');
-    var grid = gridBox && colorGrid(gridBox, { avoid: t.id, cur: function () { return color; }, recolored: recolored, pick: function (k) { color = k; }, drawn: function () { calBtn.classList.toggle('on', !color); if (evd) evd(); } });
+    var grid = gridBox && colorGrid(gridBox, { small: true, avoid: t.id, cur: function () { return color; }, recolored: recolored, pick: function (k) { color = k; }, drawn: function () { calBtn.classList.toggle('on', !color); if (evd) evd(); } });
     f.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-ecolor-cal')) { color = ''; grid.draw(); }
@@ -5523,19 +5523,34 @@
   }
   // The color grid (event and note editors, and "Edit colors"): drag a box to move it, ✕ deletes the color. Clicking picks it
   // (o.pick) or changes it on every event or note (no o.pick). o.pal = whose colors. The first rows show; "Expand" shows the rest.
+  // Small boxes in a row: as many as fit, or a few less when that would leave one or two alone on the last row (17 with room for 8 → 6, 6, 5).
+  function gridCols(n, max) {
+    if (n <= max) return Math.max(1, n);
+    for (var c = max, best = max, b = 0; c >= Math.max(3, Math.ceil(max * .7)); c--) { var r = (n % c || c) / c; if (r >= .5) return c; if (r > b) { b = r; best = c; } }
+    return best;
+  }
   function colorGrid(host, o) {
-    var open = false, d = null, dropped = 0, P = o.pal || EV_PAL;
+    var open = !!o.small, d = null, dropped = 0, P = o.pal || EV_PAL;
     host.classList.add('cg');
     function draw() {
-      var L = P.list(), cur = o.cur ? colorHex(o.cur()) : '';
+      var L = P.list(), cur = o.cur ? colorHex(o.cur()) : '', g0 = host.querySelector('.cg-g'), top = g0 ? g0.scrollTop : null;
       if (cur && !L.some(function (k) { return colorHex(k) === cur; })) L.unshift(cur);
       var more = L.length - P.max;
       host.innerHTML = '<div class="cg-g">' + L.map(function (k, i) {
         var h = colorHex(k);
         return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= P.max && !open ? ' hidden' : '') + ' data-tip="' + esc(P.id === 'noteColors' ? P.show(h) : GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(P.show(h)) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
-      }).join('') + '</div>' + (more > 0 ? '<button type="button" class="cg-more">' + (open ? 'Collapse' : 'Expand · ' + more + ' more') + '</button>' : '') + (L.length ? '' : '<p class="muted">No colors on the list.</p>');
+      }).join('') + '</div>' + (more > 0 && !o.small ? '<button type="button" class="cg-more">' + (open ? 'Collapse' : 'Expand · ' + more + ' more') + '</button>' : '') + (L.length ? '' : '<p class="muted">No colors on the list.</p>');
+      if (o.small) fit(top);
       if (o.drawn) o.drawn();
     }
+    // o.small (event editor, user, 2026-12-25): small boxes beside the title and calendar. Up to 3 rows, more scroll inside.
+    function fit(top) {
+      var g = host.querySelector('.cg-g'), w = host.clientWidth - 6; if (!g || w < 60) return;
+      g.style.setProperty('--n', gridCols(g.children.length, Math.floor((w + 4) / 35)));
+      var on = g.querySelector('.on'); if (top != null) g.scrollTop = top;
+      if (on && (on.offsetTop + on.offsetHeight > g.scrollTop + g.clientHeight || on.offsetTop < g.scrollTop)) g.scrollTop = on.offsetTop - 6;
+    }
+    if (o.small) { host.classList.add('small'); if (window.ResizeObserver) { var seen = 0; new ResizeObserver(function () { if (host.clientWidth !== seen) { seen = host.clientWidth; fit(); } }).observe(host); } }
     var changed = function () { draw(); if (o.changed) o.changed(); };
     var recolor = function (h, to) { var clean = edBase && !edDirty(); changeColor(h, to, o); changed(); if (clean) edBase.sig = edSig(edBase.f); };   // saved already: nothing to discard in the editor behind
     var act = function (box) {
