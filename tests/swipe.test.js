@@ -16,4 +16,9 @@ const q = app.slice(app.indexOf('  function wireQuick('), app.indexOf('  // ----
 ok(q.includes('if (desk && d.hit) { eatClick(); end(true); }'), 'computers: opens at the eye'); ok(q.includes('desk = !isMobile()'), 'the phone and the tablet keep the drop');
 ok(q.includes('lostpointercapture') && q.includes('!e.buttons') && q.includes('!b.isConnected'), 'a release that is never seen ends the drag');
 ok(/\.qa\.ph \.qa-in \{ --u: calc\(min\(84vw, 340px, 100vh - 230px\) \* \.8\)/.test(css), 'the phone: 20% smaller as one');
+// Phone tweaks follow the device, not the width, so the tablet has them (user, 2026-12-25). .cal-grid's small day marks (700 px) and tiny phones (380 px) are about room.
+const widths = [...css.matchAll(/@media \(max-width: (\d+)px\)/g)].map((m) => +m[1]).filter((w) => w > 380 && w < 700);
+same(widths, [], 'a phone rule under a width: put it under :where(.w520) or :where(.w560)');
+ok(/:where\(\.w560\) \.ch-a \.cal-bar/.test(css) && /:where\(\.w520\) \.erem/.test(css), 'marked rules');
+ok(app.includes("toggle('w' + w, isMobile() || matchMedia('(max-width: '"), 'every mobile device, and narrow windows on computers');
 console.log(n + ' swipe and quick access checks passed');

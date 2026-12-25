@@ -364,18 +364,16 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .pair input, .pair select { width: auto; min-width: 0; padding: 9px 8px; }
 .pair input[type=number] { width: 58px; }
 .pair span { color: var(--mute); font-weight: 400; }
-@media (max-width: 520px) {
-  .note-when { gap: 0 8px; }
-  .note-when { flex-wrap: nowrap; }
-  .note-when .field { flex: 0 0 auto; min-width: 0; }
-  .note-when .field + .field { flex: 1 1 auto; }
-  .pair { gap: 3px; }
-  .pair input, .pair select { padding: 9px 5px; font-size: 15px; }
-  .pair input[type=number] { width: 40px; }
-  .pair input[type=time] { flex: 1 1 0; width: 0; min-width: 76px; max-width: 120px; font-size: 14px; -webkit-appearance: none; appearance: none; text-align: center; }
-  .pair input[type=time]::-webkit-calendar-picker-indicator { display: none; }
-  .pair select { width: 70px; }
-}
+:where(.w520) .note-when { gap: 0 8px; }
+:where(.w520) .note-when { flex-wrap: nowrap; }
+:where(.w520) .note-when .field { flex: 0 0 auto; min-width: 0; }
+:where(.w520) .note-when .field + .field { flex: 1 1 auto; }
+:where(.w520) .pair { gap: 3px; }
+:where(.w520) .pair input, :where(.w520) .pair select { padding: 9px 5px; font-size: 15px; }
+:where(.w520) .pair input[type=number] { width: 40px; }
+:where(.w520) .pair input[type=time] { flex: 1 1 0; width: 0; min-width: 76px; max-width: 120px; font-size: 14px; -webkit-appearance: none; appearance: none; text-align: center; }
+:where(.w520) .pair input[type=time]::-webkit-calendar-picker-indicator { display: none; }
+:where(.w520) .pair select { width: 70px; }
 
 /* ---- v0.4.6: calendar month / week / day ---- */
 .cal-top { margin-bottom: 6px; }
@@ -505,7 +503,7 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 /* v0.4.11: deadlines, reminder window, designated periods, sessions */
 .levels.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .levels.three .lvl { flex-direction: column; align-items: flex-start; gap: 4px; }
-@media (max-width: 520px) { .levels.three { grid-template-columns: 1fr; } .levels.three .lvl { flex-direction: row; align-items: center; } }
+:where(.w520) .levels.three { grid-template-columns: 1fr; } :where(.w520) .levels.three .lvl { flex-direction: row; align-items: center; }
 .dl-top { align-items: end; }
 .dl-top > .field { margin: 12px 0 6px; }
 .dl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
@@ -562,7 +560,7 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .why-also { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.12); } .why-also small { display: block; color: #b9c0d6; } .why-o { display: flex; gap: 8px; margin-top: 6px; padding-left: 8px; border-left: 3px solid var(--c); }
 .block .why { flex-shrink: 0; }
 .pill { white-space: nowrap; }
-@media (max-width: 560px) { .pill.mode-chip small { display: none; } .brand { font-size: 0; gap: 0; } .brand .logo { width: 34px; height: 34px; } }
+:where(.w560) .pill.mode-chip small { display: none; } :where(.w560) .brand { font-size: 0; gap: 0; } :where(.w560) .brand .logo { width: 34px; height: 34px; }
 
 /* v0.5.2: multi-day bars, Google-style overlaps, Sunday weeks */
 .cv-alls { row-gap: 2px; }
@@ -592,7 +590,7 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .erem .erem-x, .erem .erem-dup { position: static; }
 .erem-b { display: inline-flex; align-items: center; margin-left: auto; }
 .erem .erem-dup { display: inline-flex; padding: 6px 4px; }
-@media (max-width: 520px) { .erem { position: relative; padding-right: 66px; } .erem-b { position: absolute; right: 0; top: 3px; } .erem-c input[type=number] { width: 50px; } }
+:where(.w520) .erem { position: relative; padding-right: 66px; } :where(.w520) .erem-b { position: absolute; right: 0; top: 3px; } :where(.w520) .erem-c input[type=number] { width: 50px; }
 .ev-desc { white-space: pre-wrap; }
 .chip.mdrag { cursor: grab; touch-action: pan-y; }
 .chip.dragsrc { opacity: .35; }
@@ -746,7 +744,7 @@ select[data-dd] { display: none !important; }
 .dd-o.at { background: var(--line); }
 .dd-o.on { color: var(--pri); font-weight: 700; }
 .dd-o.on i { opacity: 1; }
-@media (max-width: 520px) { .pair .dd { padding: 9px 7px; font-size: 15px; gap: 5px; } .erem { gap: 5px; } .erem .dd { padding: 8px 7px; font-size: 14px; gap: 5px; } .erem-c { gap: 3px; } .erem-c span { font-size: 14px; } .erem-c input[type=number] { width: 44px; } }
+:where(.w520) .pair .dd { padding: 9px 7px; font-size: 15px; gap: 5px; } :where(.w520) .erem { gap: 5px; } :where(.w520) .erem .dd { padding: 8px 7px; font-size: 14px; gap: 5px; } :where(.w520) .erem-c { gap: 3px; } :where(.w520) .erem-c span { font-size: 14px; } :where(.w520) .erem-c input[type=number] { width: 44px; }
 .modal.pop { max-height: 88vh; overflow: auto; width: min(360px, calc(100vw - 32px)); margin: 16px; }
 .pop-act { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .pop-act .sp { flex: 1; }
@@ -802,7 +800,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .note-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: start; }
 .note-opts .day-row { gap: 5px; }
 .note-opts .dp { width: 30px; height: 30px; }
-@media (max-width: 520px) { .note-opts { grid-template-columns: 1fr; } }
+:where(.w520) .note-opts { grid-template-columns: 1fr; }
 .f-blk { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 .cl-group > p.muted { font-size: 13px; font-weight: 400; margin: 4px 0 0; }
@@ -823,7 +821,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .evp-h { position: absolute; left: 0; right: 0; height: 9px; cursor: ns-resize; touch-action: none; }
 .evp-h.t { top: 0; } .evp-h.b { bottom: 0; }
 .evp-h.b::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 18px; height: 3px; margin-left: -9px; border-radius: 3px; background: rgba(15,17,23,.5); }
-@media (max-width: 520px) { .evp-new { padding: 2px 3px; font-size: 10.5px; } .evp-new b { display: none; } .evp-new small { font-size: 10.5px; } .evp-h { height: 14px; } }
+:where(.w520) .evp-new { padding: 2px 3px; font-size: 10.5px; } :where(.w520) .evp-new b { display: none; } :where(.w520) .evp-new small { font-size: 10.5px; } :where(.w520) .evp-h { height: 14px; }
 /* A month day's number opens its week; the rest of the box makes an all-day event (Calendar page and preview). */
 .cal-grid.month .cal-day b { position: relative; align-self: center; min-width: 28px; border-radius: 99px; cursor: pointer; }
 .cal-grid.month .cal-day b::before { content: ''; position: absolute; inset: -5px -8px -2px; }   /* easier to hit than the number alone */
@@ -849,7 +847,7 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .cg-cal { display: inline-flex; align-items: center; gap: 7px; }
 .cg-cal i { width: 14px; height: 14px; border-radius: 50%; }
 .cg-cal.on { box-shadow: inset 0 0 0 2px #fff; }
-@media (max-width: 520px) { .cg-g { gap: 5px; } }
+:where(.w520) .cg-g { gap: 5px; }
 /* a finger can't hover: in "Edit colors" the ✕ always shows; in the event editor it stays out of the way */
 @media (hover: none) { .cg-b .cg-x, .cg-b:hover .cg-x { opacity: 0; pointer-events: none; } .pop-colors .cg-b .cg-x, .pop-colors .cg-b:hover .cg-x { opacity: 1; pointer-events: auto; } }
 
@@ -1112,21 +1110,24 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 
 /* ---- calendar header on phones: two rows (t1-t3 = steps of fitHead) ---- */
 .ch-mode, .ch-s, .cal-cals-btn svg, .ch-tp svg { display: none; }
-@media (max-width: 560px) {
-  .ch-a .cal-top { gap: 6px; margin: 2px 0 6px; } .ch-a .cal-top h2 { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
-  .ch-a .cal-top h2 > span:not(.day-tag) { flex: none; } .ch-a h2 .day-tag { flex: 0 1 auto; min-width: 28px; }
-  .ch-a .cal-top .row-btns { flex: none; gap: 4px; }
-  .ch-a .cal-top .btn, .ch-a .cal-bar .btn { min-height: 44px; min-width: 44px; padding: 4px 10px; margin: 0; white-space: nowrap; }
-  .ch-a .cal-bar { flex-wrap: nowrap; gap: 5px; margin-bottom: 8px; } .ch-a .cal-bar > * { flex: none; } .ch-a .cal-acts { gap: 5px; }
-  .ch-a .seg { padding: 0; } .ch-a .seg-b { min-height: 44px; min-width: 44px; padding: 4px 8px; }
-  .ch-a .ch-m { display: none; } .ch-a .ch-mode { display: inline-flex; }
-  .ch-mode svg, .ch-a .cal-cals-btn svg, .ch-a .ch-tp svg { display: block; width: 21px; height: 21px; }
-  .ch-a .cal-cals-btn span, .ch-a .ch-tp span { display: none; } .ch-a .cal-cals-btn, .ch-a .ch-tp, .ch-a .ch-mode { width: 44px; padding: 0; }
-  .cal-top.t1 .ch-l, .cal-bar.t1 .ch-ev span { display: none; } .cal-top.t1 .ch-s { display: inline; }
-  .cal-top.t2 h2 { font-size: 16px; } .cal-top.t3 h2 { font-size: 13px; letter-spacing: -.02em; } .ch-a .cal-top.t3 .btn { font-size: 12px; padding: 4px 6px; }
-  .cal-bar.t2, .cal-bar.t2 .cal-acts { gap: 4px; } .cal-bar.t2 .seg { gap: 0; } .ch-a .cal-bar.t2 .btn, .ch-a .cal-bar.t2 .seg-b { font-size: 12px; padding: 4px; }
-  .ch-a .cal-bar.t3 .btn, .ch-a .cal-bar.t3 .seg-b { font-size: 10.5px; padding: 4px 2px; }
-}
+/* .w520 / .w560 are on <html> on every phone and tablet, and in a computer's window that narrow (app.js, sizeMarks). A tweak for
+   phones goes under them, never under a width: then the tablet gets it too (user, 2026-12-25). */
+:where(.w560) .cal-top h2 { font-size: 19px; white-space: nowrap; } :where(.w560) .cal-top .row-btns { flex-wrap: nowrap; }
+:where(.w560) .ch-a .cal-top { gap: 6px; margin: 2px 0 6px; } :where(.w560) .ch-a .cal-top h2 { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; }
+:where(.w560) .ch-a .cal-top h2 > span:not(.day-tag) { flex: none; } :where(.w560) .ch-a h2 .day-tag { flex: 0 1 auto; min-width: 28px; }
+:where(.w560) .ch-a .cal-top .row-btns { flex: none; gap: 4px; }
+/* picking a time for a new event: a day type's name gives way, the arrows stay whole */
+:where(.w560) .pv .cal-top h2 { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; } :where(.w560) .pv h2 .day-tag { flex: 0 1 auto; min-width: 28px; } :where(.w560) .pv .cal-top .row-btns { flex: none; }
+:where(.w560) .ch-a .cal-top .btn, :where(.w560) .ch-a .cal-bar .btn { min-height: 44px; min-width: 44px; padding: 4px 10px; margin: 0; white-space: nowrap; }
+:where(.w560) .ch-a .cal-bar { flex-wrap: nowrap; gap: 5px; margin-bottom: 8px; } :where(.w560) .ch-a .cal-bar > * { flex: none; } :where(.w560) .ch-a .cal-acts { gap: 5px; }
+:where(.w560) .ch-a .seg { padding: 0; } :where(.w560) .ch-a .seg-b { min-height: 44px; min-width: 44px; padding: 4px 8px; }
+:where(.w560) .ch-a .ch-m { display: none; } :where(.w560) .ch-a .ch-mode { display: inline-flex; }
+:where(.w560) .ch-mode svg, :where(.w560) .ch-a .cal-cals-btn svg, :where(.w560) .ch-a .ch-tp svg { display: block; width: 21px; height: 21px; }
+:where(.w560) .ch-a .cal-cals-btn span, :where(.w560) .ch-a .ch-tp span { display: none; } :where(.w560) .ch-a .cal-cals-btn, :where(.w560) .ch-a .ch-tp, :where(.w560) .ch-a .ch-mode { width: 44px; padding: 0; }
+:where(.w560) .cal-top.t1 .ch-l, :where(.w560) .cal-bar.t1 .ch-ev span { display: none; } :where(.w560) .cal-top.t1 .ch-s { display: inline; }
+:where(.w560) .cal-top.t2 h2 { font-size: 16px; } :where(.w560) .cal-top.t3 h2 { font-size: 13px; letter-spacing: -.02em; } :where(.w560) .ch-a .cal-top.t3 .btn { font-size: 12px; padding: 4px 6px; }
+:where(.w560) .cal-bar.t2, :where(.w560) .cal-bar.t2 .cal-acts { gap: 4px; } :where(.w560) .cal-bar.t2 .seg { gap: 0; } :where(.w560) .ch-a .cal-bar.t2 .btn, :where(.w560) .ch-a .cal-bar.t2 .seg-b { font-size: 12px; padding: 4px; }
+:where(.w560) .ch-a .cal-bar.t3 .btn, :where(.w560) .ch-a .cal-bar.t3 .seg-b { font-size: 10.5px; padding: 4px 2px; }
 
 /* ---- hover hints (data-tip) ---- */
 .tip { position: fixed; z-index: 9999; left: 0; top: 0; max-width: min(280px, calc(100vw - 12px)); display: flex; align-items: center; gap: 9px; padding: 6px 10px; border: 1px solid #3a4060; border-radius: 10px; background: #232840; color: var(--txt); box-shadow: 0 8px 24px rgba(0,0,0,.5); font-size: 13px; font-weight: 600; line-height: 1.35; pointer-events: none; opacity: 0; visibility: hidden; }

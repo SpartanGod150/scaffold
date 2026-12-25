@@ -816,7 +816,7 @@
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
     var qz = qaBefore(); $app.innerHTML = html; qaAfter(qz);
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); wireSwipe(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick(); showMade();
+    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); wireSwipe(); sizeMarks(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick(); showMade();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
@@ -868,6 +868,9 @@
   }
   // Two kinds of device: mobile (phone and tablet) and computers. What is made for the phone is for the tablet too (user, 2026-12-25).
   function isMobile() { return PLATFORM === 'android' || (PLATFORM !== 'desktop' && matchMedia('(pointer: coarse)').matches); }
+  // What the styles call a phone: every mobile device, and a computer's window that narrow.
+  function sizeMarks() { [520, 560].forEach(function (w) { document.documentElement.classList.toggle('w' + w, isMobile() || matchMedia('(max-width: ' + w + 'px)').matches); }); }
+  sizeMarks(); window.addEventListener('resize', sizeMarks);
   function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   // Quick Access zooms out when it is left and zooms in when it comes back (styles.css, .qa-ghost and .qa-zin). The page being left is a
   // copy that fades on top, so the new one works right away. A "New…" window opened from it covers it: it zooms out behind the window
@@ -1437,7 +1440,7 @@
       '<div class="legend cal-legend">' + (pv ? '<span class="lg-note pv-hint">' + pvHint(v) + '</span>' : cal.status ? '<span class="lg-note">Google: ' + esc(cal.status) + '</span>' : '<span class="lg-note">Google Calendar: not connected (Settings)</span>') + '</div></div></div>';
   }
 
-  // The calendar's header on phones takes two rows (user, 2026-12-23): Calendars and Templates are icons there. Computers keep the words (CSS, 560 px).
+  // The calendar's header on phones takes two rows (user, 2026-12-23): Calendars and Templates are icons there. So on tablets; computers keep the words (CSS, .w560).
   // Another version, with the view as a drop-down and the words kept, is in the git history (branch cal-header).
   var CH_IC = {
     list: qi('<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>'),
@@ -1448,7 +1451,7 @@
   // Both rows shrink in steps until they fit (narrow phone, large system text, a long date).
   function fitHead() {
     var m = $app.querySelector('.cal-main.ch-a'); if (!m) return;
-    var top = m.querySelector('.cal-top'), bar = m.querySelector('.cal-bar'), h = top.querySelector('h2'), phone = matchMedia('(max-width: 560px)').matches;
+    var top = m.querySelector('.cal-top'), bar = m.querySelector('.cal-bar'), h = top.querySelector('h2'), phone = document.documentElement.classList.contains('w560');
     var over = function (x) { return x.scrollWidth > x.clientWidth + 1; };
     top.classList.remove('t1', 't2', 't3'); bar.classList.remove('t1', 't2', 't3'); if (!phone) return;
     ['t1', 't2', 't3'].forEach(function (t) { if (over(h) || over(top)) top.classList.add(t); if (over(bar)) bar.classList.add(t); });
