@@ -1269,19 +1269,30 @@
       '<div class="remind-actions"><button class="btn primary big" data-a="evGot">Got it</button></div></section>';
   }
 
+  // Note colors show stronger than they are kept (user, 2026-12-24: "all the notes colors more saturated"). The kept ones stay as they
+  // were, so nothing changes in the data or on older versions. noteVivid: kept -> shown. notePale: shown -> kept (the color picker).
+  function satTo(hex, f) {
+    var v = [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); }), mx = Math.max.apply(null, v), s = mx ? (mx - Math.min.apply(null, v)) / mx : 0;
+    if (!(s > 0)) return hex;
+    var k = f(s) / s; return '#' + v.map(function (x) { return p2(Math.max(0, Math.min(255, Math.round(mx - (mx - x) * k))).toString(16)); }).join('');
+  }
+  function noteVivid(hex) { return satTo(hex, function (s) { return s <= .6 ? s * 1.4 : .84 + (s - .6) * .4; }); }
+  function notePale(hex) { return satTo(hex, function (s) { return s <= .84 ? s / 1.4 : .6 + (s - .84) * 2.5; }); }
+  function noteShown(n) { return noteVivid(noteColor(n)); }
   // Its title on top; without one, its first line looks like it (styles.css, .note-first).
   function noteHead(n) { return n.title ? '<div class="note-title">' + esc(n.title) + '</div>' : ''; }
   function noteCls(n) { return n.title ? '' : ' note-first'; }
+  function noteSheet(n, body) { return '<div class="pad' + (darkInk(noteShown(n)) ? ' dark' : '') + '"><div class="pad-in">' + noteHead(n) + '<div class="note-lines">' + body + '</div></div></div>'; }
   function noteView(p, count) {
     var n = p.note, key = p.id + '@' + p.since;
     if (!S.noteSeen[p.id] || S.noteSeen[p.id].key !== key) S.noteSeen[p.id] = { key: key, at: now() };
     var hold = Math.max(0, +n.hold || 0) * 1000, until = S.noteSeen[p.id].at + hold;
     var edit = S.noteEdit === p.id, locked = until > now();
-    return '<section class="note-pop" data-sk="n:' + esc(p.id) + '" style="--c:' + taskColor(n) + '"><div class="note-kicker">📌 Note' + (count > 1 ? ' · 1 of ' + count : '') + '</div>' +
-      noteHead(n) + (edit
-        ? '<div class="note-text note-edit">' + rteBar() + '<div class="rte md" contenteditable="true" spellcheck="true" data-ph="Write the note">' + mdHtml(n.text) + '</div></div>' +
+    return '<section class="note-pop' + (edit ? ' ed' : '') + '" style="--c:' + noteShown(n) + '"><div class="note-kicker">📌 Note' + (count > 1 ? ' · 1 of ' + count : '') + '</div>' +
+      (edit   // the same sheet as in the note editor (user, 2026-12-24)
+        ? '<div class="note-edit">' + rteBar() + noteSheet(n, '<div class="note-text rte md" data-sk="n:' + esc(p.id) + '" contenteditable="true" spellcheck="true" data-ph="Write the note">' + mdHtml(n.text) + '</div>') + '</div>' +
           '<div class="note-btns"><button class="btn ghost" data-a="noteEditCancel">Cancel</button><button class="btn primary" data-a="noteEditSave" data-id="' + p.id + '">Save</button></div>'
-        : '<div class="note-text md' + noteCls(n) + '">' + mdHtml(n.text, p.id) + '</div>' +
+        : noteSheet(n, '<div class="note-text md' + noteCls(n) + '" data-sk="n:' + esc(p.id) + '">' + mdHtml(n.text, p.id) + '</div>') +
           '<div class="note-meta">Comes back every ' + everyLabel(n.every) + '</div>' +
           '<div class="note-btns"><button class="btn ghost big" data-a="noteEdit" data-id="' + p.id + '" data-hold="' + until + '" data-done="✏️ Edit"' + (locked ? ' disabled' : '') + '>✏️ Edit</button>' +
           '<button class="btn primary big" data-a="dismissNote" data-id="' + p.id + '" data-hold="' + until + '"' + (locked ? ' disabled' : '') + '>' + (locked ? 'Read it… <span data-holdleft="' + until + '"></span>' : 'Got it') + '</button></div>') +
@@ -2249,7 +2260,7 @@
       '<p class="muted">Each note pops up on every device at its own rhythm and stays until you tap “Got it”.</p>' +
       (notes.length ? '<div class="grid-cards">' + notes.map(function (n) {
         var on = n.active !== false, p = E.notePops(n, now());
-        return '<div class="note-row' + (on ? '' : ' off') + '" style="--c:' + taskColor(n) + '"><button class="note-open" data-a="editNote" data-id="' + n.id + '">' + noteHead(n) + '<span class="note-body md' + noteCls(n) + '">' + mdHtml(n.text) + '</span>' +
+        return '<div class="note-row' + (on ? '' : ' off') + '" style="--c:' + noteShown(n) + '"><button class="note-open" data-a="editNote" data-id="' + n.id + '">' + noteHead(n) + '<span class="note-body md' + noteCls(n) + '">' + mdHtml(n.text) + '</span>' +
           '<small>🔁 every ' + everyLabel(n.every) + ' · ⏳ ' + (+n.hold || 0) + ' s · 🕗 ' + (E.wholeDay(n.from || '00:00', n.to || '24:00') ? 'all day' : esc(n.from || '00:00') + '–' + esc(n.to || '24:00')) + (n.days && n.days.length && n.days.length < 7 ? ' · ' + n.days.map(function (d) { return DAYNAMES[d]; }).join(' ') : '') + (on && p.next ? ' · next ' + (E.dateKey(p.next) === E.dateKey(now()) ? hm(p.next) : niceDay(E.dateKey(p.next)) + ' ' + hm(p.next)) : '') + '</small></button>' +
           '<button class="switch' + (on ? ' on' : '') + '" data-a="toggleNote" data-id="' + n.id + '"><i></i></button></div>';
       }).join('') + '</div>' : '<p class="empty">No notes yet. Add things you must not forget.</p>');
@@ -3629,12 +3640,13 @@
     m.addEventListener('focusin', function () { setTimeout(fit, 50); }); fit();
   }
   function lum(c) { var v = [1, 3, 5].map(function (i) { var x = parseInt(c.substr(i, 2), 16) / 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }
+  function darkInk(c) { return lum(c) < .12; }   // lighter lines, or they vanish on the paper
   function openNoteEditor(n) {
     var isNew = !n || !n.id;
     var t = Object.assign({ text: '', every: 60, hold: 5, from: '08:00', to: '23:00', days: [], color: COLORS[6], active: true }, n || {});
     var unit = t.every % 1440 === 0 ? 1440 : t.every % 60 === 0 ? 60 : 1;
     // The notepad (user, 2026-12-23): formatting | pad | settings. Phones and narrow windows: the settings go below.
-    $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', notePad(t.color || COLORS[6], '<input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" data-tip="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">', t.text, 'Note', 'e.g. Reply to João about Saturday', '').replace(/<\/div>$/, '') +
+    $modal.innerHTML = modalShell(isNew ? 'New note' : 'Edit note', notePad(noteShown(t), '<input name="title" class="pad-t" maxlength="80" placeholder="Title (optional)" data-tip="Without a title, the first line is used" aria-label="Title (optional)" value="' + esc(t.title || '') + '">', t.text, 'Note', 'e.g. Reply to João about Saturday', '').replace(/<\/div>$/, '') +
       '<div class="ne-set"><div class="field">Color<div data-ncolor-grid></div><div class="cg-foot"><button type="button" class="btn sm" data-ncolor-more>＋ New</button><button type="button" class="btn sm" data-ncolor-edit>Edit colors</button></div></div>' +
       '<div class="field">Pop up every<div class="pair"><input type="number" name="n" min="1" max="999" value="' + (t.every / unit) + '"><select name="unit"><option value="1"' + sel(1, unit) + '>minutes</option><option value="60"' + sel(60, unit) + '>hours</option><option value="1440"' + sel(1440, unit) + '>days</option></select></div></div>' +
       '<div class="field">Active days <small>(none selected = every day)</small><div class="day-row">' + DAYS.map(function (d, i) { return '<button type="button" class="dp' + ((t.days || []).indexOf(i) >= 0 ? ' on' : '') + '" data-day="' + i + '">' + d + '</button>'; }).join('') + '</div></div>' +
@@ -3643,11 +3655,11 @@
       '<label class="check"><input type="checkbox" name="active"' + (t.active !== false ? ' checked' : '') + '> Active</label></div></div>', !isNew);
     var rte = wireRte($modal.querySelector('.rte'), $modal.querySelector('.rte-bar')), pad = $modal.querySelector('.pad');
     $modal.querySelector('.modal').classList.add('note-ed'); fitKeyboard($modal.querySelector('.modal-bg'));
-    var tint = function () { var c = t.color || COLORS[6]; pad.style.setProperty('--c', c); pad.classList.toggle('dark', lum(c) < .12); };   // dark: lighter lines, or they vanish on the paper
+    var tint = function () { var c = noteShown(t); pad.style.setProperty('--c', c); pad.classList.toggle('dark', darkInk(c)); };
     startNoteColors();
     var recolored = function (hex, to) { if (noteColor(t) === hex) t.color = to; };
     var grid = colorGrid($modal.querySelector('[data-ncolor-grid]'), { pal: NOTE_PAL, cur: function () { return noteColor(t); }, recolored: recolored, pick: function (k) { t.color = k; }, drawn: tint });
-    $modal.querySelector('[data-ncolor-more]').addEventListener('click', function () { pickColor(noteColor(t), function (c) { t.color = c; saveColor(c, NOTE_PAL); grid.open(); }); });
+    $modal.querySelector('[data-ncolor-more]').addEventListener('click', function () { pickColor(noteShown(t), function (c) { c = notePale(c); t.color = c; saveColor(c, NOTE_PAL); grid.open(); }); });
     $modal.querySelector('[data-ncolor-edit]').addEventListener('click', function () { colorManager({ pal: NOTE_PAL, recolored: recolored, changed: grid.draw }); });
     wire(t, function (fd) {
       var text = rte.value();
@@ -5413,8 +5425,8 @@
     return { patch: patch, n: L.length };
   }
   // What the color grid works on. max = how many show before "Expand" (rows of 8).
-  var EV_PAL = { id: 'colors', max: 24, one: 'event', many: 'events', list: evColorList, uses: eventsOfColor, recolor: recolorPatch },
-    NOTE_PAL = { id: 'noteColors', max: 16, one: 'note', many: 'notes', list: noteColorList, uses: notesOfColor, recolor: recolorNotes };
+  var EV_PAL = { id: 'colors', max: 24, one: 'event', many: 'events', list: evColorList, uses: eventsOfColor, recolor: recolorPatch, show: String, keep: String },
+    NOTE_PAL = { id: 'noteColors', max: 16, one: 'note', many: 'notes', list: noteColorList, uses: notesOfColor, recolor: recolorNotes, show: noteVivid, keep: notePale };
   // Changes (to = the new color) or deletes (to = '') a color of the list, on every event (or note) that has it. One step for Ctrl/⌘+Z.
   function changeColor(hex, to, o) {
     var p = o.pal || EV_PAL, cf = colorCfg(p), L = p.list(), white = '#ffffff', seen = {}, r = to || hex !== white ? p.recolor(hex, to || white, o.avoid) : { patch: {}, n: 0 };
@@ -5436,7 +5448,7 @@
       var more = L.length - P.max;
       host.innerHTML = '<div class="cg-g">' + L.map(function (k, i) {
         var h = colorHex(k);
-        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= P.max && !open ? ' hidden' : '') + ' data-tip="' + esc(GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(h) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
+        return '<div class="cg-b' + (h === cur ? ' on' : '') + '" role="button" tabindex="0" data-k="' + esc(k) + '"' + (i >= P.max && !open ? ' hidden' : '') + ' data-tip="' + esc(P.id === 'noteColors' ? P.show(h) : GCOLOR_NAMES[colorKeys(h)[1]] || h) + '"><i style="background:' + esc(P.show(h)) + '"></i><button type="button" class="cg-x" tabindex="-1" aria-label="Delete this color">✕</button></div>';
       }).join('') + '</div>' + (more > 0 ? '<button type="button" class="cg-more">' + (open ? 'Collapse' : 'Expand · ' + more + ' more') + '</button>' : '') + (L.length ? '' : '<p class="muted">No colors on the list.</p>');
       if (o.drawn) o.drawn();
     }
@@ -5445,7 +5457,7 @@
     var act = function (box) {
       var k = box.getAttribute('data-k'), h = colorHex(k);
       if (o.pick) { o.pick(k); return draw(); }
-      pickColor(h, function (c) { c = c.toLowerCase(); if (c !== h) recolor(h, c); });
+      pickColor(P.show(h), function (c) { c = c.toLowerCase(); if (c !== P.show(h)) recolor(h, P.keep(c)); });
     };
     host.addEventListener('click', function (e) {
       if (Date.now() - dropped < 350) return;
@@ -5499,7 +5511,7 @@
       var b = e.target.closest('[data-cm]'), w = b && b.getAttribute('data-cm'); if (!w) return;
       if (w === 'done') pop.close();
       else if (w === 'reset') { var cf = colorCfg(P); cf.hide = []; cf.order = []; apply(colorCfgPatch(cf, P)); grid.draw(); o.changed(); }
-      else if (w === 'new') pickColor('', function (c) { saveColor(c, P); grid.open(); o.changed(); });
+      else if (w === 'new') pickColor('', function (c) { saveColor(P.keep(c), P); grid.open(); o.changed(); });
     });
   }
 

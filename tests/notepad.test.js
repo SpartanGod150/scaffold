@@ -16,8 +16,12 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16)), mix = (a,
 const L = (c) => { const v = c.map((x) => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
 const ratio = (a, b) => (Math.max(L(a), L(b)) + .05) / (Math.min(L(a), L(b)) + .05), paper = hex(/--paper: (#\w{6})/.exec(css)[1]);
 const m = [...css.matchAll(/--ink: color-mix\(in srgb, var\(--c\) (\d+)%, (#\w{6})\)/g)].map((x) => [x[1] / 100, x[2]]), lum = new Function(/function lum\(c\) \{.*\}/.exec(app)[0] + '; return lum;')();
-ok(m.length === 2, 'a mix for normal and one for dark colors');
+ok(m.length === 3, 'task and event pages: a mix for normal and one for dark colors; notes: full color, and a mix for dark ones');
 const COLORS = eval(/COLORS = (\[[^\]]*\])/.exec(app)[1]);
 COLORS.concat('#000000', '#ffffff', '#0000ff', '#300000', '#003000', '#6b6b6b', '#5a2d00', '#400080').forEach((c) => { const k = m[lum(c) < .12 ? 1 : 0]; ok(ratio(mix(c, k[1], k[0]), paper) >= 2.2, 'lines visible with ' + c); });
 ok(ratio(hex('#eef0f7'), paper) > 7, 'the text is readable on the paper');
+const papers = [...css.matchAll(/--paper: (#\w{6})/g)].map((x) => hex(x[1])), dark = papers[papers.length - 1];   // the notes' own, darker (2026-12-24)
+ok(papers.length === 2 && L(dark) < L(paper) / 2, 'the notes have the darker paper');
+COLORS.concat('#000000', '#ffffff', '#0000ff', '#300000', '#003000', '#6b6b6b', '#5a2d00', '#400080').forEach((c) => ok(ratio(lum(c) < .12 ? mix(c, m[2][1], m[2][0]) : hex(c), dark) >= 2.2, 'note lines visible with ' + c));
+['#eef0f7', '#9aa1b8'].forEach((c) => ok(ratio(hex(c), dark) > 7, 'readable: ' + c));
 console.log(n + ' notepad checks passed');

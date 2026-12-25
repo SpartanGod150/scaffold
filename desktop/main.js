@@ -349,7 +349,8 @@ function showNoteWin(notes) {
   }
   notify('📌 ' + Engine.noteTitle(notes[0].note).slice(0, 60), 'Note · tap “Got it” when you have read it');
   const d = screen.getPrimaryDisplay().workArea;
-  noteWin = new BrowserWindow({ width: 560, height: 440, x: Math.round(d.x + (d.width - 560) / 2), y: Math.round(d.y + (d.height - 440) / 2), frame: false, resizable: false, minimizable: false, alwaysOnTop: true, skipTaskbar: false, backgroundColor: '#0f1117', show: false, webPreferences: webPrefs() });
+  const W = Math.min(600, d.width), H = Math.min(640, d.height);
+  noteWin = new BrowserWindow({ width: W, height: H, x: Math.round(d.x + (d.width - W) / 2), y: Math.round(d.y + (d.height - H) / 2), frame: false, resizable: false, minimizable: false, alwaysOnTop: true, skipTaskbar: false, backgroundColor: '#0f1117', show: false, webPreferences: webPrefs() });
   noteWin.noteKey = key;
   noteWin.setAlwaysOnTop(true, 'screen-saver');
   noteWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });

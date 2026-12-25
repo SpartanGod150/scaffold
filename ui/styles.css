@@ -301,16 +301,12 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .note-row { position: relative; padding-right: 6px; }
 .note-row > .switch { position: absolute; top: 12px; right: 24px; z-index: 1; }
 .note-body::before { content: ''; float: right; width: 58px; height: 32px; }
-.note-pop { position: fixed; inset: 0; z-index: 9; overflow-y: auto; background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--c) 28%, transparent), transparent 65%), var(--bg); display: flex; flex-direction: column; align-items: center; text-align: center; padding: 30px 18px; }
-.note-pop > :first-child { margin-top: auto; }   /* centered when short, scrolls from the top when long */
-.note-pop > :last-child { margin-bottom: auto; }
+.note-pop { position: fixed; inset: 0; z-index: 9; overflow-y: auto; background: radial-gradient(circle at 50% 25%, color-mix(in srgb, var(--c) 28%, transparent), transparent 65%), var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 22px 18px calc(18px + env(safe-area-inset-bottom)); }
+.note-pop > * { flex: none; }   /* only the sheet gives way: a long note scrolls inside it and the buttons stay in view */
 .note-kicker { color: #ffe9a8; font-weight: 700; font-size: 14px; letter-spacing: .3px; margin-bottom: 14px; }
-.note-text { width: 100%; max-width: 520px; text-align: left; font-size: 16px; font-weight: 400; line-height: 1.5; margin-bottom: 14px; word-break: break-word; color: #1d1a10;
-  background: color-mix(in srgb, var(--c) 30%, #fff3b8); padding: 18px 20px 22px; border-radius: 4px 4px 22px 4px; box-shadow: 0 14px 34px rgba(0,0,0,.45); }
-.note-text.md [data-t=cl] { cursor: pointer; }
-.note-text.md [data-t=cl]::before { border-color: rgba(0,0,0,.45); }
-.note-text.md [data-t=cl][data-c="1"] { color: rgba(0,0,0,.5); }
-.note-meta { color: var(--mute); font-size: 14px; margin-bottom: 26px; }
+.note-text { text-align: left; font-size: 16px; font-weight: 400; line-height: 1.5; word-break: break-word; }
+.note-text.md [data-t=cl][data-a] { cursor: pointer; }
+.note-meta { color: var(--mute); font-size: 14px; margin: 14px 0; }
 .btn.big { min-width: 240px; min-height: 56px; font-size: 18px; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
@@ -491,14 +487,6 @@ details.vault .row { background: var(--card); margin-top: 8px; border-left-color
 .note-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; width: 100%; max-width: 520px; }
 .note-btns .btn.big { flex: 1 1 160px; }
 .note-btns .btn.ghost.big { flex: 0 1 140px; }
-.note-edit .rte-bar { margin: 0 0 8px; }
-.note-edit .rte-b { background: rgba(0,0,0,.08); color: #1d1a10; }
-.note-edit .rte-b.on { background: #1d1a10; color: #fff3b8; }
-.note-edit .rte-sep { background: rgba(0,0,0,.2); }
-.note-edit .rte { background: rgba(255,255,255,.35); border: 1px dashed rgba(0,0,0,.25); color: #1d1a10; min-height: 120px; }
-.note-edit .rte:focus { border-color: rgba(0,0,0,.5); }
-.note-edit .rte.blank::before { color: rgba(0,0,0,.4); }
-.note-edit .md [data-t=cl]::before { border-color: rgba(0,0,0,.45); }
 
 /* v0.4.10 */
 .mm-g { touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -1037,7 +1025,6 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 
 /* ---- 0.9: note titles ---- */
 .note-title { font-weight: 800; font-size: 1.15em; margin-bottom: 4px; overflow-wrap: anywhere; }
-.note-pop .note-title { font-size: 26px; margin-bottom: 10px; }
 .note-first > :first-child { font-weight: 800; font-size: 1.15em; }
 
 /* ---- 0.9: the type step asks both questions ---- */
@@ -1077,6 +1064,23 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .ev-pad .rte { flex: none; min-height: 150px; overflow: visible; } .ev-pad .task-desc { max-width: none; max-height: none; margin: 0; padding: 12px 14px 16px 46px; background: none; border: 0; border-radius: 0; overflow: visible; }
 .ev-pad .cx-steps { max-width: none; max-height: none; margin: 0; padding: 10px 12px 12px 42px; gap: 0; box-sizing: border-box; overflow: visible; }
 .ev-pad .step { padding: 7px 6px; border-radius: 8px; background: none; } .ev-pad .step > i { border-color: #aeb5cc; background: #161a26; } .ev-pad .step.on > i { background: var(--ok); border-color: var(--ok); } .ev-pad button.step:hover { background: rgba(255,255,255,.05); }
+/* The note editor and the note pop-up: a darker sheet, and the lines in the note's full color (user, 2026-12-24) */
+.note-ed, .note-pop { --paper: #11141d; --paper2: #0b0d14; }
+.note-ed .pad, .note-pop .pad { --ink: var(--c); }
+.note-ed .pad.dark, .note-pop .pad.dark { --ink: color-mix(in srgb, var(--c) 55%, #c3c9dd); }
+.note-pop .pad { flex: 0 1 auto; display: flex; width: 100%; max-width: 560px; min-height: 130px; box-sizing: border-box; }
+.note-pop .pad-in { flex: 1; min-width: 0; height: auto; text-align: left; }
+.note-pop .pad-in::before, .note-pop .pad-in::after { display: none; }   /* here the two lines follow the title, which can take two rows */
+.note-pop .note-title { flex: none; position: relative; margin: 0; padding: 14px 16px 12px 46px; font-size: 19px; font-weight: 700; line-height: 1.35; max-height: 32vh; overflow-y: auto; }
+.note-pop .note-title::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; background: var(--ink); }
+.note-lines { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.note-lines::before { content: ''; position: absolute; left: 32px; top: 8px; bottom: 8px; width: 2px; background: var(--ink); opacity: .85; pointer-events: none; }
+.note-pop .note-text { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 12px 14px 16px 46px; overflow-y: auto; overscroll-behavior: contain; }
+.note-pop .rte { border: 0; border-radius: 0; background: none; }
+.note-edit { flex: 0 1 auto !important; min-height: 190px; width: 100%; max-width: 560px; display: flex; flex-direction: column; margin-bottom: 14px; }
+.note-edit .rte-bar { flex: none; justify-content: center; margin: 0 0 10px; }
+.note-edit .pad { flex: 1 1 auto; }
+.note-pop .block-foot { margin-top: 14px; }
 .ne-set { grid-column: 1 / -1; }
 .ne-set .field { margin: 0 0 16px; }
 .ne-set .day-row { gap: 6px; }

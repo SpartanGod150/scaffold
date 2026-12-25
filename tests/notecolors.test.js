@@ -8,8 +8,8 @@ let clock = 1798000000000, n = 0;
 const same = (a, b, why) => { n++; assert.deepStrictEqual(a, b, why); };
 function device(state, who) {
   const S = { state };
-  const src = [line('  var COLORS = ['), line('  var GCOLORS = {'), cut('  function usedCount(field)', '  function emojiButtons('), line('  function savedColors()'), cut('  function colorCfg(p)', '  // The color grid (event and note')].join('\n');
-  const f = new Function('S', 'E', 'live', 'apply', 'by', 'now', 'evAll', 'mergePatch', 'toast', src + '\nreturn { COLORS, EV_PAL, NOTE_PAL, saveColor, changeColor, colorCfg, colorCfgPatch, startNoteColors, noteColorList, evColorList };');
+  const src = [line('  function p2(n)'), cut('  function satTo(', '  // Its title on top'), line('  var COLORS = ['), line('  var GCOLORS = {'), cut('  function usedCount(field)', '  function emojiButtons('), line('  function savedColors()'), cut('  function colorCfg(p)', '  // The color grid (event and note')].join('\n');
+  const f = new Function('S', 'E', 'live', 'apply', 'by', 'now', 'evAll', 'mergePatch', 'toast', src + '\nreturn { COLORS, EV_PAL, NOTE_PAL, noteVivid, notePale, saveColor, changeColor, colorCfg, colorCfgPatch, startNoteColors, noteColorList, evColorList };');
   const live = (m) => Object.values(S.state[m] || {}).filter((x) => x && !x.del), mp = (a, b) => { Object.keys(b).forEach((m) => { a[m] = Object.assign(a[m] || {}, b[m]); }); return a; };
   const d = f(S, E, live, (p) => { d.sent.push(p); E.merge(S.state, p); }, () => who, () => ++clock, () => S.state.events, mp, () => {});
   d.S = S; d.sent = []; return d;
@@ -48,4 +48,12 @@ const other = device(fill(), 'phone'); other.startNoteColors(); const mine = cop
 // An older version keeps the record while it edits notes, and a color it gives a note shows up
 const old = copy(d.S.state); E.merge(old, E.opPut('notes', Object.assign({}, old.notes.b, { color: '#123123' }), 'old', ++clock)); E.merge(d.S.state, old); same(d.S.state.cfg.noteColors, mine); same(d.noteColorList().includes('#123123'), true);
 same([d.EV_PAL.max, d.NOTE_PAL.max], [24, 16], '3 rows of 8 in events, 2 in notes');
+// Shown stronger than kept (2026-12-24), and what is picked is what shows
+const sat = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16)), m = Math.max(...v); return m ? (m - Math.min(...v)) / m : 0; };
+const near = (a, b, k) => [1, 3, 5].every((i) => Math.abs(parseInt(a.substr(i, 2), 16) - parseInt(b.substr(i, 2), 16)) <= k);
+const V = d.COLORS.map(d.noteVivid); d.COLORS.forEach((c, i) => { n++; assert(sat(V[i]) > sat(c) + .15, c + ' is stronger: ' + V[i]); });
+same(new Set(V).size, 8); V.forEach((a, i) => V.forEach((b, k) => { if (i < k) { n++; assert(!near(a, b, 40), a + ' and ' + b + ' look alike'); } }));
+['#ffffff', '#000000', '#808080'].forEach((c) => same(d.noteVivid(c), c, 'greys stay'));
+for (let i = 0; i < 4000; i++) { const c = '#' + ((i * 7919 * 31) % 16777216).toString(16).padStart(6, '0'); assert(near(d.noteVivid(d.notePale(c)), c, 2), 'picked ' + c + ' shows ' + d.noteVivid(d.notePale(c))); }
+n++;
 console.log(n + ' note color checks passed');
