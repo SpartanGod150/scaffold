@@ -38,6 +38,7 @@ node tests/eventpage.test.js >/dev/null
 node tests/taskpage.test.js >/dev/null
 node tests/why.test.js >/dev/null
 node tests/save.test.js >/dev/null
+node tests/swipe.test.js >/dev/null
 node tests/made.test.js >/dev/null
 node tests/lvls.test.js >/dev/null
 node tests/disk.test.js >/dev/null

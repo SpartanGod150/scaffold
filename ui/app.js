@@ -815,7 +815,7 @@
     if (!/^<section class="block/.test(html)) closeAppPicker();   // the lock ended: no app picker without it
     var qz = qaBefore(); $app.innerHTML = html; qaAfter(qz);
     $app.querySelectorAll('[data-sk]').forEach(function (el) { var v = keep[el.getAttribute('data-sk')]; if (v) el.scrollTop = v; });
-    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick(); showMade();
+    paintSteps(); paintLive(); tick(); wireTimeline(); wireMini(); wireMonth(); wireSwipe(); fitHead(); fitMonth(); fitHead(); wirePv(); wireTpl(); wireQuick(); showMade();
     var ne = $app.querySelector('.note-edit .rte'); if (ne) { S.noteRte = wireRte(ne, $app.querySelector('.note-edit .rte-bar')); ne.focus(); }
   }
 
@@ -848,6 +848,7 @@
   // ---------- Quick Access: the starting page ----------
   // A click on a small button makes something new; holding or dragging it shows an eye further out: it slides along
   // the line to the eye and nowhere else, and dropping it there opens that tab instead. Let go anywhere else, it slides back. The big one opens Today.
+  // On computers it opens as soon as the button reaches the eye, without the drop (user, 2026-12-25).
   function qi(p) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; }
   var QI = {
     quick: qi('<circle cx="12" cy="12" r="3.6" fill="currentColor"/>' + [[4.5, 5.5], [19.5, 5.5], [4.5, 18.5], [19.5, 18.5]].map(function (d) { return '<rect x="' + (d[0] - 1.6) + '" y="' + (d[1] - 1.6) + '" width="3.2" height="3.2" rx=".7" transform="rotate(45 ' + d[0] + ' ' + d[1] + ')"/>'; }).join('')),
@@ -860,10 +861,11 @@
   };
   var QB = [['modes', -1, -1, '#ffb86b', 'New restriction mode', 'Modes'], ['calendar', 1, -1, '#7c9cff', 'New event', 'Calendar'], ['notes', -1, 1, '#c58cff', 'New note', 'Notes'], ['tasks', 1, 1, '#5ed3a8', 'New task', 'Tasks']];
   function quickView() {
-    return '<section class="qa' + (S.qaAway ? ' away' : '') + '"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
+    return '<section class="qa' + (isPhone() ? ' ph' : '') + (S.qaAway ? ' away' : '') + '"><div class="qa-in"><svg class="qa-line" aria-hidden="true"><line/></svg><span class="qa-eye">' + QI.eye + '</span>' +
       '<button type="button" class="qa-today" data-a="nav" data-id="today" data-tip="Today" aria-label="Today">' + QI.sun + '</button>' +
       QB.map(function (b) { return '<button type="button" class="qa-b" data-q="' + b[0] + '" style="--c:' + b[3] + ';--x:' + b[1] + ';--y:' + b[2] + '" data-tip="' + b[4] + '" aria-label="' + b[4] + '" aria-description="Drag outwards to open ' + b[5] + '">' + QI[b[0]] + '</button>'; }).join('') + '</div></section>';
   }
+  function isPhone() { return PLATFORM !== 'desktop' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; }   // not a tablet, not a computer
   function calm() { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   // Quick Access zooms out when it is left and zooms in when it comes back (styles.css, .qa-ghost and .qa-zin). The page being left is a
   // copy that fades on top, so the new one works right away. A "New…" window opened from it covers it: it zooms out behind the window
@@ -887,7 +889,7 @@
       return;
     }
     if (!z.qa) return;
-    if (+z.op) { z.qa.className = 'qa'; z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op); }   // else it was already away behind a window
+    if (+z.op) { z.qa.className = 'qa' + (isPhone() ? ' ph' : ''); z.qa.style.cssText = ''; var g = qaGhost(z.qa, z.box, 'out'); g.style.setProperty('--from', z.at === 'none' ? 'scale(1)' : z.at); g.style.setProperty('--op', z.op); }   // else it was already away behind a window
     main.classList.add('qa-next'); setTimeout(function () { main.classList.remove('qa-next'); }, 900);
   }
   function qaGhost(el, box, kind) {
@@ -904,9 +906,15 @@
     var c = getComputedStyle(q), t = c.transform, o = c.opacity; q.classList.remove('qa-zin'); q.style.transform = t; q.style.opacity = o; q.offsetWidth;   // still zooming in: goes on from there
     S.qaAway = true; q.style.transform = q.style.opacity = ''; q.classList.add('away');
   }
+  // The mouse is still down when the new page is already there: letting go must not click anything on it.
+  function eatClick() {
+    var eat = function (e) { e.preventDefault(); e.stopPropagation(); }, off = function () { document.removeEventListener('click', eat, true); document.removeEventListener('pointerdown', off, true); document.removeEventListener('pointerup', up, true); };
+    var up = function () { setTimeout(off, 0); };
+    document.addEventListener('click', eat, true); document.addEventListener('pointerdown', off, true); document.addEventListener('pointerup', up, true);
+  }
   function wireQuick() {
     var box = $app.querySelector('.qa-in'); if (!box) return;
-    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0, back = null;   // back: ends a slide back at once
+    var eye = box.querySelector('.qa-eye'), svg = box.querySelector('.qa-line'), line = svg.firstChild, skip = 0, back = null, desk = PLATFORM !== 'android' && !matchMedia('(pointer: coarse)').matches;   // back: ends a slide back at once
     box.querySelectorAll('.qa-b').forEach(function (b) {
       var q = QB.filter(function (x) { return x[0] === b.getAttribute('data-q'); })[0], d = null;
       // p = how far along the line it is, in px (0 = its place, d.L = the eye).
@@ -916,7 +924,8 @@
         b.style.setProperty('--dx', dx + 'px'); b.style.setProperty('--dy', dy + 'px'); eye.classList.toggle('hit', d.hit);
       }
       function show() {
-        if (!d || d.on) return; if (back) back(); d.on = true; S.dragging = true; S.qaCancel = function () { end(false); };
+        if (!d || d.on) return; if (!b.isConnected) { d = null; return; }   // the page was redrawn under the finger: holding a button that is gone would stop all redraws
+        if (back) back(); d.on = true; S.dragging = true; S.qaCancel = function () { end(false); };
         var R = box.getBoundingClientRect(), r = b.getBoundingClientRect(), cx = r.left + r.width / 2, w = b.offsetWidth;
         d.bx = cx - R.left; d.by = r.top - R.top + r.height / 2;
         var far = Math.max(w, Math.min(w * 1.82, (q[1] < 0 ? cx : window.innerWidth - cx) - 22));   // the eye stays on screen
@@ -945,12 +954,15 @@
         try { b.setPointerCapture(e.pointerId); } catch (x) {}
       });
       b.addEventListener('pointermove', function (e) {
-        if (!d) return; var dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (!d) return; if (e.pointerType === 'mouse' && !e.buttons) return end(false);   // let go where this window couldn't see it
+        var dx = e.clientX - d.x, dy = e.clientY - d.y;
         if (!d.on) { if (Math.abs(dx) + Math.abs(dy) < 9) return; show(); }
-        d.p = Math.min(d.L, Math.max(0, dx * d.ux + dy * d.uy)); d.hit = d.p > d.L * .62; draw(d);
+        d.p = Math.min(d.L, Math.max(0, dx * d.ux + dy * d.uy)); d.hit = d.p > (desk ? d.L - b.offsetWidth / 2 - 10 : d.L * .62); draw(d);   // desk: its side touches the eye
+        if (desk && d.hit) { eatClick(); end(true); }
       });
       b.addEventListener('pointerup', function () { end(true); });
       b.addEventListener('pointercancel', function () { end(false); });
+      b.addEventListener('lostpointercapture', function () { end(false); });   // after a normal release there is nothing left to end
       b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
       b.addEventListener('click', function () { if (Date.now() - skip < 400) return; quickNew(q[0]); });
     });
@@ -1829,6 +1841,43 @@
     if (mod && e.code === 'KeyC' && selCount()) { var ws = window.getSelection(); if (ws && String(ws).trim()) return; e.preventDefault(); copySel(); return; }
     if (mod && e.code === 'KeyV' && S.calClip && S.calClip.length) { e.preventDefault(); pasteClip(); }
   });
+
+  // Phones: a swipe to the left opens the next day, week or month (the view shown), to the right the previous one (user, 2026-12-25).
+  // Not from the screen's edges (Android's back gesture), not while an event is held, not on what scrolls sideways by itself.
+  var SWIPE_EDGE = 32;
+  function swipeAxis(dx, dy) { return Math.abs(dx) + Math.abs(dy) < 10 ? '' : Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y'; }
+  function swipeDir(dx, ms, w) { var a = Math.abs(dx); return a > w * .22 || (a > 36 && a / Math.max(1, ms) > .45) ? (dx < 0 ? 1 : -1) : 0; }
+  function wireSwipe() {
+    var main = $app.querySelector('.cal-main'); if (!main || S.view !== 'calendar' || S.tpl || !isPhone()) return;
+    main.classList.add('swipe');
+    var d = null, parts = function (m) { return Array.prototype.filter.call(m.children, function (x) { return !x.matches('.cal-top, .cal-bar, .cal-legend, .hi-bar'); }); };
+    function sideways(el) { for (; el && el !== main; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true; return false; }
+    function put(x) { if (!calm()) parts(main).forEach(function (el) { el.style.transform = x ? 'translateX(' + x + 'px)' : ''; }); }
+    function slide(m, from, op) { if (!calm()) parts(m).forEach(function (el) { if (el.animate) el.animate([{ transform: 'translateX(' + from + 'px)', opacity: op }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' }); }); }
+    main.addEventListener('touchstart', function (e) {
+      if (d && d.on) return stop(0); d = null; if (e.touches.length !== 1 || S.dragging) return;
+      var t = e.touches[0]; if (t.clientX < SWIPE_EDGE || t.clientX > innerWidth - SWIPE_EDGE || e.target.closest('.cal-bar, .evd-e, .evp-new, input, select') || sideways(e.target)) return;
+      d = { x: t.clientX, y: t.clientY, at: Date.now(), dx: 0, on: false };
+    }, { passive: true });
+    main.addEventListener('touchmove', function (e) {
+      if (!d) return; if (e.touches.length !== 1) return stop(0);
+      var t = e.touches[0], dx = t.clientX - d.x;
+      if (!d.on) {
+        if (S.dragging) { d = null; return; }   // held long enough to move an event
+        var ax = swipeAxis(dx, t.clientY - d.y); if (!ax) return; if (ax === 'y' || !e.cancelable) { d = null; return; }
+        d.on = true; S.dragging = true;
+      }
+      e.preventDefault(); d.dx = dx; put(dx);
+    }, { passive: false });
+    function stop(dir) {
+      if (!d) return; var was = d; d = null; if (!was.on) return;
+      S.dragging = false; S.dragEnded = Date.now(); put(0);
+      if (dir) { calMove(dir); var m = $app.querySelector('.cal-main'); if (m) slide(m, dir * innerWidth * .5, 0); }
+      else { render(); var n = $app.querySelector('.cal-main'); if (n) slide(n, was.dx, 1); }   // back in place, with what arrived meanwhile
+    }
+    main.addEventListener('touchend', function () { if (d) stop(swipeDir(d.dx, Date.now() - d.at, innerWidth)); });
+    main.addEventListener('touchcancel', function () { stop(0); });
+  }
 
   // Drag an event in the month grid to another day: it keeps its time (or stays all day) and its length.
   function wireMonth() {

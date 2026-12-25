@@ -1008,6 +1008,13 @@ div.cl { margin-top: 8px; }   /* the card library; a bar that continues from the
 .hold .qa-line, .hold .qa-eye { opacity: 1; }
 .qa-eye.hit { scale: 1.3; }
 @media (min-width: 900px) { .qa { min-height: calc(100vh - 130px); } .qa-in { --u: min(420px, calc(100vh - 220px)); } }
+/* Phones: everything 20% smaller, distances too (user, 2026-12-25). A finger still gets 48 px on each button. */
+.qa.ph .qa-in { --u: calc(min(84vw, 340px, 100vh - 230px) * .8); }
+.qa.ph .qa-b { --s: max(35.2px, calc(var(--u) * .15)); }
+.qa.ph .qa-b::after { content: ''; position: absolute; inset: min(0px, calc((var(--s) - 48px) / 2)); }
+.qa.ph .qa-eye { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
+.qa.ph .qa-line line { stroke-width: 1.6; stroke-dasharray: 3.2 4.8; }
+.cal-main.swipe { overflow-x: clip; touch-action: pan-y; } :where(.cal-main.swipe *) { touch-action: pan-y; }
 /* Zoom: out when it is left (a copy, .qa-ghost.out, or .away behind a "New…" window), in when it comes back (.qa-zin). Same size and time. */
 .qa { transition: transform .25s ease-in-out, opacity .25s ease-in-out; }
 .qa.away { transform: scale(.55); opacity: 0; }
