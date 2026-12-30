@@ -3855,10 +3855,10 @@
   // adv: a habit's / task's row, or a linked event's: each says what it counts back from, the deadline or the event's start.
   function remRow(r, adv) {
     var m = Math.max(0, +r.m || 0), custom = !REM_PRE.some(function (o) { return o[0] === m; });
-    return '<div class="erem"><select class="erem-w">' + REM_PRE.map(function (o) { return '<option value="' + o[0] + '"' + (!custom && o[0] === m ? ' selected' : '') + '>' + (adv && !o[0] ? 'At' : o[1]) + '</option>'; }).join('') +
-      '<option value="custom"' + (custom ? ' selected' : '') + '>Custom…</option></select>' +
-      '<span class="erem-c"' + (custom ? '' : ' style="display:none"') + '>' + unitPick('', '', custom ? m : 10) + '<span>before</span></span>' +
-      (adv ? '<select class="erem-a"><option value=""' + (r.at !== 'start' ? ' selected' : '') + '>the deadline</option><option value="start"' + (r.at === 'start' ? ' selected' : '') + '>the event’s start</option></select>' : '') +
+    return '<div class="erem"><select class="erem-w">' + REM_PRE.map(function (o) { return '<option value="' + o[0] + '"' + (!custom && o[0] === m ? ' selected' : '') + '>' + (!adv ? o[1] : o[0] ? o[1].replace('minutes', 'min') : 'At') + '</option>'; }).join('') +
+      '<option value="custom"' + (custom ? ' selected' : '') + '>Custom</option></select>' +
+      '<span class="erem-c"' + (custom ? '' : ' style="display:none"') + '>' + unitPick('', '', custom ? m : 10).replace('>minutes<', '>min<') + '<span>before</span></span>' +
+      (adv ? '<select class="erem-a"><option value=""' + (r.at !== 'start' ? ' selected' : '') + '>deadline</option><option value="start"' + (r.at === 'start' ? ' selected' : '') + '>event</option></select>' : '') +
       '<select class="erem-p"><option value="nudge"' + (r.push !== 'nag' ? ' selected' : '') + '>🔔 Nudge</option><option value="nag"' + (r.push === 'nag' ? ' selected' : '') + '>📣 Nag</option></select>' +
       '<span class="erem-b"><button type="button" class="x erem-dup" data-tip="Duplicate" aria-label="Duplicate reminder">' + DUP + '</button><button type="button" class="x erem-x" data-tip="Remove" aria-label="Remove reminder">✕</button></span></div>';
   }
