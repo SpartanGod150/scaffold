@@ -1174,6 +1174,14 @@
     (kind ? dueHits(state, from, now) : remHits(state, from, now)).forEach(function (h) { if (h.id + '@' + h.start === key && h.popup && h.at > best) best = h.at; });
     return best;
   }
+  // "When it starts" pop-ups don't stack: the one of an event is over once a later event's has gone off (seen or not). Events that start
+  // together each keep theirs; reminders sent before the start, all-day events and habits / tasks are left as they are.
+  function startPopOver(state, key, now) {
+    if (/^(habit|todo):/.test(key)) return false;
+    var st = +key.slice(key.lastIndexOf('@') + 1);
+    if (!st || lastEventReminder(state, key, now) !== st) return false;
+    return remHits(state, st, now).some(function (h) { return h.popup && !h.m && !h.allDay; });
+  }
   function remLead(m) {
     m = +m || 0;
     if (!m) return '';
@@ -1509,7 +1517,7 @@
     MIN: MIN, DAY: DAY, MAPS: MAPS, MAX_SNOOZES: MAX_SNOOZES, SNOOZE_MIN: SNOOZE_MIN,
     fbUrl: fbUrl, FB_DEFAULT: FB_DEFAULT, devMode: devMode, strictOn: strictOn, entryOf: entryOf, lastEnd: lastEnd, google: google, gPusher: gPusher, pad: pad, dateKey: dateKey, fromKey: fromKey, addDays: addDays, daysBetween: daysBetween, at: at, hhmm: hhmm, compKey: compKey, uid: uid, emptyState: emptyState,
     newer: newer, merge: merge, eventsFor: eventsFor, stampChg: stampChg, parseRule: parseRule, buildRule: buildRule, expandRule: expandRule, dropPulledCopies: dropPulledCopies, isPulledCopy: isPulledCopy, scheduledOn: scheduledOn, habitPeriod: habitPeriod, pushOf: pushOf, lockOf: lockOf, hasDue: hasDue, timing: timing, reminderTimes: reminderTimes, periodOf: periodOf,
-    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, startNagOn: startNagOn, startNag: startNag, startNagOff: startNagOff, opStartNag: opStartNag, moveStartNags: moveStartNags, lastEventReminder: lastEventReminder, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
+    compute: compute, habitHistory: habitHistory, opSetDone: opSetDone, opToggleOff: opToggleOff, tickOf: tickOf, doneAt: doneAt, eventEnd: eventEnd, habitDay: habitDay, dueReminders: dueReminders, eventReminders: eventReminders, startNagOn: startNagOn, startNag: startNag, startNagOff: startNagOff, opStartNag: opStartNag, moveStartNags: moveStartNags, lastEventReminder: lastEventReminder, startPopOver: startPopOver, dueOnDay: dueOnDay, nextEventReminder: nextEventReminder, remOf: remOf, remIndex: remIndex, remLead: remLead, remWhen: remWhen, notePops: notePops, pendingNotes: pendingNotes, plainNote: plainNote, stats: stats,
     tplDays: tplDays, tplIndex: tplIndex, tplEvents: tplEvents, chainEvents: chainEvents, tplSweep: tplSweep, tplSig: tplSig, tplUpdate: tplUpdate,
     projectProgress: projectProgress, dayAgenda: dayAgenda, linkIndex: linkIndex, linkOf: linkOf, liveLink: liveLink, opTurn: opTurn, opAgain: opAgain, isPast: isPast, sessKey: sessKey, linkDone: linkDone, blocksFor: blocksFor, linkedBlocks: linkedBlocks, FULL_LOCK: FULL_LOCK, modeById: modeById, modeEvents: modeEvents, activeMode: activeMode, whyMode: whyMode, unblockOf: unblockOf, modeList: modeList, appBlocked: appBlocked, siteBlocked: siteBlocked, parseUrl: parseUrl, vaultProjects: vaultProjects, itemKey: itemKey,
     noteTitle: noteTitle, stepText: stepText, startOf: startOf, newStarts: newStarts, nextStart: nextStart, startKey: startKey, stepGroups: stepGroups, groupLines: groupLines, wholeDay: wholeDay, opStart: opStart, opStop: opStop, opStartsOver: opStartsOver, groupOf: groupOf, groupText: groupText, stepsOf: stepsOf, stepList: stepList, opStep: opStep, opStepsEdited: opStepsEdited, taskText: taskText, chunks: chunks, snapshot: snapshot,

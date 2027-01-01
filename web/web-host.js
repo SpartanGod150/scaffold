@@ -120,6 +120,9 @@
   function nextPopup() {
     clearTimeout(popT);
     if (cur && window.__webModeNow && window.__webModeNow() === 'main') cur = null;   // closed some other way
+    var over = function (p) { return p.mode === 'evremind' && E.startPopOver(Object.assign({}, state, { gev: gev }), p.task, Date.now()); };
+    pops = pops.filter(function (p) { return !over(p); });
+    if (cur && over(cur)) cur = null;
     if (cur || !pops.length) return;
     // not while the page is hidden, or while the user is in the middle of editing something: try again soon
     var p = pops[0], ok = !document.hidden && window.__webMode && window.__webMode(p.mode, p.task);

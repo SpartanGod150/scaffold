@@ -350,7 +350,7 @@ function nextPopup() {
   const p = popWait.pop(), full = Object.assign({}, state, { gev }), r = Engine.compute(full, Date.now());
   if (r.paused || r.lock) { popWait = []; return; }
   const ack = (state.acks || {})[(p.mode === 'evremind' ? 'evpop:' : 'pop:') + p.id], it = p.mode === 'remind' && r.items.find((i) => i.id === p.id);
-  if ((ack && ack.at >= p.at - 60000) || (p.mode === 'remind' && (!it || it.done))) return nextPopup();
+  if ((ack && ack.at >= p.at - 60000) || (p.mode === 'remind' && (!it || it.done)) || (p.mode === 'evremind' && Engine.startPopOver(full, p.id, Date.now()))) return nextPopup();
   showPopup(p.id, p.mode);
 }
 

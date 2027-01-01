@@ -792,7 +792,7 @@
     if (lockHere) return paint(blockView(S.r.lock));
     if (S.mode === 'closeprog') return paint(closeProgView());
     if (S.mode === 'block') { S.mode = 'main'; if (PLATFORM === 'desktop') return B.closeWindow(); }
-    if (S.mode === 'evremind') { var evk = (S.state.acks || {})['evpop:' + S.modeTask], evp = !S.r.paused && !(evk && evk.at >= E.lastEventReminder(S.state, S.modeTask, now())) && (/^(habit|todo):/.test(S.modeTask) ? advRemindView(S.modeTask) : evRemindView(S.modeTask)); return evp ? paint(evp) : B.closeWindow(); }
+    if (S.mode === 'evremind') { var evk = (S.state.acks || {})['evpop:' + S.modeTask], evp = !S.r.paused && !(evk && evk.at >= E.lastEventReminder(S.state, S.modeTask, now())) && !E.startPopOver(S.state, S.modeTask, now()) && (/^(habit|todo):/.test(S.modeTask) ? advRemindView(S.modeTask) : evRemindView(S.modeTask)); return evp ? paint(evp) : B.closeWindow(); }
     if (S.mode === 'remind') {
       var it = item(S.modeTask), ak = (S.state.acks || {})['pop:' + S.modeTask];
       if (!S.popAt) S.popAt = now();
